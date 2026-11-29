@@ -46,4 +46,5 @@ export async function watchDemo({ open = true } = {}) {
     child.on('error', () => process.stderr.write('Open the printed URL in your browser.\n'));
     child.unref();
   }
+  return { server, url };
 }
