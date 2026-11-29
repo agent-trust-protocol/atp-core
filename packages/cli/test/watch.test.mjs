@@ -4,10 +4,11 @@ import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import { watchDemo } from '../src/watch.mjs';
 
-const BIN = new URL('../bin/atp.mjs', import.meta.url).pathname;
+const BIN = fileURLToPath(new URL('../bin/atp.mjs', import.meta.url));
 
 test('watch server serves only bundled loopback assets with restrictive headers', async (t) => {
   const { server, url } = await watchDemo({ open: false });
