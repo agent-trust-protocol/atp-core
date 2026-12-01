@@ -14,6 +14,7 @@
  *     and RFC 7638 thumbprints
  *   - pairwise (per-peer, unlinkable) identifiers (p_<hex> pseudonym segment)
  *   - invalid identifiers that MUST NOT parse
+ *   - invalid pairwise inputs that MUST be refused
  *
  * Determinism: every keypair is derived from a fixed, labelled seed (no random
  * inputs, no timestamps), so re-running the generator is a no-op. ML-DSA-65 and
@@ -140,11 +141,37 @@ async function build(): Promise<unknown> {
     { description: 'e1_/pq1_ binding segments in the wrong order', value: `did:atp:${billing.domain}:billing:${billing.pq1}:${billing.e1}` },
     { description: 'truncated binding fingerprints', value: 'did:atp:agents.example.com:billing:e1_short:pq1_short' },
     { description: 'not a did:atp identifier', value: 'did:web:agents.example.com:billing' },
+    { description: 'uppercase method name (must be lowercase)', value: 'did:ATP:agents.example.com' },
+    { description: 'e1_ fingerprint with a character outside base64url', value: `did:atp:${billing.domain}:billing:e1_+${billing.e1.slice(4)}:${billing.pq1}` },
+    { description: 'binding segments with no path segment before them', value: `did:atp:${billing.domain}:${billing.e1}:${billing.pq1}` },
   ];
   // Confirm each invalid vector genuinely fails to parse before publishing it.
   for (const v of invalidIdentifiers) {
     if (DidAtp.parse(v.value) !== null) {
       throw new Error(`invalid-vector self-check failed (parsed unexpectedly): ${v.value}`);
+    }
+  }
+
+  // Same domain, peer and fill byte as the pinned KAT; only the length differs.
+  const shortMaster = master.slice(0, 31);
+  const invalidPairwiseInputs = [
+    {
+      description: 'master secret of 31 bytes (must be at least 32)',
+      domain: 'agents.example.com',
+      masterSecretHex: hex(shortMaster),
+      peerId: 'did:example:relying-party-1',
+    },
+  ];
+  // Confirm the derivation refuses the input because of its length.
+  for (const v of invalidPairwiseInputs) {
+    let refusal = '';
+    try {
+      await DidAtp.generatePairwise(v.domain, shortMaster, v.peerId);
+    } catch (err) {
+      refusal = err instanceof Error ? err.message : String(err);
+    }
+    if (!refusal.includes('at least 32 bytes')) {
+      throw new Error(`invalid-pairwise self-check failed: ${v.description} (${refusal || 'accepted'})`);
     }
   }
 
@@ -172,6 +199,7 @@ async function build(): Promise<unknown> {
       await pairwiseVector('explicit salt rotates the derivation', 'agents.example.com', master, 'did:example:relying-party-1', new Uint8Array([1, 2, 3])),
     ],
     invalidIdentifiers,
+    invalidPairwiseInputs,
   };
 }
 
