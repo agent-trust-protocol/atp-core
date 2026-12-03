@@ -22,7 +22,7 @@ export {
   type ClusterEvent,
   ClusterEventType,
   type ClusterMetrics
-} from './cluster-manager';
+} from './cluster-manager.js';
 
 export {
   ServiceDiscoveryManager,
@@ -38,4 +38,4 @@ export {
   type QueueItem,
   type LeaderElection,
   type ServiceEvent
-} from './service-discovery';
+} from './service-discovery.js';
