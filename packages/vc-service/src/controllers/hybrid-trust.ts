@@ -23,7 +23,7 @@ import { Router, type Request, type Response, type RequestHandler } from 'expres
 import { z } from 'zod';
 import { requireServiceAuth } from '@atp/shared';
 import { TrustCredentialService, DEFAULT_STATUS_LIST_TTL_SECONDS, type HybridTrustConfig } from '../services/trust-credential.js';
-import type { HybridIssuerKeys } from '../services/hybrid-credential.js';
+import type { HybridIssuerKeys, HybridIssuerSigner } from '../services/hybrid-credential.js';
 import type { HybridTrustStore } from '../services/hybrid-trust-store.js';
 
 export const TRUST_SCOPE_ISSUE = 'trust:issue';
@@ -33,8 +33,8 @@ export const TRUST_SCOPE_REVOKE = 'trust:revoke';
 type Json = Record<string, unknown>;
 
 export interface HybridTrustModuleOptions {
-  /** The issuing authority: path-type did:atp and both signing keys. */
-  issuer: HybridIssuerKeys;
+  /** The issuing authority: path-type did:atp and either both signing keys or a signer (for example Cloud KMS). */
+  issuer: HybridIssuerKeys | HybridIssuerSigner;
   /** The issuer's public DID Document (both keys under assertionMethod). */
   issuerDidDocument: Json;
   /** Public origin + mount path of this router, e.g. https://core.example/vc/trust. Status list URLs are built from it. */
@@ -169,9 +169,13 @@ export function createHybridTrustModule(options: HybridTrustModuleOptions) {
     return res.type('application/json').send(JSON.stringify(await currentStatusList()));
   }));
 
-  router.get('/issuer', (_req, res) => {
+  // The issuer's DID Document. `/did.json` is the same document under the name did:atp resolution
+  // asks for, so the deployment can route https://<domain>/<path>/did.json straight to it.
+  const sendIssuer: RequestHandler = (_req, res) => {
     res.type('application/json').send(JSON.stringify(options.issuerDidDocument));
-  });
+  };
+  router.get('/issuer', sendIssuer);
+  router.get('/did.json', sendIssuer);
 
   return { router, service, statusListUrl: listUrl, currentStatusList };
 }

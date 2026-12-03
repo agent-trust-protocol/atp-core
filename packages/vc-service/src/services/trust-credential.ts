@@ -29,6 +29,7 @@ import {
   verifyHybridTrustCredential,
   parseJsonRejectingDuplicates,
   type HybridIssuerKeys,
+  type HybridIssuerSigner,
   type HybridRejectCode,
 } from './hybrid-credential.js';
 
@@ -104,7 +105,7 @@ export interface IssueTrustCredentialRequest {
   /** When the trust was evaluated; defaults to now. */
   evaluatedAt?: string;
   /** Issuing authority: its path-type did:atp and BOTH signing keys. */
-  issuer: HybridIssuerKeys;
+  issuer: HybridIssuerKeys | HybridIssuerSigner;
   /** Where this credential's revocation bit lives. Required: verification checks status. */
   status: { statusListCredential: string; statusListIndex: number };
   /** Validity window in seconds; defaults to {@link DEFAULT_TRUST_CREDENTIAL_TTL_SECONDS}. */
@@ -117,7 +118,7 @@ export interface IssueStatusListRequest {
   /** URL the list is published at; becomes the credential `id`. */
   id: string;
   /** Must be the same issuer DID as the trust credentials that reference the list. */
-  issuer: HybridIssuerKeys;
+  issuer: HybridIssuerKeys | HybridIssuerSigner;
   revokedIndexes?: number[];
   /** Lifetime in seconds; defaults to {@link DEFAULT_STATUS_LIST_TTL_SECONDS}. Republish before it lapses. */
   validForSeconds?: number;
@@ -171,7 +172,9 @@ export class TrustCredentialService {
     }
     if (!req.subjectDid) throw new Error('subjectDid is required');
     if (!req.trustLevel) throw new Error('trustLevel is required');
-    if (!req.issuer?.did || !req.issuer.ed25519SecretKey || !req.issuer.mlDsa65SecretKey) {
+    const hasSigner = typeof (req.issuer as HybridIssuerSigner | undefined)?.signEd25519 === 'function' && typeof (req.issuer as HybridIssuerSigner).signMlDsa65 === 'function';
+    const hasKeys = Boolean((req.issuer as HybridIssuerKeys | undefined)?.ed25519SecretKey && (req.issuer as HybridIssuerKeys).mlDsa65SecretKey);
+    if (!req.issuer?.did || !(hasSigner || hasKeys)) {
       throw new Error('issuer must include did, ed25519SecretKey and mlDsa65SecretKey');
     }
     if (!req.status?.statusListCredential || !Number.isSafeInteger(req.status.statusListIndex) || req.status.statusListIndex < 0) {

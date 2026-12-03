@@ -65,7 +65,7 @@ async function startServer() {
       const trustPool = new Pool({ connectionString: config.DATABASE_URL, ssl: resolveDatabaseTls(config.NODE_ENV === 'production'), max: 5 });
       const trust = createHybridTrustModule({ ...trustEnv, store: new PgHybridTrustStore(trustPool) });
       app.use('/vc/trust', trust.router);
-      console.log(`Hybrid trust endpoints mounted at /vc/trust for issuer ${trustEnv.issuer.did}`);
+      console.log(`Hybrid trust endpoints mounted at /vc/trust for issuer ${trustEnv.issuer.did} (issuer keys: ${trustEnv.issuerKeySource})`);
     } else {
       console.log('Hybrid trust endpoints not configured; /vc/trust is not mounted');
     }
@@ -102,3 +102,9 @@ export type { HybridTrustModuleOptions } from './controllers/hybrid-trust.js';
 export { InMemoryHybridTrustStore, PgHybridTrustStore } from './services/hybrid-trust-store.js';
 export type { HybridTrustStore, StatusAllocation } from './services/hybrid-trust-store.js';
 export { loadHybridTrustEnv } from './services/hybrid-trust-env.js';
+export { localHybridSigner, signHybridDidDocument, verifyHybridDidDocument } from './services/hybrid-credential.js';
+export type { HybridIssuerSigner } from './services/hybrid-credential.js';
+export { createGcpKmsHybridSigner, assertKmsKeysAreSplit } from './services/gcp-kms-signer.js';
+export type { GcpKmsHybridSignerOptions } from './services/gcp-kms-signer.js';
+export { createDidAtpResolver, createStatusListFetcher, didAtpToUrl } from './services/did-atp-resolver.js';
+export type { DidAtpResolverOptions } from './services/did-atp-resolver.js';

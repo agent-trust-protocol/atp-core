@@ -36,10 +36,13 @@ export const ATP_CONTEXT_TERM = { atp: 'https://w3id.org/atp#' } as const;
 export const VC_V2_CONTEXT = 'https://www.w3.org/ns/credentials/v2';
 
 export type HybridCredentialKind = 'AtpTrustCredential' | 'BitstringStatusListCredential';
+/** The third document the profile secures: a path-type did:atp DID Document (did-atp draft, PR #15). */
+export type HybridDocumentKind = HybridCredentialKind | 'AtpDidDocument';
 
-export const HYBRID_JWS_TYP: Record<HybridCredentialKind, string> = {
+export const HYBRID_JWS_TYP: Record<HybridDocumentKind, string> = {
   AtpTrustCredential: 'application/atp-trust-credential+jws',
   BitstringStatusListCredential: 'application/atp-status-list-credential+jws',
+  AtpDidDocument: 'application/atp-did-document+jws',
 };
 
 const ED25519_PUBLIC_KEY_BYTES = 32;
@@ -66,6 +69,7 @@ export type HybridRejectCode =
   | 'ED25519_KEY_NOT_IN_ASSERTION_METHOD' | 'ED25519_KEY_FORMAT' | 'ED25519_KEY_NOT_BOUND_TO_DID'
   | 'MLDSA_KEY_ID_MISSING' | 'MLDSA_KEY_NOT_ISSUERS' | 'MLDSA_KEY_NOT_IN_DID_DOCUMENT' | 'MLDSA_KEY_NOT_CONTROLLED_BY_ISSUER'
   | 'MLDSA_KEY_NOT_IN_ASSERTION_METHOD' | 'MLDSA_KEY_FORMAT' | 'MLDSA_KEY_NOT_BOUND_TO_DID'
+  | 'ED25519_KEY_NOT_IN_AUTHENTICATION' | 'MLDSA_KEY_NOT_IN_AUTHENTICATION' | 'DID_DOCUMENT_ID_MISMATCH'
   | 'KEY_OR_SIGNATURE_ENCODING' | 'KEY_LENGTH' | 'ED25519_SIGNATURE_LENGTH' | 'MLDSA_SIGNATURE_LENGTH'
   | 'BOTH_SIGNATURES_INVALID' | 'MLDSA_SIGNATURE_INVALID' | 'ED25519_SIGNATURE_INVALID'
   | 'NOT_YET_VALID' | 'EXPIRED' | 'NO_EXPIRY' | 'ISSUER_NOT_AUTHORIZED_TRQP'
@@ -126,6 +130,39 @@ export interface HybridIssuerKeys {
   ed25519VerificationMethod: string;
   /** DID URL of the ML-DSA-65 verification method. */
   mlDsa65VerificationMethod: string;
+}
+
+/**
+ * Where the two signatures come from. Issuance never needs the private keys
+ * themselves, only something that can sign with each. A production issuer
+ * implements this over a key-management service (see gcp-kms-signer.ts) so the
+ * keys never enter this process; tests and sandboxes use {@link localHybridSigner}.
+ */
+export interface HybridIssuerSigner {
+  /** Path-type did:atp of the issuer (…:e1_<fp>:pq1_<fp>). */
+  did: string;
+  ed25519VerificationMethod: string;
+  mlDsa65VerificationMethod: string;
+  /** Pure Ed25519 (RFC 8032) over `message`. Must return the raw 64-byte signature. */
+  signEd25519(message: Uint8Array): Promise<Uint8Array>;
+  /** Pure ML-DSA-65 (FIPS 204) with an EMPTY context over `message`. Must return the raw 3309-byte signature. */
+  signMlDsa65(message: Uint8Array): Promise<Uint8Array>;
+}
+
+/** A signer over in-memory keys. For tests, sandboxes and throwaway staging issuers only. */
+export function localHybridSigner(keys: HybridIssuerKeys): HybridIssuerSigner {
+  return {
+    did: keys.did,
+    ed25519VerificationMethod: keys.ed25519VerificationMethod,
+    mlDsa65VerificationMethod: keys.mlDsa65VerificationMethod,
+    signEd25519: (message) => ed25519.signAsync(message, keys.ed25519SecretKey),
+    // Hedged (randomized) signing is the library default.
+    signMlDsa65: async (message) => ml_dsa65.sign(message, keys.mlDsa65SecretKey),
+  };
+}
+
+function asSigner(issuer: HybridIssuerKeys | HybridIssuerSigner): HybridIssuerSigner {
+  return typeof (issuer as HybridIssuerSigner).signEd25519 === 'function' ? (issuer as HybridIssuerSigner) : localHybridSigner(issuer as HybridIssuerKeys);
 }
 
 class Reject extends Error {
@@ -211,7 +248,7 @@ function dataIntegrityHashData(docWithoutProof: Json, proofConfig: Json): Uint8A
 export async function signHybridCredential(
   unsecured: Json,
   kind: HybridCredentialKind,
-  keys: HybridIssuerKeys,
+  keys: HybridIssuerKeys | HybridIssuerSigner,
   options: { created?: string } = {}
 ): Promise<Json> {
   if (!isObject(unsecured)) throw new Error('credential must be a JSON object');
@@ -225,12 +262,29 @@ export async function signHybridCredential(
     throw new Error('@context must map the atp prefix to https://w3id.org/atp#');
   }
 
-  // 1. Detached, unencoded-payload ML-DSA-65 JWS over JCS(unsecured credential).
-  const header = { alg: 'ML-DSA-65', b64: false, crit: ['b64'], kid: keys.mlDsa65VerificationMethod, typ: HYBRID_JWS_TYP[kind] };
+  return secureHybridDocument(unsecured, kind, 'assertionMethod', asSigner(keys), options.created);
+}
+
+/**
+ * The profile's signing order, shared by credentials, status lists and DID
+ * Documents: ML-DSA-65 JWS first, attach it, then the Ed25519 proof over the
+ * document that retains the JWS.
+ */
+async function secureHybridDocument(
+  unsecured: Json,
+  kind: HybridDocumentKind,
+  proofPurpose: 'assertionMethod' | 'authentication',
+  signer: HybridIssuerSigner,
+  created?: string
+): Promise<Json> {
+  // 1. Detached, unencoded-payload ML-DSA-65 JWS over JCS(unsecured document).
+  const header = { alg: 'ML-DSA-65', b64: false, crit: ['b64'], kid: signer.mlDsa65VerificationMethod, typ: HYBRID_JWS_TYP[kind] };
   const headerB64 = b64u(utf8(JSON.stringify(header)));
   const signingInput = concat(utf8(`${headerB64}.`), utf8(jcsCanonicalize(unsecured)));
-  // Hedged (randomized) signing is the library default and is what production should use.
-  const pqSignature = ml_dsa65.sign(signingInput, keys.mlDsa65SecretKey);
+  const pqSignature = await signer.signMlDsa65(signingInput);
+  if (!(pqSignature instanceof Uint8Array) || pqSignature.length !== ML_DSA_65_SIGNATURE_BYTES) {
+    throw new Error('signer returned an ML-DSA-65 signature of the wrong length');
+  }
   const withJws: Json = { ...unsecured, [HYBRID_SIGNATURE_PROPERTY]: `${headerB64}..${b64u(pqSignature)}` };
 
   // 2. eddsa-jcs-2022 over the document that now retains the JWS.
@@ -238,12 +292,36 @@ export async function signHybridCredential(
     '@context': withJws['@context'],
     type: 'DataIntegrityProof',
     cryptosuite: 'eddsa-jcs-2022',
-    created: options.created ?? new Date().toISOString(),
-    verificationMethod: keys.ed25519VerificationMethod,
-    proofPurpose: 'assertionMethod',
+    created: created ?? new Date().toISOString(),
+    verificationMethod: signer.ed25519VerificationMethod,
+    proofPurpose,
   };
-  const edSignature = await ed25519.signAsync(dataIntegrityHashData(withJws, proofConfig), keys.ed25519SecretKey);
+  const edSignature = await signer.signEd25519(dataIntegrityHashData(withJws, proofConfig));
+  if (!(edSignature instanceof Uint8Array) || edSignature.length !== ED25519_SIGNATURE_BYTES) {
+    throw new Error('signer returned an Ed25519 signature of the wrong length');
+  }
   return { ...withJws, proof: { ...proofConfig, proofValue: `z${base58.encode(edSignature)}` } };
+}
+
+/**
+ * Secure a path-type did:atp DID Document (did-atp draft, PR #15): same two
+ * mechanisms, JWS `typ` application/atp-did-document+jws, and both keys under
+ * `authentication`. The document must already list both verification methods.
+ */
+export async function signHybridDidDocument(
+  unsecured: Json,
+  issuer: HybridIssuerKeys | HybridIssuerSigner,
+  options: { created?: string } = {}
+): Promise<Json> {
+  const signer = asSigner(issuer);
+  if (!isObject(unsecured)) throw new Error('DID Document must be a JSON object');
+  if ('proof' in unsecured || HYBRID_SIGNATURE_PROPERTY in unsecured) throw new Error('DID Document is already secured');
+  if (unsecured.id !== signer.did) throw new Error('DID Document id must equal the signing DID');
+  const ctx = unsecured['@context'];
+  if (!Array.isArray(ctx) || !ctx.some((c) => isObject(c) && c.atp === ATP_CONTEXT_TERM.atp)) {
+    throw new Error('@context must map the atp prefix to https://w3id.org/atp#');
+  }
+  return secureHybridDocument(unsecured, 'AtpDidDocument', 'authentication', signer, options.created);
 }
 
 /** Build an unsecured BitstringStatusListCredential (index 0 is the leftmost bit). */
@@ -383,26 +461,31 @@ function parseIssuerDid(did: string): { e1: string; pq1: string } {
   return { e1: e.slice(3), pq1: pq.slice(4) };
 }
 
-function authorizedKey(didDocument: Json, issuer: string, methodId: unknown, role: 'ED25519' | 'MLDSA'): Json {
+function authorizedKey(didDocument: Json, issuer: string, methodId: unknown, role: 'ED25519' | 'MLDSA', relationship: 'assertionMethod' | 'authentication' = 'assertionMethod'): Json {
   if (typeof methodId !== 'string') return fail(`${role}_KEY_ID_MISSING`);
   if (!methodId.startsWith(`${issuer}#`)) fail(`${role}_KEY_NOT_ISSUERS`, methodId);
   const methods = Array.isArray(didDocument.verificationMethod) ? didDocument.verificationMethod : [];
   const method = methods.find((m) => isObject(m) && m.id === methodId) as Json | undefined;
   if (!method) return fail(`${role}_KEY_NOT_IN_DID_DOCUMENT`);
   if (method.controller !== issuer) fail(`${role}_KEY_NOT_CONTROLLED_BY_ISSUER`);
-  const assertion = Array.isArray(didDocument.assertionMethod) ? didDocument.assertionMethod : [];
-  const referenced = assertion.some((r) => r === methodId || (isObject(r) && r.id === methodId && r.controller === issuer));
-  if (!referenced) fail(`${role}_KEY_NOT_IN_ASSERTION_METHOD`);
+  const references = Array.isArray(didDocument[relationship]) ? (didDocument[relationship] as unknown[]) : [];
+  const referenced = references.some((r) => r === methodId || (isObject(r) && r.id === methodId && r.controller === issuer));
+  if (!referenced) fail(relationship === 'authentication' ? `${role}_KEY_NOT_IN_AUTHENTICATION` : `${role}_KEY_NOT_IN_ASSERTION_METHOD`);
   if (!isObject(method.publicKeyJwk)) return fail(`${role}_KEY_FORMAT`);
   return method.publicKeyJwk;
 }
 
-async function verifyHybridOrThrow(doc: unknown, kind: HybridCredentialKind, ctx: HybridVerifyContext): Promise<{ issuer: string }> {
+async function verifyHybridOrThrow(doc: unknown, kind: HybridDocumentKind, ctx: HybridVerifyContext): Promise<{ issuer: string }> {
   if (!isObject(doc)) return fail('NOT_AN_OBJECT');
-  if (!Array.isArray(doc.type) || !doc.type.includes('VerifiableCredential') || !doc.type.includes(kind)) fail('WRONG_DOCUMENT_TYPE');
+  // A DID Document is its own key source: the keys that sign it are the keys it lists, and they
+  // are bound to the DID by the two fingerprints. Credentials look their issuer's keys up instead.
+  const isDidDocument = kind === 'AtpDidDocument';
+  const relationship = isDidDocument ? 'authentication' : 'assertionMethod';
+  if (!isDidDocument && (!Array.isArray(doc.type) || !doc.type.includes('VerifiableCredential') || !doc.type.includes(kind))) fail('WRONG_DOCUMENT_TYPE');
   // PROFILE GAP: issuer as an object ({ id }) is not addressed by the draft; only the string form is accepted.
-  if (typeof doc.issuer !== 'string') return fail('ISSUER_NOT_STRING');
-  const issuer = doc.issuer;
+  const issuerValue = isDidDocument ? doc.id : doc.issuer;
+  if (typeof issuerValue !== 'string') return fail('ISSUER_NOT_STRING');
+  const issuer = issuerValue;
   const fingerprints = parseIssuerDid(issuer);
 
   // Both mechanisms are required. Nothing in the document can select a weaker profile.
@@ -439,7 +522,9 @@ async function verifyHybridOrThrow(doc: unknown, kind: HybridCredentialKind, ctx
   // Data Integrity proof configuration.
   if (proof.type !== 'DataIntegrityProof') fail('PROOF_WRONG_TYPE');
   if (proof.cryptosuite !== 'eddsa-jcs-2022') fail('PROOF_WRONG_CRYPTOSUITE');
-  if (proof.proofPurpose !== 'assertionMethod') fail('PROOF_WRONG_PURPOSE');
+  // PROFILE GAP: the did-atp draft does not name the proof purpose of a DID Document's proof; the
+  // production SDK writes `authentication`, and did:wba-style documents use `assertionMethod`.
+  if (isDidDocument ? proof.proofPurpose !== 'authentication' && proof.proofPurpose !== 'assertionMethod' : proof.proofPurpose !== 'assertionMethod') fail('PROOF_WRONG_PURPOSE');
   if (typeof proof.proofValue !== 'string' || !proof.proofValue.startsWith('z')) return fail('PROOF_VALUE_FORMAT');
   // eddsa-jcs-2022 verification, context step: when the proof carries @context,
   // the document's @context must START WITH it, and the proof's @context then
@@ -454,10 +539,10 @@ async function verifyHybridOrThrow(doc: unknown, kind: HybridCredentialKind, ctx
   }
 
   // Key bindings and authorization, resolved now (not at issuance time).
-  const didDocument = await ctx.resolveDid(issuer);
+  const didDocument = isDidDocument ? doc : await ctx.resolveDid(issuer);
   if (!isObject(didDocument) || didDocument.id !== issuer) return fail('ISSUER_DID_UNRESOLVED');
-  const edJwk = authorizedKey(didDocument, issuer, proof.verificationMethod, 'ED25519');
-  const pqJwk = authorizedKey(didDocument, issuer, header.kid, 'MLDSA');
+  const edJwk = authorizedKey(didDocument, issuer, proof.verificationMethod, 'ED25519', relationship);
+  const pqJwk = authorizedKey(didDocument, issuer, header.kid, 'MLDSA', relationship);
   if (edJwk.kty !== 'OKP' || edJwk.crv !== 'Ed25519') fail('ED25519_KEY_FORMAT');
   if (pqJwk.kty !== 'AKP' || pqJwk.alg !== 'ML-DSA-65') fail('MLDSA_KEY_FORMAT');
   let edThumb: string;
@@ -531,6 +616,22 @@ function toResult(e: unknown): HybridVerificationResult {
 export async function verifyHybridCredential(doc: unknown, kind: HybridCredentialKind, ctx: HybridVerifyContext): Promise<HybridVerificationResult> {
   try {
     const { issuer } = await verifyHybridOrThrow(doc, kind, ctx);
+    return { valid: true, code: 'ACCEPT', issuer };
+  } catch (e) {
+    return toResult(e);
+  }
+}
+
+/**
+ * Verify a fetched path-type did:atp DID Document for `expectedDid`: its id is that DID, both keys
+ * are listed under `authentication` and match the DID's e1_/pq1_ fingerprints, and both signatures
+ * verify. Resolution MUST fail if either binding fails. Never throws; fails closed.
+ */
+export async function verifyHybridDidDocument(doc: unknown, expectedDid: string, now: Date = new Date()): Promise<HybridVerificationResult> {
+  try {
+    if (!isObject(doc)) return fail('NOT_AN_OBJECT');
+    if (doc.id !== expectedDid) return fail('DID_DOCUMENT_ID_MISMATCH');
+    const { issuer } = await verifyHybridOrThrow(doc, 'AtpDidDocument', { now, resolveDid: () => undefined });
     return { valid: true, code: 'ACCEPT', issuer };
   } catch (e) {
     return toResult(e);
