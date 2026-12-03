@@ -1,5 +1,6 @@
 import { VerifiableCredential, CredentialIssuanceRequest, CredentialVerificationRequest, VerificationResult, CredentialSchema, Proof } from '../models/credential.js';
 import { CryptoUtils } from '../utils/crypto.js';
+import { jcsCanonicalize } from '../utils/jcs.js';
 import { verifySignatureCompat } from '@atp/shared';
 import { StorageService } from './storage.js';
 import { randomUUID } from 'crypto';
@@ -198,8 +199,18 @@ export class CredentialService {
     }
   }
 
+  /**
+   * Signing input: RFC 8785 JCS over the whole credential (minus `proof`).
+   *
+   * This previously used `JSON.stringify(credential, sortedTopLevelKeys)`. An
+   * array replacer is an allow-list applied at every depth, so nested claims
+   * (for example `credentialSubject.trustLevel`) were left out of the signing
+   * input and could be altered without invalidating the signature. Credentials
+   * signed over the old input no longer verify and must be reissued; there is
+   * deliberately no fallback to the old input, because it would keep the hole.
+   */
   private canonicalizeCredential(credential: Partial<VerifiableCredential>): string {
-    return JSON.stringify(credential, Object.keys(credential).sort());
+    return jcsCanonicalize(credential);
   }
 
   /**
