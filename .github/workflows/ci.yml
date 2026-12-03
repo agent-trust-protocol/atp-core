@@ -37,6 +37,9 @@ jobs:
       - name: Coverage YAML loader compatibility
         run: node --test scripts/tests/nyc-config-compat.test.cjs
 
+      - name: Published packages carry their license
+        run: node --test scripts/tests/package-license.test.mjs
+
       - name: Type check
         run: npm run type-check
 
