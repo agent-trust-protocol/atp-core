@@ -23,6 +23,8 @@ export interface HybridTrustStore {
   revoke(credentialId: string, at: Date): Promise<StatusAllocation | null>;
   /** Sorted indexes currently revoked in a list. */
   revokedIndexes(listId: string): Promise<number[]>;
+  /** Throws with an actionable message when the store cannot be used (for example the table is missing). */
+  assertReady?(): Promise<void>;
 }
 
 const MAX_ALLOCATION_ATTEMPTS = 64;
@@ -70,6 +72,21 @@ export class InMemoryHybridTrustStore implements HybridTrustStore {
 /** PostgreSQL store. Table: atp_credentials.hybrid_trust_status (see scripts/db/init-db.sql). */
 export class PgHybridTrustStore implements HybridTrustStore {
   constructor(private readonly pool: Pick<Pool, 'query'>) {}
+
+  /**
+   * A database created before this feature has no status table; init-db.sql only runs on a new
+   * database. Fail at start with the fix, instead of mounting routes that fail on first use.
+   */
+  async assertReady(): Promise<void> {
+    try {
+      await this.pool.query('SELECT 1 FROM atp_credentials.hybrid_trust_status LIMIT 0');
+    } catch (e) {
+      if ((e as { code?: string }).code === '42P01' || (e as { code?: string }).code === '3F000') {
+        throw new Error('Table atp_credentials.hybrid_trust_status does not exist. Apply scripts/db/migrate-hybrid-trust-status.sql to this database before enabling the hybrid trust endpoints.');
+      }
+      throw e;
+    }
+  }
 
   private static row(r: { credential_id: string; list_id: string; status_index: number; revoked_at: Date | null }): StatusAllocation {
     return { credentialId: r.credential_id, listId: r.list_id, statusIndex: r.status_index, revokedAt: r.revoked_at ? r.revoked_at.toISOString() : null };

@@ -53,6 +53,8 @@ export function createTrqpIssuerAuthorizer(options: TrqpAuthorizerOptions) {
     try {
       const response = await doFetch(url, {
         method: 'POST',
+        // A redirect could move the query to another host or to plain http; treat it as a failure.
+        redirect: 'error',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...options.headers },
         body: JSON.stringify(query),
         signal: AbortSignal.timeout(options.timeoutMs ?? 5000),

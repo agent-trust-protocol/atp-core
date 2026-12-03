@@ -18,6 +18,14 @@ Every setting is in `.env.example`.
 | An https trust registry endpoint | `TRQP_ENDPOINT_URL`, `TRQP_AUTHORITY_ID` | Issuer authorization is checked on every verification. |
 | A route for the issuer DID Document | see "Publishing the issuer DID Document" | Other verifiers fetch it to check your credentials. |
 
+## Existing databases
+
+`scripts/db/init-db.sql` creates the revocation table on a new database only.
+For a database that already exists, apply
+`scripts/db/migrate-hybrid-trust-status.sql` once before enabling the
+endpoints. The service checks for the table at start and stops with that
+instruction if it is missing.
+
 ## What the service refuses when `NODE_ENV=production`
 
 - A `ATP_TRUST_PUBLIC_BASE_URL` or `TRQP_ENDPOINT_URL` that is not https. No opt-out.

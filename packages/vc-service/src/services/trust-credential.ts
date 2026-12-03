@@ -133,7 +133,7 @@ export interface PresentedTrustCredentialResult {
   issuer?: string;
   error?: string;
   /** Stable machine-readable reason when `valid` is false and the hybrid verifier ran. */
-  code?: HybridRejectCode | 'HYBRID_NOT_CONFIGURED' | 'NOT_A_TRUST_CREDENTIAL';
+  code?: HybridRejectCode | 'HYBRID_NOT_CONFIGURED' | 'NOT_A_TRUST_CREDENTIAL' | 'CLAIMS_MALFORMED';
 }
 
 export class TrustCredentialService {
@@ -243,6 +243,16 @@ export class TrustCredentialService {
     if (!Array.isArray(types) || !types.includes(ATP_TRUST_CREDENTIAL_TYPE)) {
       return { valid: false, error: `credential is not an ${ATP_TRUST_CREDENTIAL_TYPE}`, code: 'NOT_A_TRUST_CREDENTIAL' };
     }
+    // The claims a relying party acts on must be present and well typed. A signature over an empty
+    // or mistyped subject is still a valid signature, so this is checked here, not left to the caller.
+    const subject = (credential as Json).credentialSubject;
+    const claimsProblem =
+      subject === null || typeof subject !== 'object' || Array.isArray(subject) ? 'credentialSubject must be an object'
+      : typeof (subject as Json).id !== 'string' || (subject as Json).id === '' ? 'credentialSubject.id must be a non-empty string'
+      : typeof (subject as Json).trustLevel !== 'string' || (subject as Json).trustLevel === '' ? 'credentialSubject.trustLevel must be a non-empty string'
+      : (subject as Json).trustScore !== undefined && (typeof (subject as Json).trustScore !== 'number' || !Number.isFinite((subject as Json).trustScore as number)) ? 'credentialSubject.trustScore must be a finite number when present'
+      : null;
+    if (claimsProblem) return { valid: false, error: `CLAIMS_MALFORMED: ${claimsProblem}`, code: 'CLAIMS_MALFORMED' };
     if (!this.hybrid) {
       return { valid: false, error: 'hybrid verification is not configured; trust credentials cannot be verified', code: 'HYBRID_NOT_CONFIGURED' };
     }
@@ -260,12 +270,12 @@ export class TrustCredentialService {
       return { valid: false, error: result.detail ? `${result.code}: ${result.detail}` : result.code, code: result.code as HybridRejectCode };
     }
 
-    const subject = (credential as Json).credentialSubject as Json;
+    const claims = subject as Json;
     return {
       valid: true,
-      trustLevel: typeof subject.trustLevel === 'string' ? subject.trustLevel : undefined,
-      trustScore: typeof subject.trustScore === 'number' ? subject.trustScore : undefined,
-      subject: typeof subject.id === 'string' ? subject.id : undefined,
+      trustLevel: claims.trustLevel as string,
+      trustScore: typeof claims.trustScore === 'number' ? claims.trustScore : undefined,
+      subject: claims.id as string,
       issuer: result.issuer,
     };
   }

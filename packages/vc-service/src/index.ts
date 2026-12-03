@@ -63,7 +63,9 @@ async function startServer() {
     if (trustEnv) {
       // Same TLS rules as the main pool: verified by default, one shared opt-out.
       const trustPool = new Pool({ connectionString: config.DATABASE_URL, ssl: resolveDatabaseTls(config.NODE_ENV === 'production'), max: 5 });
-      const trust = createHybridTrustModule({ ...trustEnv, store: new PgHybridTrustStore(trustPool) });
+      const trustStore = new PgHybridTrustStore(trustPool);
+      await trustStore.assertReady();
+      const trust = createHybridTrustModule({ ...trustEnv, store: trustStore });
       app.use('/vc/trust', trust.router);
       console.log(`Hybrid trust endpoints mounted at /vc/trust for issuer ${trustEnv.issuer.did} (issuer keys: ${trustEnv.issuerKeySource})`);
     } else {

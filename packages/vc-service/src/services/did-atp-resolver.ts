@@ -98,9 +98,35 @@ export async function guardedHttpsGet(
   } catch { throw new Error('FETCH_FAILED'); }
   if (response.status !== 200) throw new Error(`HTTP_${response.status}`);
   if (Number(response.headers.get('content-length') ?? '0') > options.maxBytes) throw new Error('DOCUMENT_TOO_LARGE');
-  const body = new Uint8Array(await response.arrayBuffer());
-  if (body.length > options.maxBytes) throw new Error('DOCUMENT_TOO_LARGE');
+  const body = await readCapped(response, options.maxBytes);
   try { return new TextDecoder('utf-8', { fatal: true }).decode(body); } catch { throw new Error('DOCUMENT_NOT_UTF8'); }
+}
+
+/** Read a response body in chunks and stop as soon as it passes `maxBytes`, so a missing or false Content-Length cannot exhaust memory. */
+async function readCapped(response: Response, maxBytes: number): Promise<Uint8Array> {
+  if (!response.body) return new Uint8Array(0);
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        throw new Error('DOCUMENT_TOO_LARGE');
+      }
+      chunks.push(value);
+    }
+  } catch (e) {
+    if (e instanceof Error && e.message === 'DOCUMENT_TOO_LARGE') throw e;
+    throw new Error('FETCH_FAILED');
+  }
+  const body = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { body.set(chunk, offset); offset += chunk.byteLength; }
+  return body;
 }
 
 /**
