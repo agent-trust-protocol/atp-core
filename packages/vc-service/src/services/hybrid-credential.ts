@@ -28,6 +28,7 @@ import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { base58 } from '@scure/base';
 import { gunzipSync, gzipSync } from 'zlib';
+import { atpJwkThumbprint } from '@atp/shared';
 import { jcsCanonicalize } from '../utils/jcs.js';
 
 export const HYBRID_SIGNATURE_PROPERTY = 'atp:hybridSignature';
@@ -86,6 +87,14 @@ export interface HybridVerifyContext {
   resolveDid: (did: string) => Promise<Json | undefined> | Json | undefined;
   /** Verification time. Inject it; do not let callers default it in tests. */
   now: Date;
+  /**
+   * PROFILE GAP: the draft says nothing about clock differences. Seconds by
+   * which a `validFrom` may be ahead of `now` and still be accepted. Default 0.
+   * Applies to `validFrom` only: it never extends a credential or list past
+   * its `validUntil`. Needed in practice because a status list is often signed
+   * moments before it is checked, by a different clock.
+   */
+  notBeforeSkewSeconds?: number;
 }
 
 export interface HybridTrustVerifyContext extends HybridVerifyContext {
@@ -146,15 +155,13 @@ function concat(...parts: Uint8Array[]): Uint8Array {
   return out;
 }
 
-/** RFC 7638 thumbprint over the required members, which callers pass in lexicographic order. */
-function jwkThumbprint(jwk: Json, members: string[]): string {
-  const subset: Record<string, string> = {};
-  for (const m of members) {
-    const v = jwk[m];
-    if (typeof v !== 'string' || v.length === 0) throw new Error(`JWK member ${m} missing`);
-    subset[m] = v;
-  }
-  return b64u(sha256(utf8(JSON.stringify(subset))));
+/**
+ * RFC 7638 thumbprint. Delegates to the canonical did:atp implementation
+ * (@atpdeveloper/did-atp, re-exported by @atp/shared) so the fingerprints
+ * checked here are byte-identical to the ones that build the DID.
+ */
+function jwkThumbprint(jwk: Json, _members: string[]): string {
+  return atpJwkThumbprint(jwk as Record<string, string>);
 }
 
 export function ed25519PublicJwk(publicKey: Uint8Array): Json {
@@ -434,10 +441,14 @@ async function verifyHybridOrThrow(doc: unknown, kind: HybridCredentialKind, ctx
   if (proof.cryptosuite !== 'eddsa-jcs-2022') fail('PROOF_WRONG_CRYPTOSUITE');
   if (proof.proofPurpose !== 'assertionMethod') fail('PROOF_WRONG_PURPOSE');
   if (typeof proof.proofValue !== 'string' || !proof.proofValue.startsWith('z')) return fail('PROOF_VALUE_FORMAT');
-  if (proof['@context'] !== undefined) {
+  // eddsa-jcs-2022 verification, context step: when the proof carries @context,
+  // the document's @context must START WITH it, and the proof's @context then
+  // REPLACES the document's for the Ed25519 hash (see `ed25519Document` below).
+  const proofContext = proof['@context'];
+  if (proofContext !== undefined) {
     const docContext = doc['@context'];
-    const proofContext = proof['@context'];
-    if (!Array.isArray(docContext) || !Array.isArray(proofContext) || !sameJson(docContext.slice(0, proofContext.length), proofContext)) {
+    if (!Array.isArray(docContext) || !Array.isArray(proofContext) || proofContext.length === 0 ||
+        !sameJson(docContext.slice(0, proofContext.length), proofContext)) {
       fail('PROOF_CONTEXT_MISMATCH');
     }
   }
@@ -487,7 +498,12 @@ async function verifyHybridOrThrow(doc: unknown, kind: HybridCredentialKind, ctx
   try {
     const { proof: _p, ...docWithoutProof } = doc;
     const { proofValue: _v, ...proofConfig } = proof;
-    edValid = await ed25519.verifyAsync(edSignature, dataIntegrityHashData(docWithoutProof, proofConfig), edPublicKey);
+    // Standard transformation: the proof's @context stands in for the document's.
+    // A generic Data Integrity verifier therefore tolerates context entries
+    // appended after signing. The ML-DSA-65 JWS above covers the document's
+    // actual @context, so under this profile such an append is still rejected.
+    const ed25519Document = proofContext === undefined ? docWithoutProof : { ...docWithoutProof, '@context': proofContext };
+    edValid = await ed25519.verifyAsync(edSignature, dataIntegrityHashData(ed25519Document, proofConfig), edPublicKey);
   } catch {
     edValid = false;
   }
@@ -500,7 +516,7 @@ async function verifyHybridOrThrow(doc: unknown, kind: HybridCredentialKind, ctx
   // Validity window: facts from the unsecured credential (protected by both signatures).
   // `proof.created` is protected by Ed25519 only and is never used for a decision.
   const now = ctx.now.getTime();
-  if (doc.validFrom !== undefined && !(Date.parse(String(doc.validFrom)) <= now)) fail('NOT_YET_VALID');
+  if (doc.validFrom !== undefined && !(Date.parse(String(doc.validFrom)) <= now + (ctx.notBeforeSkewSeconds ?? 0) * 1000)) fail('NOT_YET_VALID');
   if (doc.validUntil !== undefined && !(Date.parse(String(doc.validUntil)) > now)) fail('EXPIRED');
   return { issuer };
 }

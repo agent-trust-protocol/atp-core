@@ -7,7 +7,7 @@
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "scripts": {
-    "build": "tsc --skipLibCheck || true",
+    "build": "tsc -b",
     "start": "node dist/index.js",
     "dev": "tsc --watch",
     "test": "jest",
@@ -35,7 +35,8 @@
     "@types/pg": "^8.10.0",
     "jest": "30.5.2",
     "@types/jest": "30.0.0",
-    "ts-jest": "29.4.15"
+    "ts-jest": "29.4.15",
+    "typescript": "~5.9.3"
   },
   "overrides": {
     "@istanbuljs/load-nyc-config": {

@@ -172,6 +172,38 @@ describe('PR #15 hybrid profile: this implementation as issuer', () => {
     expect((await verifyHybridTrustCredential(stripped, ctx)).code).toBe('MISSING_HYBRID_SIGNATURE');
   });
 
+  describe('proof @context transformation (eddsa-jcs-2022)', () => {
+    it('a context entry appended after signing passes the Ed25519 transformation but is rejected by ML-DSA-65', async () => {
+      const t = clone(vc);
+      t['@context'] = [...t['@context'], 'https://example.org/appended/v1'];
+      const r = await verifyHybridTrustCredential(t, ctx);
+      // Not BOTH_SIGNATURES_INVALID: the classical proof is computed over the proof's own @context.
+      expect(r.code).toBe('MLDSA_SIGNATURE_INVALID');
+    });
+
+    it('rejects when the document @context does not start with the proof @context', async () => {
+      const reordered = clone(vc);
+      reordered['@context'] = [reordered['@context'][1], reordered['@context'][0]];
+      expect((await verifyHybridTrustCredential(reordered, ctx)).code).toBe('PROOF_CONTEXT_MISMATCH');
+      const emptied = clone(vc);
+      emptied.proof['@context'] = [];
+      expect((await verifyHybridTrustCredential(emptied, ctx)).code).toBe('PROOF_CONTEXT_MISMATCH');
+    });
+
+    it('rejects when the proof @context is removed or changed (it is part of the signed proof configuration)', async () => {
+      const removed = clone(vc);
+      delete removed.proof['@context'];
+      expect((await verifyHybridTrustCredential(removed, ctx)).code).toBe('ED25519_SIGNATURE_INVALID');
+      const shortened = clone(vc);
+      shortened.proof['@context'] = [shortened.proof['@context'][0]];
+      expect((await verifyHybridTrustCredential(shortened, ctx)).code).toBe('ED25519_SIGNATURE_INVALID');
+    });
+
+    it('the issued proof carries the document @context', () => {
+      expect(vc.proof['@context']).toEqual(vc['@context']);
+    });
+  });
+
   it('rejects when either key has left assertionMethod', async () => {
     for (const [keep, code] of [[keys.mlDsa65VerificationMethod, 'ED25519_KEY_NOT_IN_ASSERTION_METHOD'], [keys.ed25519VerificationMethod, 'MLDSA_KEY_NOT_IN_ASSERTION_METHOD']] as const) {
       const dd = { ...didDocument, assertionMethod: [keep] };

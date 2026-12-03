@@ -253,6 +253,16 @@ describe('TrustCredentialService: hybrid issuance and verification', () => {
     expect((await later.verifyPresentedTrustCredential(cred)).error).toBe('STATUS_LIST_INVALID: EXPIRED');
   });
 
+  it('tolerates a validFrom up to 60 seconds ahead by default, never past validUntil, and can be made strict', async () => {
+    const cred = await issue({ expiresInSeconds: 3600 });
+    const at = (ms: number, over: Partial<HybridTrustConfig> = {}) =>
+      new TrustCredentialService(null, { ...config, now: () => new Date(NOW.getTime() + ms), ...over }).verifyPresentedTrustCredential(cred);
+    expect((await at(-30_000)).valid).toBe(true); // verifier clock 30s behind the issuer
+    expect((await at(-90_000)).code).toBe('NOT_YET_VALID');
+    expect((await at(-30_000, { notBeforeSkewSeconds: 0 })).code).toBe('NOT_YET_VALID');
+    expect((await at(3600_000 + 1000)).code).toBe('EXPIRED'); // no tolerance on expiry
+  });
+
   it('rejects an expired trust credential', async () => {
     const cred = await issue({ expiresInSeconds: 60 });
     const later = new TrustCredentialService(null, { ...config, now: () => new Date(NOW.getTime() + 120_000) });

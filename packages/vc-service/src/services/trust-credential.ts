@@ -43,6 +43,9 @@ export const ATP_TRUST_CREDENTIAL_TYPE = 'AtpTrustCredential';
  */
 export const DEFAULT_TRUST_CREDENTIAL_TTL_SECONDS = 90 * 24 * 60 * 60;
 
+/** Default tolerance for a `validFrom` slightly ahead of the verifier's clock. */
+export const DEFAULT_NOT_BEFORE_SKEW_SECONDS = 60;
+
 /** Default lifetime of a status list issued by this service. */
 export const DEFAULT_STATUS_LIST_TTL_SECONDS = 24 * 60 * 60;
 
@@ -74,6 +77,12 @@ export interface HybridTrustConfig {
   isAuthorizedIssuer: (did: string, credential: Json) => Promise<boolean> | boolean;
   /** Clock, injectable for tests. Defaults to the system clock. */
   now?: () => Date;
+  /**
+   * Seconds by which a `validFrom` may be ahead of this verifier's clock.
+   * Default 60. Never extends anything past its `validUntil`. The draft is
+   * silent on clock differences; set 0 for the strictest reading.
+   */
+  notBeforeSkewSeconds?: number;
   /**
    * OPT-IN, not required by ATP PR #15. Reject a status list that carries no
    * `validUntil`. Default false. Without it an old, genuine list can be
@@ -240,6 +249,7 @@ export class TrustCredentialService {
       fetchStatusList: this.hybrid.fetchStatusList,
       isAuthorizedIssuer: this.hybrid.isAuthorizedIssuer,
       now: this.now(),
+      notBeforeSkewSeconds: this.hybrid.notBeforeSkewSeconds ?? DEFAULT_NOT_BEFORE_SKEW_SECONDS,
       requireStatusListExpiry: this.hybrid.requireStatusListExpiry ?? false,
       maxStatusListAgeSeconds: this.hybrid.maxStatusListAgeSeconds,
     });

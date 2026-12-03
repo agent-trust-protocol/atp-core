@@ -5,6 +5,10 @@ import { CredentialService } from './services/credential.js';
 import { CredentialController } from './controllers/credential.js';
 import { DatabaseConfig } from '@atp/shared';
 import { config } from './config.js';
+import { createHybridTrustModule } from './controllers/hybrid-trust.js';
+import { loadHybridTrustEnv } from './services/hybrid-trust-env.js';
+import { PgHybridTrustStore } from './services/hybrid-trust-store.js';
+import { Pool } from 'pg';
 
 const app = express();
 
@@ -52,6 +56,18 @@ app.get('/health', async (req, res) => {
 async function startServer() {
   try {
     await storage.initialize();
+
+    // Hybrid trust credentials (w3c-cg/atp PR #15). Mounted only when fully
+    // configured; a partial configuration throws here and stops startup.
+    const trustEnv = await loadHybridTrustEnv(process.env);
+    if (trustEnv) {
+      const trustPool = new Pool({ connectionString: config.DATABASE_URL, ssl: config.NODE_ENV === 'production', max: 5 });
+      const trust = createHybridTrustModule({ ...trustEnv, store: new PgHybridTrustStore(trustPool) });
+      app.use('/vc/trust', trust.router);
+      console.log(`Hybrid trust endpoints mounted at /vc/trust for issuer ${trustEnv.issuer.did}`);
+    } else {
+      console.log('Hybrid trust endpoints not configured; /vc/trust is not mounted');
+    }
     console.log('Database connection established');
     
     app.listen(config.PORT, () => {
@@ -80,3 +96,8 @@ export {
 export type { HybridIssuerKeys, HybridVerificationResult, HybridRejectCode } from './services/hybrid-credential.js';
 export { createTrqpIssuerAuthorizer } from './services/trqp-authorizer.js';
 export type { TrqpAuthorizerOptions } from './services/trqp-authorizer.js';
+export { createHybridTrustModule, TRUST_SCOPE_ISSUE, TRUST_SCOPE_VERIFY, TRUST_SCOPE_REVOKE } from './controllers/hybrid-trust.js';
+export type { HybridTrustModuleOptions } from './controllers/hybrid-trust.js';
+export { InMemoryHybridTrustStore, PgHybridTrustStore } from './services/hybrid-trust-store.js';
+export type { HybridTrustStore, StatusAllocation } from './services/hybrid-trust-store.js';
+export { loadHybridTrustEnv } from './services/hybrid-trust-env.js';
