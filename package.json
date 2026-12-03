@@ -45,6 +45,8 @@
     "@types/pg": "^8.16.0",
     "better-sqlite3": "^12.4.1",
     "eventemitter3": "5.0.1",
+    "express": "^4.22.3",
+    "express-rate-limit": "^8.7.5",
     "fast-check": "^3.23.2",
     "jest": "30.5.2",
     "jose": "6.2.15",

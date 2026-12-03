@@ -36,7 +36,9 @@ export const TRQP_RESOURCE_TRUST_CREDENTIAL = 'AtpTrustCredential';
  */
 export function createTrqpIssuerAuthorizer(options: TrqpAuthorizerOptions) {
   if (!options.endpoint || !options.authorityId) throw new Error('TRQP endpoint and authorityId are required');
-  const url = `${options.endpoint.replace(/\/+$/, '')}/authorization`;
+  let endpoint = options.endpoint;
+  while (endpoint.endsWith('/')) endpoint = endpoint.slice(0, -1);
+  const url = `${endpoint}/authorization`;
   const doFetch = options.fetch ?? fetch;
 
   return async function isAuthorizedIssuer(issuerDid: string, credential?: Record<string, unknown>): Promise<boolean> {

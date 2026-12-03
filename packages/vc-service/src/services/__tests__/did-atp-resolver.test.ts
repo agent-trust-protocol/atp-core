@@ -152,7 +152,7 @@ describe('did:atp resolver', () => {
   it('treats a redirect as a failure', () => failsWith(/FETCH_FAILED/, () => ({ fetch: async () => { throw new TypeError('redirect mode is set to error'); } })));
   it('refuses a non-200 answer', () => failsWith(/HTTP_404/, () => ({})));
   it('refuses an oversized document', () => failsWith(/DOCUMENT_TOO_LARGE/, (i) => ({ pages: { [url]: { body: JSON.stringify(i.document) } }, maxBytes: 100 })));
-  it('refuses a document with a duplicated member name', () => failsWith(/DOCUMENT_NOT_JSON/, (i) => ({ pages: { [url]: { body: JSON.stringify(i.document).replace('{', `{"id":"${i.did}",`) } } })));
+  it('refuses a document with a duplicated member name', () => failsWith(/DOCUMENT_NOT_JSON/, (i) => ({ pages: { [url]: { body: `{"id":${JSON.stringify(i.did)},${JSON.stringify(i.document).slice(1)}` } } })));
   it('refuses a tampered document', () => failsWith(/DOCUMENT_REJECTED_BOTH_SIGNATURES_INVALID/, (i) => ({ pages: { [url]: { body: JSON.stringify({ ...i.document, alsoKnownAs: ['did:web:attacker.test.example'] }) } } })));
   it('refuses an unsigned document', () => failsWith(/DOCUMENT_REJECTED_MISSING_HYBRID_SIGNATURE/, (i) => ({ pages: { [url]: { body: JSON.stringify(i.unsigned) } } })));
   it('refuses a classical-only document', () => failsWith(/DOCUMENT_REJECTED_MISSING_HYBRID_SIGNATURE/, (i) => {

@@ -22,6 +22,7 @@
 import { Router, type Request, type Response, type RequestHandler } from 'express';
 import { z } from 'zod';
 import { requireServiceAuth } from '@atp/shared';
+import { rateLimit } from 'express-rate-limit';
 import { TrustCredentialService, DEFAULT_STATUS_LIST_TTL_SECONDS, type HybridTrustConfig } from '../services/trust-credential.js';
 import type { HybridIssuerKeys, HybridIssuerSigner } from '../services/hybrid-credential.js';
 import type { HybridTrustStore } from '../services/hybrid-trust-store.js';
@@ -56,6 +57,13 @@ export interface HybridTrustModuleOptions {
   now?: () => Date;
   /** See HybridTrustConfig.notBeforeSkewSeconds. Default 60. */
   notBeforeSkewSeconds?: number;
+  /**
+   * Requests allowed per client address per minute, per group of routes. Applied before
+   * authentication, so a flood of bad tokens is limited too. Defaults: issue 30, verify 300,
+   * revoke 60, public (status list and DID Document) 600. If the service sits behind a proxy,
+   * configure Express `trust proxy` so the client address is the real one.
+   */
+  rateLimitPerMinute?: { issue?: number; verify?: number; revoke?: number; public?: number };
   /** Opt-in freshness rules; not requirements of ATP PR #15. */
   requireStatusListExpiry?: boolean;
   maxStatusListAgeSeconds?: number;
@@ -79,7 +87,8 @@ const RevokeBody = z.object({ credentialId: z.string().min(1).max(512) }).strict
 export function createHybridTrustModule(options: HybridTrustModuleOptions) {
   if (!options.jwtSecret || options.jwtSecret.length < 32) throw new Error('hybrid trust endpoints: jwtSecret must be at least 32 characters');
   if (options.issuerDidDocument.id !== options.issuer.did) throw new Error('hybrid trust endpoints: issuer DID Document does not match the issuer DID');
-  const base = options.publicBaseUrl.replace(/\/+$/, '');
+  let base = options.publicBaseUrl;
+  while (base.endsWith('/')) base = base.slice(0, -1);
   if (!/^https?:\/\//.test(base)) throw new Error('hybrid trust endpoints: publicBaseUrl must be an absolute http(s) URL');
   const listName = options.statusListName ?? '1';
   if (!/^[A-Za-z0-9._-]+$/.test(listName)) throw new Error('hybrid trust endpoints: invalid status list name');
@@ -122,9 +131,23 @@ export function createHybridTrustModule(options: HybridTrustModuleOptions) {
     });
   };
 
+  const limit = (perMinute: number): RequestHandler => rateLimit({
+    windowMs: 60_000,
+    limit: perMinute,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    handler: (_req, res) => { bad(res, 429, 'rate_limited'); },
+  });
+  const limits = {
+    issue: limit(options.rateLimitPerMinute?.issue ?? 30),
+    verify: limit(options.rateLimitPerMinute?.verify ?? 300),
+    revoke: limit(options.rateLimitPerMinute?.revoke ?? 60),
+    public: limit(options.rateLimitPerMinute?.public ?? 600),
+  };
+
   const router = Router();
 
-  router.post('/issue', auth(TRUST_SCOPE_ISSUE), guarded(async (req, res) => {
+  router.post('/issue', limits.issue, auth(TRUST_SCOPE_ISSUE), guarded(async (req, res) => {
     const parsed = IssueBody.safeParse(req.body);
     if (!parsed.success) return bad(res, 400, 'invalid_request', parsed.error.issues.map((i) => `${i.path.join('.') || '(body)'}: ${i.message}`).join('; '));
     const body = parsed.data;
@@ -144,7 +167,7 @@ export function createHybridTrustModule(options: HybridTrustModuleOptions) {
     return res.status(201).json({ success: true, data: { credential, credentialId, statusListCredential: listUrl, statusListIndex: allocation.statusIndex } });
   }));
 
-  router.post('/verify', auth(TRUST_SCOPE_VERIFY), guarded(async (req, res) => {
+  router.post('/verify', limits.verify, auth(TRUST_SCOPE_VERIFY), guarded(async (req, res) => {
     const parsed = VerifyBody.safeParse(req.body);
     if (!parsed.success) return bad(res, 400, 'invalid_request', 'body must be { "credential": <object or JSON text> }');
     const result = await service.verifyPresentedTrustCredential(parsed.data.credential);
@@ -153,7 +176,7 @@ export function createHybridTrustModule(options: HybridTrustModuleOptions) {
     return res.json({ success: true, data: { ...result, code: result.valid ? 'ACCEPT' : result.code, checkedAt: now().toISOString() } });
   }));
 
-  router.post('/revoke', auth(TRUST_SCOPE_REVOKE), guarded(async (req, res) => {
+  router.post('/revoke', limits.revoke, auth(TRUST_SCOPE_REVOKE), guarded(async (req, res) => {
     const parsed = RevokeBody.safeParse(req.body);
     if (!parsed.success) return bad(res, 400, 'invalid_request', 'body must be { "credentialId": "<id>" }');
     const allocation = await options.store.revoke(parsed.data.credentialId, now());
@@ -163,7 +186,7 @@ export function createHybridTrustModule(options: HybridTrustModuleOptions) {
     return res.json({ success: true, data: { credentialId: allocation.credentialId, revoked: true, revokedAt: allocation.revokedAt, statusListCredential: allocation.listId, statusListIndex: allocation.statusIndex } });
   }));
 
-  router.get('/status/:name', guarded(async (req, res) => {
+  router.get('/status/:name', limits.public, guarded(async (req, res) => {
     if (req.params.name !== listName) return bad(res, 404, 'status_list_not_found');
     res.setHeader('Cache-Control', 'no-store');
     return res.type('application/json').send(JSON.stringify(await currentStatusList()));
@@ -174,8 +197,8 @@ export function createHybridTrustModule(options: HybridTrustModuleOptions) {
   const sendIssuer: RequestHandler = (_req, res) => {
     res.type('application/json').send(JSON.stringify(options.issuerDidDocument));
   };
-  router.get('/issuer', sendIssuer);
-  router.get('/did.json', sendIssuer);
+  router.get('/issuer', limits.public, sendIssuer);
+  router.get('/did.json', limits.public, sendIssuer);
 
   return { router, service, statusListUrl: listUrl, currentStatusList };
 }

@@ -90,3 +90,12 @@ Verified DID Documents are cached for five minutes. Status lists are never cache
 
 Set `ATP_TRUST_RESOLVE_EXTERNAL_ISSUERS=false` to verify only this service's
 own credentials.
+
+## Rate limits
+
+Every `/vc/trust` route is limited per client address, before authentication:
+issue 30, verify 300, revoke 60, and the public status list and DID Document
+600 requests per minute. A request over the limit gets `429 rate_limited`.
+The counters are per process. If the service runs behind a proxy or load
+balancer, set Express `trust proxy` so the limit applies to the real client
+address rather than the proxy's.
