@@ -67,3 +67,16 @@ startServer();
 
 export { StorageService, CredentialService, CredentialController };
 export { VcServiceCredentialVerifier } from './services/credential-verifier.js';
+export { TrustCredentialService } from './services/trust-credential.js';
+export type { HybridTrustConfig, IssueTrustCredentialRequest, IssueStatusListRequest, PresentedTrustCredentialResult } from './services/trust-credential.js';
+export {
+  signHybridCredential,
+  verifyHybridCredential,
+  verifyHybridTrustCredential,
+  buildStatusListCredential,
+  hybridIssuerVerificationMethods,
+  parseJsonRejectingDuplicates,
+} from './services/hybrid-credential.js';
+export type { HybridIssuerKeys, HybridVerificationResult, HybridRejectCode } from './services/hybrid-credential.js';
+export { createTrqpIssuerAuthorizer } from './services/trqp-authorizer.js';
+export type { TrqpAuthorizerOptions } from './services/trqp-authorizer.js';

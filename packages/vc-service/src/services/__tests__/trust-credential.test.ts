@@ -1,17 +1,17 @@
 /**
- * AtpTrustCredential: issuance, present-side verification, and policy gating.
+ * AtpTrustCredential: hybrid issuance, present-side verification, and policy gating.
  *
- * Proves the outbound half of "trust scoring backed by W3C VCs":
- *   - a signed AtpTrustCredential is issued through the existing vc-service;
- *   - a relying party can cryptographically verify a *presented* one; and
- *   - the verified credential drives the existing PolicyEvaluator unchanged
- *     (a `verifiable_credential` rule gates on its type/issuer/trustLevel).
- *
- * Following the repo convention (credential.test.ts), the issuer-signature
- * happy path is exercised with a mocked CredentialService.verifyCredential
- * rather than standing up the identity service for key resolution.
+ *   - a trust credential and its status list are issued with BOTH an Ed25519
+ *     Data Integrity proof and an ML-DSA-65 JWS (w3c-cg/atp PR #15);
+ *   - a relying party verifies a *presented* one only through the hybrid
+ *     verifier; there is no single-signature route; and
+ *   - the verified credential drives the existing PolicyEvaluator unchanged.
  */
 import { randomUUID } from 'crypto';
+import * as ed25519 from '@noble/ed25519';
+import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js';
+import { sha256 } from '@noble/hashes/sha2.js';
+import { buildAtpV2Did } from '@atpdeveloper/did-atp';
 import { PolicyEvaluator } from '@atp/shared';
 import { CredentialService } from '../credential.js';
 import {
@@ -19,21 +19,25 @@ import {
   ATP_TRUST_CREDENTIAL_TYPE,
   ATP_TRUST_CREDENTIAL_SCHEMA,
   DEFAULT_TRUST_CREDENTIAL_TTL_SECONDS,
+  type HybridTrustConfig,
 } from '../trust-credential.js';
+import { hybridIssuerVerificationMethods, signHybridCredential, buildStatusListCredential, HYBRID_SIGNATURE_PROPERTY, type HybridIssuerKeys } from '../hybrid-credential.js';
 import type { VerifiableCredential, CredentialSchema } from '../../models/credential.js';
 
-const ISSUER_DID = 'did:atp:trust-authority';
 const SUBJECT_DID = 'did:atp:agent-42';
+const LIST_URL = 'https://trust-authority.example/status/1';
+const NOW = new Date('2026-12-03T00:00:00Z');
+const ISSUER_DID = 'did:atp:trust-authority'; // used by the policy-gating tests below
+type Json = Record<string, any>;
+const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
 
 const makeStorageMock = () => {
-  const credentials = new Map<string, VerifiableCredential>();
   const schemas = new Map<string, CredentialSchema>();
-  const revoked = new Set<string>();
   return {
-    storeCredential: jest.fn(async (c: VerifiableCredential) => { credentials.set(c.id, c); }),
-    getCredential: jest.fn(async (id: string) => credentials.get(id) ?? null),
-    revokeCredential: jest.fn(async (id: string) => { revoked.add(id); }),
-    isCredentialRevoked: jest.fn(async (id: string) => revoked.has(id)),
+    storeCredential: jest.fn(async () => undefined),
+    getCredential: jest.fn(async () => null),
+    revokeCredential: jest.fn(async () => undefined),
+    isCredentialRevoked: jest.fn(async () => false),
     storeSchema: jest.fn(async (s: CredentialSchema) => { schemas.set(s.id, s); }),
     getSchema: jest.fn(async (id: string) => schemas.get(id) ?? null),
     getSchemaByName: jest.fn(async (name: string) =>
@@ -42,111 +46,269 @@ const makeStorageMock = () => {
   };
 };
 
-describe('TrustCredentialService — issuance', () => {
-  let storage: ReturnType<typeof makeStorageMock>;
-  let trust: TrustCredentialService;
+// Synthetic issuer: keys derived from public labels, never real secrets.
+async function makeIssuer(label: string, domain = 'trust-authority.example') {
+  const edSecret = sha256(new TextEncoder().encode(`SYNTHETIC ed25519 ${label}`));
+  const edPublic = await ed25519.getPublicKeyAsync(edSecret);
+  const pq = ml_dsa65.keygen(sha256(new TextEncoder().encode(`SYNTHETIC ml-dsa-65 ${label}`)));
+  const did = buildAtpV2Did(domain, ['trust'], edPublic, pq.publicKey);
+  const m = hybridIssuerVerificationMethods(did, edPublic, pq.publicKey);
+  const keys: HybridIssuerKeys = { did, ed25519SecretKey: edSecret, mlDsa65SecretKey: pq.secretKey, ed25519VerificationMethod: m.ed25519VerificationMethod, mlDsa65VerificationMethod: m.mlDsa65VerificationMethod };
+  const didDocument: Json = { '@context': ['https://www.w3.org/ns/did/v1'], id: did, verificationMethod: m.verificationMethod, assertionMethod: m.assertionMethod };
+  return { keys, didDocument };
+}
 
-  beforeEach(() => {
-    storage = makeStorageMock();
-    trust = new TrustCredentialService(new CredentialService(storage as any));
+describe('TrustCredentialService: hybrid issuance and verification', () => {
+  let issuer: Awaited<ReturnType<typeof makeIssuer>>;
+  let storage: ReturnType<typeof makeStorageMock>;
+  let lists: Record<string, unknown>;
+  let dids: Record<string, Json>;
+  let config: HybridTrustConfig;
+  let trust: TrustCredentialService;
+  const status = { statusListCredential: LIST_URL, statusListIndex: 17 };
+
+  beforeAll(async () => {
+    issuer = await makeIssuer('authority');
   });
 
-  it('issues a signed AtpTrustCredential carrying the trust claims', async () => {
-    const cred = await trust.issueTrustCredential({
-      subjectDid: SUBJECT_DID,
-      trustLevel: 'verified',
-      trustScore: 3.5,
-      issuerDid: ISSUER_DID,
-      issuerPrivateKey: 'a'.repeat(64),
-    });
+  beforeEach(async () => {
+    storage = makeStorageMock();
+    lists = {};
+    dids = { [issuer.keys.did]: issuer.didDocument };
+    config = { resolveDid: (d) => dids[d], fetchStatusList: (u) => lists[u], isAuthorizedIssuer: (d) => d === issuer.keys.did, now: () => NOW };
+    trust = new TrustCredentialService(new CredentialService(storage as any), config);
+    lists[LIST_URL] = await trust.issueStatusList({ id: LIST_URL, issuer: issuer.keys });
+  });
 
-    expect(cred.type).toContain('VerifiableCredential');
-    expect(cred.type).toContain(ATP_TRUST_CREDENTIAL_TYPE);
-    expect(cred.issuer).toBe(ISSUER_DID);
-    expect(cred.credentialSubject.id).toBe(SUBJECT_DID);
-    expect(cred.credentialSubject.trustLevel).toBe('verified');
-    expect(cred.credentialSubject.trustScore).toBe(3.5);
-    expect(typeof cred.credentialSubject.evaluatedAt).toBe('string');
-    expect(cred.proof?.type).toBe('Ed25519Signature2020');
+  const issue = (over: Json = {}) => trust.issueTrustCredential({ subjectDid: SUBJECT_DID, trustLevel: 'verified', trustScore: 3.5, issuer: issuer.keys, status, ...over } as any);
+
+  it('issues a credential carrying the trust claims and BOTH signatures', async () => {
+    const cred: Json = await issue();
+    expect(cred.type).toEqual(['VerifiableCredential', ATP_TRUST_CREDENTIAL_TYPE]);
+    expect(cred.issuer).toBe(issuer.keys.did);
+    expect(cred.credentialSubject).toMatchObject({ id: SUBJECT_DID, trustLevel: 'verified', trustScore: 3.5 });
+    expect(cred.proof.cryptosuite).toBe('eddsa-jcs-2022');
+    expect(cred.proof.verificationMethod).toBe(issuer.keys.ed25519VerificationMethod);
+    expect(cred[HYBRID_SIGNATURE_PROPERTY]).toMatch(/^[A-Za-z0-9_-]+\.\.[A-Za-z0-9_-]+$/);
+    expect(cred.credentialStatus).toMatchObject({ type: 'BitstringStatusListEntry', statusListIndex: '17', statusListCredential: LIST_URL });
+  });
+
+  it('ALWAYS sets validUntil, defaulting the window when none is supplied', async () => {
+    const cred: Json = await issue();
+    expect(Date.parse(cred.validUntil) - NOW.getTime()).toBe(DEFAULT_TRUST_CREDENTIAL_TTL_SECONDS * 1000);
+    const short: Json = await issue({ expiresInSeconds: 3600 });
+    expect(Date.parse(short.validUntil) - NOW.getTime()).toBe(3600_000);
   });
 
   it('auto-registers the trust-credential schema exactly once', async () => {
-    await trust.issueTrustCredential({ subjectDid: SUBJECT_DID, trustLevel: 'basic', issuerDid: ISSUER_DID, issuerPrivateKey: 'a'.repeat(64) });
-    await trust.issueTrustCredential({ subjectDid: SUBJECT_DID, trustLevel: 'basic', issuerDid: ISSUER_DID, issuerPrivateKey: 'a'.repeat(64) });
+    await issue();
+    await issue();
     expect(storage.storeSchema).toHaveBeenCalledTimes(1);
     expect(await storage.getSchema(ATP_TRUST_CREDENTIAL_SCHEMA.id)).not.toBeNull();
   });
 
-  it('sets an expirationDate when a validity window is supplied', async () => {
-    const cred = await trust.issueTrustCredential({
-      subjectDid: SUBJECT_DID, trustLevel: 'verified', issuerDid: ISSUER_DID,
-      issuerPrivateKey: 'a'.repeat(64), expiresInSeconds: 3600,
-    });
-    expect(cred.expirationDate).toBeDefined();
-    expect(new Date(cred.expirationDate!).getTime()).toBeGreaterThan(Date.now());
+  it('rejects issuance without a subject, trust level, both keys, or a status entry', async () => {
+    await expect(issue({ subjectDid: '' })).rejects.toThrow(/subjectDid/);
+    await expect(issue({ trustLevel: '' })).rejects.toThrow(/trustLevel/);
+    await expect(issue({ issuer: { ...issuer.keys, mlDsa65SecretKey: undefined } })).rejects.toThrow(/mlDsa65SecretKey/);
+    await expect(issue({ status: undefined })).rejects.toThrow(/status/);
   });
 
-  it('ALWAYS sets an expirationDate (spec MUST) — defaults the window when none is supplied', async () => {
-    const before = Date.now();
-    const cred = await trust.issueTrustCredential({
-      subjectDid: SUBJECT_DID, trustLevel: 'verified', issuerDid: ISSUER_DID,
-      issuerPrivateKey: 'a'.repeat(64), // no expiresInSeconds
-    });
-    expect(cred.expirationDate).toBeDefined();
-    const expiry = new Date(cred.expirationDate!).getTime();
-    // Defaulted ~90 days out (allow a generous window for execution time).
-    const expected = before + DEFAULT_TRUST_CREDENTIAL_TTL_SECONDS * 1000;
-    expect(expiry).toBeGreaterThan(Date.now());
-    expect(Math.abs(expiry - expected)).toBeLessThan(60_000);
+  it('refuses the removed single-key issuance shape with a migration message', async () => {
+    await expect(trust.issueTrustCredential({ subjectDid: SUBJECT_DID, trustLevel: 'basic', issuerDid: 'did:atp:x', issuerPrivateKey: 'a'.repeat(64) } as any))
+      .rejects.toThrow(/Single-key trust credential issuance was removed/);
   });
 
-  it('rejects issuance without a subject or trust level', async () => {
-    await expect(trust.issueTrustCredential({ subjectDid: '', trustLevel: 'verified', issuerDid: ISSUER_DID, issuerPrivateKey: 'a'.repeat(64) })).rejects.toThrow();
-    await expect(trust.issueTrustCredential({ subjectDid: SUBJECT_DID, trustLevel: '', issuerDid: ISSUER_DID, issuerPrivateKey: 'a'.repeat(64) })).rejects.toThrow();
+  it('verifies its own credential and returns the asserted trust', async () => {
+    const issued = await issue();
+    if (process.env.ATP_PR15_EMIT_DIR) {
+      // Written for an external verifier to check (see fixtures/pr15-hybrid/README.md).
+      const { mkdirSync, writeFileSync } = await import('fs');
+      const dir = `${process.env.ATP_PR15_EMIT_DIR}/service`;
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(`${dir}/atp-trust-credential.json`, JSON.stringify(issued, null, 2));
+      writeFileSync(`${dir}/atp-status-list.json`, JSON.stringify(lists[LIST_URL], null, 2));
+      writeFileSync(`${dir}/atp-did-document.json`, JSON.stringify(issuer.didDocument, null, 2));
+    }
+    const res = await trust.verifyPresentedTrustCredential(issued);
+    expect(res).toEqual({ valid: true, trustLevel: 'verified', trustScore: 3.5, subject: SUBJECT_DID, issuer: issuer.keys.did });
+  });
+
+  it('verifies the same credential presented as JSON text, and rejects duplicate member names', async () => {
+    const text = JSON.stringify(await issue());
+    expect((await trust.verifyPresentedTrustCredential(text)).valid).toBe(true);
+    const dup = text.replace('"trustLevel":"verified"', '"trustLevel":"basic","trustLevel":"verified"');
+    expect((await trust.verifyPresentedTrustCredential(dup)).code).toBe('DUPLICATE_MEMBER_NAME');
+  });
+
+  it('rejects changed content', async () => {
+    const cred: Json = clone(await issue());
+    cred.credentialSubject.trustLevel = 'enterprise';
+    const res = await trust.verifyPresentedTrustCredential(cred);
+    expect(res.valid).toBe(false);
+    expect(res.code).toBe('BOTH_SIGNATURES_INVALID');
+    expect(res.trustLevel).toBeUndefined();
+  });
+
+  it('rejects a credential with either signature missing', async () => {
+    const noPq: Json = clone(await issue());
+    delete noPq[HYBRID_SIGNATURE_PROPERTY];
+    expect((await trust.verifyPresentedTrustCredential(noPq)).code).toBe('MISSING_HYBRID_SIGNATURE');
+    const noEd: Json = clone(await issue());
+    delete noEd.proof;
+    expect((await trust.verifyPresentedTrustCredential(noEd)).code).toBe('MISSING_DATA_INTEGRITY_PROOF');
+  });
+
+  it('rejects a legacy single-signature trust credential and never calls CredentialService.verifyCredential', async () => {
+    const legacyVerify = jest.fn(async () => ({ valid: true, checks: {} }));
+    const t = new TrustCredentialService({ verifyCredential: legacyVerify, getSchema: async () => ATP_TRUST_CREDENTIAL_SCHEMA } as unknown as CredentialService, config);
+    const legacy = {
+      '@context': ['https://www.w3.org/2018/credentials/v1'], id: `urn:uuid:${randomUUID()}`,
+      type: ['VerifiableCredential', ATP_TRUST_CREDENTIAL_TYPE], issuer: issuer.keys.did, issuanceDate: NOW.toISOString(),
+      credentialSubject: { id: SUBJECT_DID, trustLevel: 'enterprise', evaluatedAt: NOW.toISOString() },
+      proof: { type: 'Ed25519Signature2020', created: NOW.toISOString(), verificationMethod: `${issuer.keys.did}#key-1`, proofPurpose: 'assertionMethod', proofValue: 'sig' },
+    };
+    const res = await t.verifyPresentedTrustCredential(legacy);
+    expect(res.valid).toBe(false);
+    expect(res.code).toBe('MISSING_HYBRID_SIGNATURE');
+    expect(legacyVerify).not.toHaveBeenCalled();
+  });
+
+  it('fails closed when hybrid verification is not configured', async () => {
+    const unconfigured = new TrustCredentialService(new CredentialService(storage as any));
+    const res = await unconfigured.verifyPresentedTrustCredential(await issue());
+    expect(res).toMatchObject({ valid: false, code: 'HYBRID_NOT_CONFIGURED' });
+  });
+
+  it('rejects a credential that is not an AtpTrustCredential', async () => {
+    const res = await trust.verifyPresentedTrustCredential({ type: ['VerifiableCredential', 'EmployeeCredential'] });
+    expect(res).toMatchObject({ valid: false, code: 'NOT_A_TRUST_CREDENTIAL' });
+  });
+
+  it('rejects a changed trust score', async () => {
+    const cred: Json = clone(await issue());
+    cred.credentialSubject.trustScore = 5;
+    expect((await trust.verifyPresentedTrustCredential(cred)).code).toBe('BOTH_SIGNATURES_INVALID');
+  });
+
+  it('rejects when either signing key has left the issuer assertionMethod', async () => {
+    const cred = await issue();
+    dids[issuer.keys.did] = { ...issuer.didDocument, assertionMethod: [issuer.keys.ed25519VerificationMethod] };
+    expect((await trust.verifyPresentedTrustCredential(cred)).code).toBe('MLDSA_KEY_NOT_IN_ASSERTION_METHOD');
+    dids[issuer.keys.did] = { ...issuer.didDocument, assertionMethod: [issuer.keys.mlDsa65VerificationMethod] };
+    expect((await trust.verifyPresentedTrustCredential(cred)).code).toBe('ED25519_KEY_NOT_IN_ASSERTION_METHOD');
+  });
+
+  it('rejects when the referenced status list is missing either signature', async () => {
+    const cred = await issue();
+    const good = clone(lists[LIST_URL]) as Json;
+
+    const noPq = clone(good);
+    delete noPq[HYBRID_SIGNATURE_PROPERTY];
+    lists[LIST_URL] = noPq;
+    let res = await trust.verifyPresentedTrustCredential(cred);
+    expect([res.code, res.error]).toEqual(['STATUS_LIST_INVALID', 'STATUS_LIST_INVALID: MISSING_HYBRID_SIGNATURE']);
+
+    const noEd = clone(good);
+    delete noEd.proof;
+    lists[LIST_URL] = noEd;
+    res = await trust.verifyPresentedTrustCredential(cred);
+    expect([res.code, res.error]).toEqual(['STATUS_LIST_INVALID', 'STATUS_LIST_INVALID: MISSING_DATA_INTEGRITY_PROOF']);
+  });
+
+  it('rejects a status list whose content was changed', async () => {
+    const cred = await issue();
+    const changed = clone(lists[LIST_URL]) as Json;
+    changed.validUntil = '2099-01-01T00:00:00Z';
+    lists[LIST_URL] = changed;
+    expect((await trust.verifyPresentedTrustCredential(cred)).error).toBe('STATUS_LIST_INVALID: BOTH_SIGNATURES_INVALID');
+  });
+
+  it('rejects an issuer that is not TRQP-authorized', async () => {
+    const cred = await issue();
+    config.isAuthorizedIssuer = () => false;
+    expect((await trust.verifyPresentedTrustCredential(cred)).code).toBe('ISSUER_NOT_AUTHORIZED_TRQP');
+  });
+
+  it('rejects a revoked credential', async () => {
+    const cred = await issue();
+    lists[LIST_URL] = await trust.issueStatusList({ id: LIST_URL, issuer: issuer.keys, revokedIndexes: [17] });
+    expect((await trust.verifyPresentedTrustCredential(cred)).code).toBe('REVOKED');
+  });
+
+  it('rejects when the status list is unavailable or from another issuer', async () => {
+    const cred = await issue();
+    delete lists[LIST_URL];
+    expect((await trust.verifyPresentedTrustCredential(cred)).code).toBe('STATUS_LIST_UNAVAILABLE');
+
+    const other = await makeIssuer('other', 'other.example');
+    dids[other.keys.did] = other.didDocument;
+    lists[LIST_URL] = await trust.issueStatusList({ id: LIST_URL, issuer: other.keys });
+    expect((await trust.verifyPresentedTrustCredential(cred)).code).toBe('STATUS_LIST_ISSUER_MISMATCH');
+  });
+
+  it('rejects a status list whose own validUntil has passed', async () => {
+    const cred = await issue();
+    const later = new TrustCredentialService(null, { ...config, now: () => new Date(NOW.getTime() + 25 * 3600_000) });
+    expect((await later.verifyPresentedTrustCredential(cred)).error).toBe('STATUS_LIST_INVALID: EXPIRED');
+  });
+
+  it('rejects an expired trust credential', async () => {
+    const cred = await issue({ expiresInSeconds: 60 });
+    const later = new TrustCredentialService(null, { ...config, now: () => new Date(NOW.getTime() + 120_000) });
+    expect((await later.verifyPresentedTrustCredential(cred)).code).toBe('EXPIRED');
+  });
+
+  it('maps a VC 2.0 trust credential for the policy evaluator', async () => {
+    const cred: Json = await issue();
+    const info = trust.toVerifiableCredentialInfo(cred);
+    expect(info).toMatchObject({ issuer: issuer.keys.did, issuanceDate: cred.validFrom, expirationDate: cred.validUntil, isExpired: false, isRevoked: false });
   });
 });
 
-describe('TrustCredentialService — present-side verification', () => {
-  const makeCred = (over: Partial<VerifiableCredential> = {}): VerifiableCredential => ({
-    '@context': ['https://www.w3.org/2018/credentials/v1'],
-    id: `urn:uuid:${randomUUID()}`,
-    type: ['VerifiableCredential', ATP_TRUST_CREDENTIAL_TYPE],
-    issuer: ISSUER_DID,
-    issuanceDate: new Date().toISOString(),
-    credentialSubject: { id: SUBJECT_DID, trustLevel: 'verified', trustScore: 4, evaluatedAt: new Date().toISOString() },
-    proof: { type: 'Ed25519Signature2020', created: new Date().toISOString(), verificationMethod: `${ISSUER_DID}#key-1`, proofPurpose: 'assertionMethod', proofValue: 'sig' },
-    ...over,
+/**
+ * OPT-IN freshness rules. These are NOT requirements of ATP PR #15: the draft
+ * sets no expiry, maximum age or version for status lists. They are off by
+ * default and exist to stop an old, genuine list being replayed to hide a
+ * revocation.
+ */
+describe('TrustCredentialService: opt-in status-list freshness (beyond ATP PR #15)', () => {
+  const status = { statusListCredential: LIST_URL, statusListIndex: 17 };
+  let issuer: Awaited<ReturnType<typeof makeIssuer>>;
+  let base: HybridTrustConfig;
+  let lists: Record<string, unknown>;
+  let cred: Json;
+  /** A genuine hybrid-secured list with no validUntil, as the draft permits. */
+  let listWithoutExpiry: Json;
+
+  beforeAll(async () => {
+    issuer = await makeIssuer('authority');
+    lists = {};
+    base = { resolveDid: (d) => (d === issuer.keys.did ? issuer.didDocument : undefined), fetchStatusList: (u) => lists[u], isAuthorizedIssuer: () => true, now: () => NOW };
+    const trust = new TrustCredentialService(null, base);
+    cred = await trust.issueTrustCredential({ subjectDid: SUBJECT_DID, trustLevel: 'verified', issuer: issuer.keys, status });
+    listWithoutExpiry = await signHybridCredential(
+      buildStatusListCredential({ id: LIST_URL, issuer: issuer.keys.did, validFrom: '2026-11-01T00:00:00Z' }),
+      'BitstringStatusListCredential', issuer.keys);
   });
 
-  it('extracts trust level/subject when the credential cryptographically verifies', async () => {
-    const verifyCredential = jest.fn(async () => ({ valid: true, checks: {} }));
-    const trust = new TrustCredentialService({ verifyCredential } as unknown as CredentialService);
-
-    const res = await trust.verifyPresentedTrustCredential(makeCred());
-    expect(res.valid).toBe(true);
-    expect(res.trustLevel).toBe('verified');
-    expect(res.trustScore).toBe(4);
-    expect(res.subject).toBe(SUBJECT_DID);
-    expect(res.issuer).toBe(ISSUER_DID);
-    expect(verifyCredential).toHaveBeenCalledTimes(1);
+  it('default (PR #15 as written): an old list with no validUntil is accepted', async () => {
+    lists[LIST_URL] = listWithoutExpiry;
+    expect((await new TrustCredentialService(null, base).verifyPresentedTrustCredential(cred)).valid).toBe(true);
   });
 
-  it('rejects a credential that is not an AtpTrustCredential (without calling verify)', async () => {
-    const verifyCredential = jest.fn(async () => ({ valid: true, checks: {} }));
-    const trust = new TrustCredentialService({ verifyCredential } as unknown as CredentialService);
-
-    const res = await trust.verifyPresentedTrustCredential(makeCred({ type: ['VerifiableCredential', 'EmployeeCredential'] }));
-    expect(res.valid).toBe(false);
-    expect(verifyCredential).not.toHaveBeenCalled();
+  it('requireStatusListExpiry: a list with no validUntil is rejected', async () => {
+    lists[LIST_URL] = listWithoutExpiry;
+    const t = new TrustCredentialService(null, { ...base, requireStatusListExpiry: true });
+    expect((await t.verifyPresentedTrustCredential(cred)).code).toBe('STATUS_LIST_NO_EXPIRY');
   });
 
-  it('fails closed when the underlying verification fails (bad signature/expiry/revocation)', async () => {
-    const verifyCredential = jest.fn(async () => ({ valid: false, checks: {}, error: 'signature invalid' }));
-    const trust = new TrustCredentialService({ verifyCredential } as unknown as CredentialService);
-
-    const res = await trust.verifyPresentedTrustCredential(makeCred());
-    expect(res.valid).toBe(false);
-    expect(res.trustLevel).toBeUndefined();
+  it('maxStatusListAgeSeconds: a list older than the limit is rejected, a recent one accepted', async () => {
+    lists[LIST_URL] = listWithoutExpiry; // validFrom is 32 days before NOW
+    const t = new TrustCredentialService(null, { ...base, maxStatusListAgeSeconds: 86400 });
+    expect((await t.verifyPresentedTrustCredential(cred)).code).toBe('STATUS_LIST_TOO_OLD');
+    lists[LIST_URL] = await t.issueStatusList({ id: LIST_URL, issuer: issuer.keys });
+    expect((await t.verifyPresentedTrustCredential(cred)).valid).toBe(true);
   });
 });
 

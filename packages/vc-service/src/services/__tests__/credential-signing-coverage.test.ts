@@ -15,8 +15,10 @@ const ISSUER_DID = 'did:atp:trust-authority';
 const ISSUER_PRIVATE_KEY_HEX = '11'.repeat(32); // synthetic test key
 
 const SCHEMA: CredentialSchema = {
-  id: 'atp:schema:trust-credential:v1',
-  name: 'AtpTrustCredential',
+  // A single-signature type. AtpTrustCredential itself is hybrid-only and is
+  // refused by this service (see hybrid-only-types.test.ts).
+  id: 'atp:schema:agent-rating:v1',
+  name: 'AgentRatingCredential',
   description: 'test',
   version: '1.0.0',
   properties: {

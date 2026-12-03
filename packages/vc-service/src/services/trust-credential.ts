@@ -1,43 +1,51 @@
 /**
- * ATP Trust Credential — issuance and present-side verification.
+ * ATP Trust Credential: issuance and present-side verification.
  *
- * An `AtpTrustCredential` is a W3C Verifiable Credential whose subject is an
- * agent DID and whose claims assert that agent's evaluated ATP trust level
- * (and optionally a numeric score) at a point in time. It lets a relying party
- * gate access on a *presented*, cryptographically verifiable credential rather
- * than having to query the trust-scoring engine directly.
+ * An `AtpTrustCredential` is a W3C Verifiable Credential (data model 2.0) whose
+ * subject is an agent DID and whose claims assert that agent's evaluated ATP
+ * trust level (and optionally a numeric score) at a point in time.
  *
- * This service does NOT re-implement any crypto: issuance and verification go
- * through the existing `CredentialService` (Ed25519/ML-DSA proofs, expiry,
- * revocation, schema checks). It adds only the trust-specific schema, the
- * claim shaping, and a mapper into the policy evaluator's context type so a
- * verified credential can drive `PolicyEvaluator`'s `verifiable_credential` /
- * `trust_level` conditions unchanged.
+ * Securing: the Hybrid Credential-Securing Profile (w3c-cg/atp PR #15). Every
+ * trust credential, and the status list that can revoke it, carries an Ed25519
+ * Data Integrity proof AND an ML-DSA-65 JWS, and verification requires both.
+ * This service has no single-signature path:
+ *   - issuance needs both issuer keys (`HybridIssuerKeys`);
+ *   - verification goes only through `verifyHybridTrustCredential`;
+ *   - with no hybrid configuration, verification fails closed.
+ * `CredentialService` independently refuses these types (see
+ * HYBRID_ONLY_CREDENTIAL_TYPES), so there is no second route.
  *
- * Spec/PoC: docs/specs/did-atp/ and proof/index.ts (`AtpTrustCredential`).
+ * Migration: credentials issued by the earlier single-key version of this
+ * service do not verify and must be reissued.
  */
 import type { VerifiableCredentialInfo } from '@atp/shared';
-import { VerifiableCredential, CredentialSchema } from '../models/credential.js';
+import { CredentialSchema } from '../models/credential.js';
 import type { CredentialService } from './credential.js';
+import {
+  ATP_CONTEXT_TERM,
+  VC_V2_CONTEXT,
+  buildStatusListCredential,
+  signHybridCredential,
+  verifyHybridTrustCredential,
+  parseJsonRejectingDuplicates,
+  type HybridIssuerKeys,
+  type HybridRejectCode,
+} from './hybrid-credential.js';
 
 /** The credential `type` that marks an ATP Trust Credential. */
 export const ATP_TRUST_CREDENTIAL_TYPE = 'AtpTrustCredential';
 
 /**
  * Default validity window applied when a caller does not supply
- * `expiresInSeconds`. The ATP Trust Credential spec requires every credential to
- * carry an `expirationDate` (a trust attestation must not be valid indefinitely),
- * so issuance always sets one. 90 days mirrors the spec's worked example.
+ * `expiresInSeconds`. Every trust credential carries `validUntil` (a trust
+ * attestation must not be valid indefinitely). 90 days mirrors the spec's
+ * worked example. Shorter windows reduce exposure if a key or algorithm weakens.
  */
 export const DEFAULT_TRUST_CREDENTIAL_TTL_SECONDS = 90 * 24 * 60 * 60;
 
-/**
- * Schema for the trust credential. `required` deliberately omits `id`: the
- * subject DID is supplied separately to `CredentialService.issueCredential`
- * (which validates the bare claims object before merging the subject `id`),
- * so marking `id` required would reject issuance. The subject `id` is still
- * present on the resulting credential and validated at verification time.
- */
+/** Default lifetime of a status list issued by this service. */
+export const DEFAULT_STATUS_LIST_TTL_SECONDS = 24 * 60 * 60;
+
 export const ATP_TRUST_CREDENTIAL_SCHEMA: CredentialSchema = {
   id: 'atp:schema:trust-credential:v1',
   name: ATP_TRUST_CREDENTIAL_TYPE,
@@ -51,6 +59,32 @@ export const ATP_TRUST_CREDENTIAL_SCHEMA: CredentialSchema = {
   required: ['trustLevel', 'evaluatedAt'],
 };
 
+type Json = Record<string, unknown>;
+
+/** Dependencies and policy for hybrid verification. All three lookups are required. */
+export interface HybridTrustConfig {
+  /** Resolve AND verify the issuer's DID Document. Return undefined when it cannot be resolved. */
+  resolveDid: (did: string) => Promise<Json | undefined> | Json | undefined;
+  /** Fetch a status-list credential by URL. Return undefined when unavailable. */
+  fetchStatusList: (url: string) => Promise<unknown> | unknown;
+  /**
+   * Issuer authorization through TRQP: is this DID authorized for `issue` /
+   * `AtpTrustCredential`? Build it with `createTrqpIssuerAuthorizer`.
+   */
+  isAuthorizedIssuer: (did: string, credential: Json) => Promise<boolean> | boolean;
+  /** Clock, injectable for tests. Defaults to the system clock. */
+  now?: () => Date;
+  /**
+   * OPT-IN, not required by ATP PR #15. Reject a status list that carries no
+   * `validUntil`. Default false. Without it an old, genuine list can be
+   * replayed to hide a revocation. (A list whose `validUntil` has passed is
+   * always rejected; that is ordinary credential validity, not this option.)
+   */
+  requireStatusListExpiry?: boolean;
+  /** OPT-IN, not required by ATP PR #15. Reject a status list older than this many seconds. Default: no limit. */
+  maxStatusListAgeSeconds?: number;
+}
+
 export interface IssueTrustCredentialRequest {
   /** DID of the agent whose trust the credential attests. */
   subjectDid: string;
@@ -60,16 +94,25 @@ export interface IssueTrustCredentialRequest {
   trustScore?: number;
   /** When the trust was evaluated; defaults to now. */
   evaluatedAt?: string;
-  /** Issuing authority DID and its signing key. */
-  issuerDid: string;
-  issuerPrivateKey: string;
-  /**
-   * Validity window in seconds. Optional; defaults to
-   * {@link DEFAULT_TRUST_CREDENTIAL_TTL_SECONDS}. The issued credential ALWAYS
-   * carries an `expirationDate` (the spec forbids a non-expiring trust
-   * attestation), so this only tunes the window, never whether one is set.
-   */
+  /** Issuing authority: its path-type did:atp and BOTH signing keys. */
+  issuer: HybridIssuerKeys;
+  /** Where this credential's revocation bit lives. Required: verification checks status. */
+  status: { statusListCredential: string; statusListIndex: number };
+  /** Validity window in seconds; defaults to {@link DEFAULT_TRUST_CREDENTIAL_TTL_SECONDS}. */
   expiresInSeconds?: number;
+  /** Credential id; defaults to a random urn:uuid. */
+  id?: string;
+}
+
+export interface IssueStatusListRequest {
+  /** URL the list is published at; becomes the credential `id`. */
+  id: string;
+  /** Must be the same issuer DID as the trust credentials that reference the list. */
+  issuer: HybridIssuerKeys;
+  revokedIndexes?: number[];
+  /** Lifetime in seconds; defaults to {@link DEFAULT_STATUS_LIST_TTL_SECONDS}. Republish before it lapses. */
+  validForSeconds?: number;
+  sizeInBits?: number;
 }
 
 export interface PresentedTrustCredentialResult {
@@ -79,13 +122,27 @@ export interface PresentedTrustCredentialResult {
   subject?: string;
   issuer?: string;
   error?: string;
+  /** Stable machine-readable reason when `valid` is false and the hybrid verifier ran. */
+  code?: HybridRejectCode | 'HYBRID_NOT_CONFIGURED' | 'NOT_A_TRUST_CREDENTIAL';
 }
 
 export class TrustCredentialService {
-  constructor(private readonly credentialService: CredentialService) {}
+  /**
+   * @param credentialService used only to register the schema for discovery; never for signing or verifying trust credentials.
+   * @param hybrid required for verification. Without it every verification fails closed.
+   */
+  constructor(
+    private readonly credentialService: CredentialService | null,
+    private readonly hybrid?: HybridTrustConfig
+  ) {}
 
-  /** Register the trust-credential schema if it is not already present. */
+  private now(): Date {
+    return this.hybrid?.now ? this.hybrid.now() : new Date();
+  }
+
+  /** Register the trust-credential schema (for listing/discovery) if it is not already present. */
   async ensureSchema(): Promise<void> {
+    if (!this.credentialService) return;
     const existing = await this.credentialService.getSchema(ATP_TRUST_CREDENTIAL_SCHEMA.id);
     if (!existing) {
       await this.credentialService.registerSchema(ATP_TRUST_CREDENTIAL_SCHEMA);
@@ -93,90 +150,139 @@ export class TrustCredentialService {
   }
 
   /**
-   * Issue a signed `AtpTrustCredential` for an agent. Delegates signing and
-   * storage to `CredentialService.issueCredential`.
+   * Issue a hybrid-secured `AtpTrustCredential`. The caller stores and delivers
+   * the result; it is not written to the legacy credential table, whose model
+   * is VC 1.1.
    */
-  async issueTrustCredential(req: IssueTrustCredentialRequest): Promise<VerifiableCredential> {
+  async issueTrustCredential(req: IssueTrustCredentialRequest): Promise<Json> {
+    if ((req as unknown as Json).issuerPrivateKey !== undefined || (req as unknown as Json).issuerDid !== undefined) {
+      throw new Error(
+        'Single-key trust credential issuance was removed. Pass `issuer` (HybridIssuerKeys: did, Ed25519 and ML-DSA-65 keys) and `status`.'
+      );
+    }
     if (!req.subjectDid) throw new Error('subjectDid is required');
     if (!req.trustLevel) throw new Error('trustLevel is required');
+    if (!req.issuer?.did || !req.issuer.ed25519SecretKey || !req.issuer.mlDsa65SecretKey) {
+      throw new Error('issuer must include did, ed25519SecretKey and mlDsa65SecretKey');
+    }
+    if (!req.status?.statusListCredential || !Number.isSafeInteger(req.status.statusListIndex) || req.status.statusListIndex < 0) {
+      throw new Error('status.statusListCredential and a non-negative status.statusListIndex are required');
+    }
+    if (req.trustScore !== undefined && !Number.isFinite(req.trustScore)) throw new Error('trustScore must be a finite number');
 
-    await this.ensureSchema();
-
-    const evaluatedAt = req.evaluatedAt ?? new Date().toISOString();
-    // The spec requires every AtpTrustCredential to carry an expirationDate, so
-    // always set one — defaulting the window when the caller omits it.
+    const now = this.now();
     const ttlSeconds = req.expiresInSeconds ?? DEFAULT_TRUST_CREDENTIAL_TTL_SECONDS;
-    const expirationDate = new Date(Date.now() + ttlSeconds * 1000).toISOString();
+    if (!(ttlSeconds > 0)) throw new Error('expiresInSeconds must be positive');
+    const subject: Json = { id: req.subjectDid, trustLevel: req.trustLevel, evaluatedAt: req.evaluatedAt ?? now.toISOString() };
+    if (req.trustScore !== undefined) subject.trustScore = req.trustScore;
 
-    const claims: Record<string, unknown> = { trustLevel: req.trustLevel, evaluatedAt };
-    if (req.trustScore !== undefined) claims.trustScore = req.trustScore;
+    const unsecured: Json = {
+      '@context': [VC_V2_CONTEXT, { ...ATP_CONTEXT_TERM }],
+      id: req.id ?? `urn:uuid:${globalThis.crypto.randomUUID()}`,
+      type: ['VerifiableCredential', ATP_TRUST_CREDENTIAL_TYPE],
+      issuer: req.issuer.did,
+      validFrom: now.toISOString(),
+      validUntil: new Date(now.getTime() + ttlSeconds * 1000).toISOString(),
+      credentialSubject: subject,
+      credentialStatus: {
+        id: `${req.status.statusListCredential}#${req.status.statusListIndex}`,
+        type: 'BitstringStatusListEntry',
+        statusPurpose: 'revocation',
+        statusListIndex: String(req.status.statusListIndex),
+        statusListCredential: req.status.statusListCredential,
+      },
+    };
+    await this.ensureSchema();
+    return signHybridCredential(unsecured, 'AtpTrustCredential', req.issuer, { created: now.toISOString() });
+  }
 
-    return this.credentialService.issueCredential({
-      schemaId: ATP_TRUST_CREDENTIAL_SCHEMA.id,
-      subject: req.subjectDid,
-      claims,
-      expirationDate,
-      issuerDid: req.issuerDid,
-      issuerPrivateKey: req.issuerPrivateKey,
+  /** Issue a hybrid-secured status list. Always carries `validUntil`. */
+  async issueStatusList(req: IssueStatusListRequest): Promise<Json> {
+    const now = this.now();
+    const ttl = req.validForSeconds ?? DEFAULT_STATUS_LIST_TTL_SECONDS;
+    if (!(ttl > 0)) throw new Error('validForSeconds must be positive');
+    const unsecured = buildStatusListCredential({
+      id: req.id,
+      issuer: req.issuer.did,
+      validFrom: now.toISOString(),
+      validUntil: new Date(now.getTime() + ttl * 1000).toISOString(),
+      revokedIndexes: req.revokedIndexes,
+      sizeInBits: req.sizeInBits,
     });
+    return signHybridCredential(unsecured, 'BitstringStatusListCredential', req.issuer, { created: now.toISOString() });
   }
 
   /**
-   * Cryptographically verify a *presented* trust credential. Returns
-   * `valid: false` unless the credential carries the `AtpTrustCredential` type
-   * AND `CredentialService.verifyCredential` confirms the issuer signature,
-   * expiry, revocation status and schema. On success, the asserted trust
-   * level/score and subject are returned for the relying party to act on.
+   * Verify a *presented* trust credential (object or JSON text). Valid only when
+   * both signatures verify under keys the issuer currently authorizes, the
+   * issuer is TRQP-authorized, the credential is in its validity window, and a
+   * hybrid-secured status list from the same issuer shows it not revoked.
    */
-  async verifyPresentedTrustCredential(
-    credential: VerifiableCredential
-  ): Promise<PresentedTrustCredentialResult> {
-    if (!Array.isArray(credential?.type) || !credential.type.includes(ATP_TRUST_CREDENTIAL_TYPE)) {
-      return { valid: false, error: `credential is not an ${ATP_TRUST_CREDENTIAL_TYPE}` };
+  async verifyPresentedTrustCredential(presented: unknown): Promise<PresentedTrustCredentialResult> {
+    let credential: unknown = presented;
+    if (typeof presented === 'string') {
+      try {
+        credential = parseJsonRejectingDuplicates(presented);
+      } catch (e) {
+        return { valid: false, error: (e as Error).message, code: (e as { code?: HybridRejectCode }).code ?? 'MALFORMED_JSON' };
+      }
+    }
+    const types = (credential as Json | null)?.type;
+    if (!Array.isArray(types) || !types.includes(ATP_TRUST_CREDENTIAL_TYPE)) {
+      return { valid: false, error: `credential is not an ${ATP_TRUST_CREDENTIAL_TYPE}`, code: 'NOT_A_TRUST_CREDENTIAL' };
+    }
+    if (!this.hybrid) {
+      return { valid: false, error: 'hybrid verification is not configured; trust credentials cannot be verified', code: 'HYBRID_NOT_CONFIGURED' };
     }
 
-    const result = await this.credentialService.verifyCredential({ credential });
+    const result = await verifyHybridTrustCredential(credential, {
+      resolveDid: this.hybrid.resolveDid,
+      fetchStatusList: this.hybrid.fetchStatusList,
+      isAuthorizedIssuer: this.hybrid.isAuthorizedIssuer,
+      now: this.now(),
+      requireStatusListExpiry: this.hybrid.requireStatusListExpiry ?? false,
+      maxStatusListAgeSeconds: this.hybrid.maxStatusListAgeSeconds,
+    });
     if (!result.valid) {
-      return { valid: false, error: result.error ?? 'credential verification failed' };
+      return { valid: false, error: result.detail ? `${result.code}: ${result.detail}` : result.code, code: result.code as HybridRejectCode };
     }
 
-    const subject = credential.credentialSubject as Record<string, unknown>;
+    const subject = (credential as Json).credentialSubject as Json;
     return {
       valid: true,
       trustLevel: typeof subject.trustLevel === 'string' ? subject.trustLevel : undefined,
       trustScore: typeof subject.trustScore === 'number' ? subject.trustScore : undefined,
       subject: typeof subject.id === 'string' ? subject.id : undefined,
-      issuer: typeof credential.issuer === 'string' ? credential.issuer : credential.issuer.id,
+      issuer: result.issuer,
     };
   }
 
   /**
    * Map a trust credential into the policy evaluator's `VerifiableCredentialInfo`
-   * so it can be placed on `PolicyEvaluationContext.credentials` and gated by an
-   * existing `verifiable_credential` policy condition (type / issuer / claims).
+   * so it can be gated by a `verifiable_credential` policy condition.
+   * Reads VC 2.0 `validFrom` / `validUntil` (and the VC 1.1 names, so stored
+   * records can still be displayed).
    *
    * NOTE: this only computes structural expiry; the caller MUST verify the
    * credential (see {@link verifyPresentedTrustCredential}) before trusting it,
    * and pass the revocation status it determined as `opts.isRevoked`.
    */
-  toVerifiableCredentialInfo(
-    credential: VerifiableCredential,
-    opts: { isRevoked?: boolean } = {}
-  ): VerifiableCredentialInfo {
-    const issuer = typeof credential.issuer === 'string' ? credential.issuer : credential.issuer.id;
-    const isExpired = credential.expirationDate
-      ? new Date(credential.expirationDate).getTime() <= Date.now()
-      : false;
+  toVerifiableCredentialInfo(credential: unknown, opts: { isRevoked?: boolean } = {}): VerifiableCredentialInfo {
+    const c = credential as Json;
+    const issuer = typeof c.issuer === 'string' ? c.issuer : String((c.issuer as Json | undefined)?.id ?? '');
+    const expirationDate = (c.validUntil ?? c.expirationDate) as string | undefined;
+    const issuanceDate = (c.validFrom ?? c.issuanceDate) as string;
+    const isExpired = expirationDate ? new Date(expirationDate).getTime() <= this.now().getTime() : false;
 
     return {
-      id: credential.id,
-      type: credential.type,
+      id: c.id as string,
+      type: c.type as string[],
       issuer,
-      issuanceDate: credential.issuanceDate,
-      expirationDate: credential.expirationDate,
-      credentialSubject: credential.credentialSubject,
+      issuanceDate,
+      expirationDate,
+      credentialSubject: c.credentialSubject as Record<string, unknown>,
       isExpired,
       isRevoked: opts.isRevoked ?? false,
-    };
+    } as VerifiableCredentialInfo;
   }
 }

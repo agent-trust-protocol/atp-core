@@ -91,8 +91,12 @@ export interface HybridVerifyContext {
 export interface HybridTrustVerifyContext extends HybridVerifyContext {
   /** Fetch the status-list credential by URL. Return undefined when unavailable (verification fails closed). */
   fetchStatusList: (url: string) => Promise<unknown> | unknown;
-  /** TRQP check: is this DID authorized for `issue` / `AtpTrustCredential`? */
-  isAuthorizedIssuer: (did: string) => Promise<boolean> | boolean;
+  /**
+   * TRQP check: is this DID authorized for `issue` / `AtpTrustCredential`?
+   * Receives the credential so the query can be evaluated as of its `validFrom`.
+   * Called only after both signatures have verified. See trqp-authorizer.ts.
+   */
+  isAuthorizedIssuer: (did: string, credential: Json) => Promise<boolean> | boolean;
   /**
    * PROFILE GAP: the draft sets no freshness rule for status lists, so an old,
    * genuine list can be replayed to hide a revocation. When true, a list must
@@ -527,7 +531,13 @@ export async function verifyHybridTrustCredential(input: unknown, ctx: HybridTru
     const vc = typeof input === 'string' ? parseJsonRejectingDuplicates(input) : input;
     const { issuer } = await verifyHybridOrThrow(vc, 'AtpTrustCredential', ctx);
     const credential = vc as Json;
-    if (!(await ctx.isAuthorizedIssuer(issuer))) fail('ISSUER_NOT_AUTHORIZED_TRQP');
+    let authorized = false;
+    try {
+      authorized = (await ctx.isAuthorizedIssuer(issuer, credential)) === true;
+    } catch {
+      authorized = false; // an unreachable or failing registry is "not authorized"
+    }
+    if (!authorized) fail('ISSUER_NOT_AUTHORIZED_TRQP');
     if (!credential.validUntil) fail('NO_EXPIRY');
 
     const status = credential.credentialStatus;
