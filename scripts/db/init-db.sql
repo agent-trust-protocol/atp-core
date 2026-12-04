@@ -118,6 +118,17 @@ CREATE TABLE IF NOT EXISTS atp_credentials.credentials (
     expires_at TIMESTAMP WITH TIME ZONE
 );
 
+-- Hybrid trust credentials (w3c-cg/atp PR #15): where each credential's
+-- revocation bit lives in its issuer's Bitstring Status List.
+CREATE TABLE IF NOT EXISTS atp_credentials.hybrid_trust_status (
+    credential_id TEXT PRIMARY KEY,
+    list_id TEXT NOT NULL,
+    status_index INTEGER NOT NULL CHECK (status_index >= 0),
+    issued_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+    revoked_at TIMESTAMP WITH TIME ZONE,
+    UNIQUE (list_id, status_index)
+);
+
 CREATE TABLE IF NOT EXISTS atp_credentials.schemas (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     schema_id VARCHAR(255) UNIQUE NOT NULL,

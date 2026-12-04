@@ -1,5 +1,6 @@
 import { Pool, PoolClient } from 'pg';
 import { DatabaseConfig, DatabaseConnection, TransactionCallback } from './types.js';
+import { resolveDatabaseTls } from './tls.js';
 
 export class DatabaseManager implements DatabaseConnection {
   private _pool: Pool;
@@ -7,7 +8,8 @@ export class DatabaseManager implements DatabaseConnection {
   constructor(config: DatabaseConfig) {
     this._pool = new Pool({
       connectionString: config.connectionString,
-      ssl: config.ssl ? { rejectUnauthorized: false } : false,
+      // Verified by default; see ./tls.ts for ATP_DB_TLS_CA_FILE and the ATP_DB_TLS_VERIFY opt-out.
+      ssl: resolveDatabaseTls(config.ssl),
       max: config.max || 20,
       idleTimeoutMillis: config.idleTimeoutMillis || 30000,
       connectionTimeoutMillis: config.connectionTimeoutMillis || 2000

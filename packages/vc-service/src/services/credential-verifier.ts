@@ -29,6 +29,7 @@
 import type { CredentialVerifier, CredentialRow } from '@atp/shared';
 import type { VerifiableCredential } from '../models/credential.js';
 import type { CredentialService } from './credential.js';
+import { requiresHybridProfile } from './credential.js';
 
 /**
  * The columns this adapter needs in order to verify a credential. The trust
@@ -60,7 +61,14 @@ export class VcServiceCredentialVerifier implements CredentialVerifier {
      */
     private readonly resolveCredentialById?: (
       credentialId: string
-    ) => Promise<VerifiableCredential | null>
+    ) => Promise<VerifiableCredential | null>,
+    /**
+     * Verifier for hybrid-only types (AtpTrustCredential). Supply
+     * `(c) => trustCredentialService.verifyPresentedTrustCredential(c).then(r => r.valid)`.
+     * When absent, hybrid-only types fail closed: they are never handed to the
+     * single-signature CredentialService.
+     */
+    private readonly verifyHybridOnly?: (credential: unknown) => Promise<boolean>
   ) {}
 
   async isVerified(credentialRow: CredentialRow): Promise<boolean> {
@@ -73,6 +81,11 @@ export class VcServiceCredentialVerifier implements CredentialVerifier {
       // credential is genuine, so it must not count toward trust.
       if (!credential) {
         return false;
+      }
+
+      if (requiresHybridProfile(credential.type)) {
+        if (!this.verifyHybridOnly) return false;
+        return (await this.verifyHybridOnly(credential)) === true;
       }
 
       const result = await this.credentialService.verifyCredential({ credential });
