@@ -17,10 +17,18 @@ permissions:
   contents: read
 jobs:
   interop:
-    runs-on: ubuntu-latest
+    # Keep check names as `interop (<python>)` regardless of the runner image.
+    name: interop (${{ matrix.python }})
+    runs-on: ${{ matrix.os || 'ubuntu-latest' }}
     strategy:
       matrix:
         python: ['3.9', '3.12', '3.14']
+        include:
+          # requires-python is >=3.9, but actions/setup-python publishes no 3.9
+          # build for Ubuntu 26.04 (the current ubuntu-latest). Pin that entry
+          # to an image that still has one.
+          - python: '3.9'
+            os: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
