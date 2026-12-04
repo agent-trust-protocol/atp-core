@@ -66,6 +66,10 @@ Every signature Cloud KMS returns is verified against the key version's public
 key before it is used. For ML-DSA-65 that check uses an empty context, which is
 what the profile requires.
 
+Google's documentation does not say which context Cloud KMS uses for ML-DSA.
+It was checked against real keys on 2026-12-04: the context is empty. To repeat
+that check in your own project, see `scripts/kms-live/README.md`.
+
 Recommended: turn on Data Access audit logs (`DATA_READ`) for Cloud KMS and the
 IAM Credentials API in the key projects, so every signature is attributed.
 
