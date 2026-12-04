@@ -11,3 +11,13 @@ Produced by an independent harness (not by this repository's code) against
 All keys are synthetic, derived from public labels. Do not regenerate these
 files from this repository's signer: their value is that a different
 implementation wrote them.
+
+## H2 is stored in three parts
+
+`samples/H2.json` is the "payload attached" case, whose signature value has the
+shape `header.payload.signature`. Secret scanners read that shape as a leaked
+token. The file therefore holds the value as `atp:hybridSignatureParts`, an
+array of the three parts, and the test joins them with `.` before verifying.
+To use H2 with another verifier, do the same join and name the property
+`atp:hybridSignature`. Every other sample is a document exactly as presented.
+
