@@ -111,6 +111,26 @@
     {
       "description": "not a did:atp identifier",
       "value": "did:web:agents.example.com:billing"
+    },
+    {
+      "description": "uppercase method name (must be lowercase)",
+      "value": "did:ATP:agents.example.com"
+    },
+    {
+      "description": "e1_ fingerprint with a character outside base64url",
+      "value": "did:atp:agents.example.com:billing:e1_+jQqQ5rPyNTQOLOqRzDIXdAApgt4BxtxZ0guwMUtkBM:pq1_Xw89-ZsOxuyc6wUFSDpxy_CzM0T4x3_G4sdM0rIJpm0"
+    },
+    {
+      "description": "binding segments with no path segment before them",
+      "value": "did:atp:agents.example.com:e1_kjQqQ5rPyNTQOLOqRzDIXdAApgt4BxtxZ0guwMUtkBM:pq1_Xw89-ZsOxuyc6wUFSDpxy_CzM0T4x3_G4sdM0rIJpm0"
+    }
+  ],
+  "invalidPairwiseInputs": [
+    {
+      "description": "master secret of 31 bytes (must be at least 32)",
+      "domain": "agents.example.com",
+      "masterSecretHex": "09090909090909090909090909090909090909090909090909090909090909",
+      "peerId": "did:example:relying-party-1"
     }
   ]
 }
