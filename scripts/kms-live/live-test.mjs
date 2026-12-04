@@ -3,7 +3,7 @@
 import { writeFileSync } from 'node:fs';
 import { createGcpKmsHybridSigner, impersonatedTokenSource, crc32c } from './dist/services/gcp-kms-signer.js';
 import { TrustCredentialService } from './dist/services/trust-credential.js';
-import { ATP_CONTEXT_TERM, hybridIssuerVerificationMethods, signHybridDidDocument, verifyHybridCredential, verifyHybridDidDocument } from './dist/services/hybrid-credential.js';
+import { ATP_CONTEXT_TERM, hybridIssuerVerificationMethods, signHybridDidDocument, verifyHybridDidDocument } from './dist/services/hybrid-credential.js';
 import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js';
 
 const { RUNTIME_TOKEN, ED_VERSION, PQ_VERSION, ED_SA, PQ_SA, OUT_DIR = '/out' } = process.env;
