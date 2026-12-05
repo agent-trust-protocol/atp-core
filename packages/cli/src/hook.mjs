@@ -7,6 +7,8 @@
 import { readFileSync } from 'node:fs';
 import { recordDecision } from './audit.mjs';
 import { decideClaude } from './guard-claude.mjs';
+import { callService, hookContext } from './service/client.mjs';
+import { readServiceConfig } from './service/layout.mjs';
 import { decideHermes } from './guard-hermes.mjs';
 import { loadSettings } from './settings.mjs';
 
@@ -31,10 +33,10 @@ const str = (value) => (typeof value === 'string' ? value : null);
  * tool_use_id; it is never a decision and never blocks (exit 0 always).
  * Tool input and output are not stored.
  */
-async function recordClaudeOutcome(payload, stderr) {
+export function claudeOutcomeRecord(payload) {
   let outcome = 'succeeded';
   if (payload.hook_event_name === 'PostToolUseFailure') outcome = payload.is_interrupt === true ? 'interrupted' : 'failed';
-  await audit({
+  return {
     kind: 'outcome',
     source: 'claude-code',
     event: payload.hook_event_name,
@@ -44,29 +46,12 @@ async function recordClaudeOutcome(payload, stderr) {
     agentId: str(payload.agent_id),
     outcome,
     reportedBy: `claude-code:${payload.hook_event_name}`,
-  }, stderr);
-  return 0;
+  };
 }
 
-export async function runClaudeHook({ stdout = process.stdout, stderr = process.stderr, input } = {}) {
-  let payload;
-  try {
-    payload = JSON.parse(input ?? readStdin());
-  } catch {
-    stderr.write('ATP: invalid hook input; blocking\n');
-    return 2;
-  }
-  if (OUTCOME_EVENTS.has(payload?.hook_event_name)) return recordClaudeOutcome(payload, stderr);
-  let result;
-  let settings;
-  try {
-    settings = loadSettings(typeof payload?.cwd === 'string' ? payload.cwd : process.cwd());
-    result = decideClaude(payload, settings);
-  } catch (error) {
-    stderr.write(`ATP: ${error.message}; blocking\n`);
-    return 2;
-  }
-  await audit({
+/** The audit record for one Claude Code decision (shared with the ATP service). */
+export function claudeDecisionRecord(payload, settings, result) {
+  return {
     kind: 'decision',
     source: 'claude-code',
     event: payload.hook_event_name,
@@ -80,13 +65,82 @@ export async function runClaudeHook({ stdout = process.stdout, stderr = process.
     session: str(payload.session_id),
     toolUseId: str(payload.tool_use_id),
     agentId: str(payload.agent_id),
-  }, stderr);
+  };
+}
+
+async function recordClaudeOutcome(payload, stderr) {
+  await audit(claudeOutcomeRecord(payload), stderr);
+  return 0;
+}
+
+/** Apply a decision result: print what Claude Code reads and return the exit code. */
+function emitClaude(result, stdout, stderr) {
   if (result.exitCode === 2) {
     stderr.write(`${result.reason}\n`);
     return 2;
   }
   if (result.output) stdout.write(`${JSON.stringify(result.output)}\n`);
   return 0;
+}
+
+export async function runClaudeHook({ stdout = process.stdout, stderr = process.stderr, input } = {}) {
+  let payload;
+  try {
+    payload = JSON.parse(input ?? readStdin());
+  } catch {
+    stderr.write('ATP: invalid hook input; blocking\n');
+    return 2;
+  }
+  let service;
+  try {
+    service = readServiceConfig();
+  } catch (error) {
+    stderr.write(`ATP: service configuration unreadable (${error.message}); blocking\n`);
+    return 2;
+  }
+  if (service) return runClaudeServiceHook(payload, service, { stdout, stderr });
+  if (OUTCOME_EVENTS.has(payload?.hook_event_name)) return recordClaudeOutcome(payload, stderr);
+  let result;
+  let settings;
+  try {
+    settings = loadSettings(typeof payload?.cwd === 'string' ? payload.cwd : process.cwd());
+    result = decideClaude(payload, settings);
+  } catch (error) {
+    stderr.write(`ATP: ${error.message}; blocking\n`);
+    return 2;
+  }
+  await audit(claudeDecisionRecord(payload, settings, result), stderr);
+  return emitClaude(result, stdout, stderr);
+}
+
+/**
+ * Service mode: the ATP service (atpd) owns the policy, signing key and audit
+ * trail under a separate OS account. The hook gathers what only this user can
+ * read (the project layer, symlink-resolved paths) and asks it to decide.
+ * Anything short of a well-formed answer blocks the call.
+ */
+async function runClaudeServiceHook(payload, service, { stdout, stderr }) {
+  if (OUTCOME_EVENTS.has(payload?.hook_event_name)) {
+    try {
+      await callService(service, 'claude.outcome', { payload });
+    } catch (error) {
+      stderr.write(`atp: outcome not recorded: ${error.message}\n`);
+    }
+    return 0;
+  }
+  let response;
+  try {
+    response = await callService(service, 'claude.decide', { payload, context: hookContext(payload) });
+  } catch (error) {
+    stderr.write(`ATP: service unavailable (${error.message}); blocking\n`);
+    return 2;
+  }
+  const result = response?.result;
+  if (!result || ![0, 2].includes(result.exitCode) || typeof result.reason !== 'string') {
+    stderr.write('ATP: malformed service response; blocking\n');
+    return 2;
+  }
+  return emitClaude(result, stdout, stderr);
 }
 
 export async function runHermesHook({ stdout = process.stdout, stderr = process.stderr, input } = {}) {

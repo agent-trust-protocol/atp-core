@@ -116,14 +116,14 @@ function realish(path) {
   }
 }
 
-function expand(value, cwd) {
+function expand(value, cwd, home = homedir()) {
   let p = value;
-  if (p === '~' || p.startsWith('~/') || p.startsWith('~\\')) p = join(homedir(), p.slice(1));
+  if (p === '~' || p.startsWith('~/') || p.startsWith('~\\')) p = join(home, p.slice(1));
   return resolve(isAbsolute(p) ? p : resolve(cwd, p));
 }
 
 /** Directory a glob pattern searches from: everything before its first wildcard segment. */
-function globBase(pattern, cwd) {
+function globBase(pattern, cwd, home) {
   const parts = pattern.split(/[\\/]/);
   const fixed = [];
   for (const part of parts) {
@@ -131,11 +131,39 @@ function globBase(pattern, cwd) {
     fixed.push(part);
   }
   const base = fixed.join('/') || (pattern.startsWith('/') ? '/' : '.');
-  return expand(base, cwd);
+  return expand(base, cwd, home);
 }
 
 const CLAUDE_SETTINGS_FILE = /(^|[\\/])\.claude[\\/]settings(\.local)?\.json$/i;
 const ATP_PROJECT_SETTINGS = /(^|[\\/])\.atp[\\/]settings\.json$/i;
+
+/**
+ * Where paths are resolved. Locally this is the current process. The ATP
+ * service decides for another OS user, cannot read that user's files, and so
+ * receives the user's home directories and the symlink-resolved form of each
+ * path from the hook (`real` then looks them up).
+ */
+export function pathContext() {
+  const home = homedir();
+  return {
+    home,
+    atpHome: resolve(atpHome()),
+    claudeConfigDir: resolve(process.env.CLAUDE_CONFIG_DIR || join(home, '.claude')),
+    protectedRoots: [],
+    real: realish,
+  };
+}
+
+/** The absolute paths a filesystem tool call would touch, before symlink resolution. */
+export function pathCandidates(tool, input, cwd, home = homedir()) {
+  const values = [];
+  for (const key of ['file_path', 'notebook_path', 'path']) {
+    if (typeof input?.[key] === 'string' && input[key] !== '') values.push(expand(input[key], cwd, home));
+  }
+  if (tool === 'Glob' && typeof input?.pattern === 'string') values.push(globBase(input.pattern, cwd, home));
+  if ((tool === 'Grep' || tool === 'Glob') && !values.length) values.push(resolve(cwd));
+  return values;
+}
 
 /**
  * A filesystem tool may not touch ATP's own state (the signing key, audit
@@ -143,21 +171,17 @@ const ATP_PROJECT_SETTINGS = /(^|[\\/])\.atp[\\/]settings\.json$/i;
  * files that control these hooks. Returns a reason string or null.
  * This binds Claude Code's file tools only; see SECURITY limitations for shell.
  */
-export function protectedPathReason(tool, mode, input, cwd) {
-  const home = realish(resolve(atpHome()));
-  const values = [];
-  for (const key of ['file_path', 'notebook_path', 'path']) {
-    if (typeof input?.[key] === 'string' && input[key] !== '') values.push(expand(input[key], cwd));
-  }
-  if (tool === 'Glob' && typeof input?.pattern === 'string') values.push(globBase(input.pattern, cwd));
-  if ((tool === 'Grep' || tool === 'Glob') && !values.length) values.push(resolve(cwd));
-  for (const raw of values) {
-    const target = realish(raw);
-    if (inside(home, target)) return 'protected_path_atp_home';
-    // A recursive content search rooted above ATP home would read the signing key.
-    if (tool === 'Grep' && inside(target, home)) return 'protected_path_atp_home';
+export function protectedPathReason(tool, mode, input, cwd, ctx = pathContext()) {
+  const homes = [ctx.real(ctx.atpHome), ...ctx.protectedRoots.map((root) => ctx.real(root))];
+  for (const raw of pathCandidates(tool, input, cwd, ctx.home)) {
+    const target = ctx.real(raw);
+    for (const home of homes) {
+      if (inside(home, target)) return 'protected_path_atp_home';
+      // A recursive content search rooted above ATP home would read the signing key.
+      if (tool === 'Grep' && inside(target, home)) return 'protected_path_atp_home';
+    }
     if (mode === 'write') {
-      const claudeDir = realish(resolve(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')));
+      const claudeDir = ctx.real(ctx.claudeConfigDir);
       const managed = realish(claudeSettingsFile('managed'));
       if (CLAUDE_SETTINGS_FILE.test(raw) || CLAUDE_SETTINGS_FILE.test(target)
         || norm(target) === norm(join(claudeDir, 'settings.json')) || norm(target) === norm(join(claudeDir, 'settings.local.json'))
@@ -177,7 +201,7 @@ export function protectedPathReason(tool, mode, input, cwd) {
  * Returns { decision, reason, category, enforcement, output, exitCode, detail }.
  * `output` is the JSON to print (or null for "no opinion").
  */
-export function decideClaude(payload, settings) {
+export function decideClaude(payload, settings, ctx = pathContext()) {
   const block = (reason) => ({ decision: 'deny', reason, category: null, enforcement: 'blocked', output: null, exitCode: 2 });
   if (!payload || typeof payload !== 'object' || typeof payload.tool_name !== 'string'
     || (payload.hook_event_name !== 'PreToolUse' && payload.hook_event_name !== 'PreSkillShellCommand')) {
@@ -192,7 +216,7 @@ export function decideClaude(payload, settings) {
   const { category } = result;
   if (result.decision !== 'deny' && category === 'filesystem') {
     const cwd = typeof payload.cwd === 'string' && isAbsolute(payload.cwd) ? payload.cwd : process.cwd();
-    const reason = protectedPathReason(tool, result.mode, payload.tool_input, cwd);
+    const reason = protectedPathReason(tool, result.mode, payload.tool_input, cwd, ctx);
     if (reason) result = { ...result, decision: 'deny', reason };
   }
   const mode = payload.permission_mode;
