@@ -16,7 +16,7 @@ atp doctor
 atp doctor --json
 ```
 
-Doctor reads local package versions, ATP settings and CLI-managed guard registration. It changes no files, runs no tools and makes no network requests. `PASS` means the named local check passed; `WARN` gives a next step; `FAIL` exits with code 1. A healthy local configuration exits 0 even when live enforcement is unverified. Command/input errors exit 2 at the executable boundary. JSON includes `checks`, `readOnly` and `liveEnforcement`.
+Doctor reads local package versions, ATP settings and CLI-managed guard registration. It changes no files and makes no network requests; the only program it runs is `claude --version`, to confirm that Claude Code supports `onFailure: "block"` (2.1.295 or later). It fails a registered hook whose matcher does not cover every tool, that lacks `onFailure: "block"`, or whose Node.js or `atp` executable no longer exists, and it fails Claude Code settings that set `disableAllHooks`. `PASS` means the named local check passed; `WARN` gives a next step; `FAIL` exits with code 1. A healthy local configuration exits 0 even when live enforcement is unverified. Command/input errors exit 2 at the executable boundary. JSON includes `checks`, `readOnly` and `liveEnforcement`.
 
 A registered command does not prove matcher coverage, host consent, a restarted session or a blocked live action. Standalone Hermes setup uses a separate policy; doctor does not discover or certify that installation. Follow the [first-success guide](../../docs/launch/first-success.md) for a disposable live check. Reinstall CLI guards after moving Node or the CLI.
 
@@ -41,7 +41,29 @@ atp guard status
 atp guard uninstall claude-code
 ```
 
-This adds a `PreToolUse` hook that runs `atp` before Claude Code's `Bash`, `PowerShell`, `Read`, `Glob`, `Grep`, `Write`, `Edit`, `MultiEdit`, `NotebookEdit`, `WebFetch`, `WebSearch` and MCP (`mcp__*`) tool calls. Claude Code's own internal tools are not touched. Your other hooks and settings are preserved, and a backup is kept next to the settings file.
+This adds hooks with matcher `*` for four Claude Code events, all running the same `atp` command:
+
+| Event | What ATP does |
+| --- | --- |
+| `PreToolUse` | Decides **every** tool call, including MCP tools, subagent tool calls and tools added by later Claude Code versions |
+| `PreSkillShellCommand` | Decides shell commands a skill injects with `` !`cmd` ``, which do not pass through `PreToolUse`; they are evaluated as `shell` |
+| `PostToolUse`, `PostToolUseFailure` | Records the outcome Claude Code reports; never blocks |
+
+The two deciding hooks set `onFailure: "block"`, so with Claude Code 2.1.295 or later a hook that cannot start (for example because Node.js or `atp` moved), exits with an unexpected code, prints invalid output or reaches its 10 second timeout blocks the call instead of letting it run. Older Claude Code versions ignore the field and let such calls run; `atp doctor` reports the version. Your other hooks and settings are preserved, and a backup is kept next to the settings file.
+
+Tools are classified explicitly rather than skipped:
+
+| Class | Tools |
+| --- | --- |
+| `shell` | `Bash`, `PowerShell`, `Monitor` |
+| `filesystem` read | `Read`, `Glob`, `Grep`, `LSP`, `NotebookRead` |
+| `filesystem` write | `Write`, `Edit`, `MultiEdit`, `NotebookEdit` |
+| `network` | `WebFetch`, `WebSearch` |
+| `messaging` | `SendMessage`, `PushNotification`, `SendUserFile` |
+| session (recorded, left to Claude Code's permissions) | task-list tools, `AskUserQuestion`, plan-mode tools, `ToolSearch`, `Agent`/`Task` (their subagents' tool calls are hooked again), `Skill` (its shell commands are hooked by `PreSkillShellCommand`), listing and search tools |
+| anything else | the profile's rule for unrecognised actions (`deny` in `safe-default`, `ask` in `dev-mode`) |
+
+File tools may not read or write ATP's own directory (`~/.atp`, which holds the signing key, audit trail and trusted settings), and may not write Claude Code settings files (`~/.claude/settings*.json`, `<project>/.claude/settings*.json`, managed settings) or `<project>/.atp/settings.json`. A `Grep` rooted above `~/.atp` is denied because it would read the key.
 
 **ATP only tightens Claude Code; it never loosens it.**
 
@@ -51,12 +73,17 @@ This adds a `PreToolUse` hook that runs `atp` before Claude Code's `Bash`, `Powe
 | `require_approval` | `ask` (`deny` in a non-prompting permission mode) | Claude Code asks you, or the call is blocked |
 | `deny` | `deny` | the call is blocked |
 | invalid input, settings error | exit code 2 | the call is blocked |
+| hook cannot run or times out | Claude Code applies `onFailure: "block"` | the call is blocked (2.1.295 or later) |
 
 ATP never returns `allow`, because that would skip Claude Code's own permission prompt. When several hooks disagree, Claude Code applies the most restrictive answer, and its settings `deny` and `ask` rules still apply.
 
 **Approval needs a prompting permission mode.** A `require_approval` decision becomes `ask` only when Claude Code reports the `default` (Manual), `plan` or `acceptEdits` permission mode. In `auto`, `dontAsk`, `bypassPermissions` or an unrecognised mode, an `ask` may be resolved without showing you a prompt, so ATP denies the call instead (reason `approval_unavailable_in_<mode>_mode`). If Claude Code does not send a permission mode, ATP returns `ask` as before. To approve shell commands case by case, switch the session to a prompting mode.
 
-The installed command uses absolute paths to the current Node.js and `atp`. If you move or uninstall either, Claude Code treats the broken hook as a non-blocking error, so run `atp guard install claude-code` again after upgrading. `atp guard status` shows where the hook is installed.
+The installed command uses absolute paths to the current Node.js and `atp`. If you move or uninstall either, the call is blocked (with `onFailure: "block"`) until you run `atp guard install claude-code` again; `atp doctor` names the missing executable. `atp guard status` shows where the hooks are installed.
+
+**Managed settings.** A project's `.claude/settings.json` takes precedence over your user settings, so a repository can set `disableAllHooks` and switch off user-level hooks. Hooks in Claude Code managed settings cannot be disabled that way. Administrators can install ATP there (`atp guard install claude-code --scope managed`, which needs write access to the managed settings file) and set `allowManagedHooksOnly`. Install the CLI at a stable system path first, because the hook records absolute paths.
+
+**What hooks do not see.** Files you attach with `@` in a prompt, commands you run yourself with `!` at the prompt, status line and other configured commands, and tool calls made outside Claude Code do not pass through these hooks. Shell commands are gated by category; ATP does not parse them, so an approved or allowed shell command can do anything the user can, including reading `~/.atp`.
 
 ## Guard Hermes Agent
 
@@ -85,13 +112,13 @@ atp profile check Write --profile dev-mode
 | `dev-mode` | Shell, file and network tools allowed; unrecognised tools (MCP) ask |
 | `enterprise-locked` | Reads allowed; shell and credentials denied |
 
-Settings are layered like Claude Code's: `~/.atp/settings.json`, then `<project>/.atp/settings.json`.
+Your user settings (`~/.atp/settings.json`) are the trusted policy. A project's `<project>/.atp/settings.json` can only **tighten** it: ATP evaluates each call under both and applies the stricter decision, so a cloned repository or an agent cannot loosen your profile, switch state or remap a tool to a looser category. An invalid project file blocks calls rather than being ignored. `atp profile check` shows the trusted, project and effective decisions.
 
 ```json
 { "profile": "dev-mode", "state": "executing", "tools": { "mcp__db__query": "network" } }
 ```
 
-`tools` maps extra tool names to ATP categories (`shell`, `filesystem`, `network`, `credentials`, `messaging`). Mapping a tool to `null` removes a default mapping, so the tool falls to the profile's rule for unrecognised actions.
+`tools` maps extra tool names to ATP categories (`shell`, `filesystem`, `network`, `credentials`, `messaging`, or `session`). Mapping a tool to `null` removes a default mapping, so the tool falls to the profile's rule for unrecognised actions.
 
 ## Identity
 
@@ -111,14 +138,19 @@ atp audit verify     # check the whole chain and every signature
 
 Every guard decision is appended to `~/.atp/audit.jsonl`. Each entry records the previous entry's hash. When an identity exists, each entry's hash is also signed with its Ed25519 key, and `audit verify` reports how many entries are signed.
 
+There are two kinds of entry:
+- **`decision`**: ATP's authorization decision, made before the call. `enforcement` says what happened to it: `deferred_to_runtime` (ATP allowed it; Claude Code's own permissions still decide), `ask_user`, `deny` or `blocked`. A decision is not evidence that the tool ran.
+- **`outcome`**: what Claude Code later reported through `PostToolUse` (`succeeded`) or `PostToolUseFailure` (`failed`, `interrupted`), linked to the decision by `toolUseId`. It is the runtime's report, not an independent observation of the effect, and it is absent when Claude Code's own permissions stopped the call.
+
 What this proves, precisely:
 - **Unsigned entries** only detect accidental corruption. Anyone who can write the file can recompute the hashes.
 - **Signed entries** also detect edits by anyone without the identity's secret key.
 - **Neither** prevents deleting the file or cutting off its most recent entries.
+- **Key custody is same-user** (`audit verify` reports `keyCustody: "same-user"`). The key file belongs to the OS user the agent runs as. ATP denies Claude Code's file tools access to it, but an allowed or approved shell command can read it. A signature therefore shows that someone holding this user's key wrote the entry, not that the guarded agent could not have. Isolating the key from the agent needs a signer running as a different OS identity, which this package does not provide.
 
 ## Scope
 
-A profile is a category and state gate, not a sandbox. It does not inspect command contents, paths (except in the Hermes guard) or domains, and it does not verify remote identities or mandates. Keep your agent's own permissions and sandbox in place.
+A profile is a category and state gate, not a sandbox. It does not inspect command contents or domains, it checks paths only to protect ATP and Claude Code settings (and, in the Hermes guard, to scope file tools), and it does not verify remote identities or mandates. Passing hook tests is not proof that every action on a machine is mediated. Keep your agent's own permissions and sandbox in place.
 
 ## Feedback and support
 

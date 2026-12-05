@@ -1,35 +1,60 @@
-// ATP guard for Claude Code's PreToolUse hook.
+// ATP guard for Claude Code hooks.
 //
 // Safety rule: ATP may only tighten Claude Code, never loosen it. A hook that
 // returns permissionDecision "allow" makes Claude Code skip its own permission
 // prompt, so an ATP "allow" returns nothing and leaves Claude Code's normal
 // permission flow in charge. ATP "require_approval" becomes "ask", ATP "deny"
-// becomes "deny", and any error exits 2 (Claude Code blocks the call).
-import { existsSync, readFileSync, copyFileSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+// becomes "deny", and any error exits 2 (Claude Code blocks the call). The
+// installed hooks also set onFailure "block" so a hook that cannot start,
+// exits with another code or times out blocks the call (Claude Code 2.1.295+).
+import { existsSync, readFileSync, copyFileSync, realpathSync } from 'node:fs';
+import { homedir, platform } from 'node:os';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BUILTIN_PROFILES, evaluateActionWithProfile } from 'atp-profiles';
-import { writeJson } from './home.mjs';
+import { atpHome, writeJson } from './home.mjs';
 
-/** Claude Code tool → ATP category (filesystem tools also carry the access mode). */
+/**
+ * Claude Code tool → ATP category. Filesystem tools also carry the access mode.
+ * `session` tools have no external effect of their own (planning, task lists,
+ * questions to the user, tool discovery) or only start work whose own tool calls
+ * are hooked again (Agent/Task subagents, Skill shell via PreSkillShellCommand).
+ * ATP records them and defers to Claude Code's own permissions. Every other
+ * tool, including MCP tools and tools added by later Claude Code versions,
+ * reaches the profile under its own name and so meets its unknown-action rule.
+ * Tool names: https://code.claude.com/docs/en/tools-reference (checked 2026-12-03).
+ */
 export const CLAUDE_TOOLS = Object.freeze({
   Bash: { category: 'shell' },
   PowerShell: { category: 'shell' },
+  Monitor: { category: 'shell' },
   Read: { category: 'filesystem', mode: 'read' },
   Glob: { category: 'filesystem', mode: 'read' },
   Grep: { category: 'filesystem', mode: 'read' },
+  LSP: { category: 'filesystem', mode: 'read' },
+  NotebookRead: { category: 'filesystem', mode: 'read' },
   Write: { category: 'filesystem', mode: 'write' },
   Edit: { category: 'filesystem', mode: 'write' },
   MultiEdit: { category: 'filesystem', mode: 'write' },
   NotebookEdit: { category: 'filesystem', mode: 'write' },
   WebFetch: { category: 'network' },
   WebSearch: { category: 'network' },
+  SendMessage: { category: 'messaging' },
+  PushNotification: { category: 'messaging' },
+  SendUserFile: { category: 'messaging' },
+  ...Object.fromEntries([
+    'TodoWrite', 'TaskCreate', 'TaskGet', 'TaskList', 'TaskUpdate', 'TaskStop', 'TaskOutput', 'BashOutput', 'KillShell',
+    'ToolSearch', 'AskUserQuestion', 'EnterPlanMode', 'ExitPlanMode', 'Agent', 'Task', 'Skill',
+    'ListAgents', 'ListPlugins', 'ListSkills', 'SearchPlugins', 'SearchSkills',
+  ].map((name) => [name, { category: 'session' }])),
 });
 
-/** Tools routed through ATP. MCP tools are included and fall to the profile's unknown-action rule unless mapped. */
-export const CLAUDE_MATCHER = `^(${Object.keys(CLAUDE_TOOLS).join('|')}|mcp__.*)$`;
+/** Every tool call reaches ATP; classification happens here, not in the matcher. */
+export const CLAUDE_MATCHER = '*';
 export const HOOK_MARKER = 'guard hook claude-code';
+/** Hook events ATP installs. `block` events decide; the others only record outcomes. */
+export const CLAUDE_EVENTS = Object.freeze({ PreToolUse: 'block', PreSkillShellCommand: 'block', PostToolUse: 'record', PostToolUseFailure: 'record' });
+const MATCH_ALL = new Set(['*', '', '.*']);
 
 /**
  * Claude Code permission modes in which a hook 'ask' reaches the user as a prompt.
@@ -39,49 +64,177 @@ export const HOOK_MARKER = 'guard hook claude-code';
  */
 export const PROMPTING_MODES = Object.freeze(new Set(['default', 'plan', 'acceptEdits']));
 
-const MODE_OK = (profile, mode) => !mode || (profile.controls?.filesystem?.modes ?? []).includes(mode);
+const RANK = Object.freeze({ allow: 0, require_approval: 1, deny: 2 });
+
+/** Decide one tool under one settings layer. Returns { decision, reason, category, mode, profile }. */
+export function evaluateTool(tool, layer) {
+  const override = Object.hasOwn(layer.tools, tool) ? layer.tools[tool] : undefined;
+  const mapped = override === undefined ? CLAUDE_TOOLS[tool] : (override === null ? undefined : { category: override });
+  const category = mapped?.category ?? tool; // unmapped tools reach the profile as their own name → unknown_action rule
+  if (category === 'session') return { decision: 'allow', reason: 'session_tool', category, mode: undefined, profile: layer.profile };
+  const profile = BUILTIN_PROFILES[layer.profile];
+  let result = evaluateActionWithProfile(profile, { actionType: category, state: layer.state });
+  if (result.decision !== 'deny' && mapped?.mode && !(profile.controls?.filesystem?.modes ?? []).includes(mapped.mode)) {
+    result = { allowed: false, decision: 'deny', reason: `filesystem_${mapped.mode}_not_permitted` };
+  }
+  return { decision: result.decision, reason: result.reason, category, mode: mapped?.mode, profile: layer.profile };
+}
 
 /**
- * Decide one PreToolUse payload. Returns { decision, reason, category, output, exitCode }.
+ * The effective decision: the trusted (user) layer, tightened but never
+ * loosened by the project layer when one exists.
+ */
+export function effectiveDecision(tool, settings) {
+  const trusted = evaluateTool(tool, settings);
+  const project = settings.project ? evaluateTool(tool, settings.project) : null;
+  const winner = project && RANK[project.decision] > RANK[trusted.decision] ? project : trusted;
+  return { ...winner, trusted, project };
+}
+
+// ---- protected paths -------------------------------------------------------
+
+const FOLD = platform() === 'darwin' || platform() === 'win32';
+const norm = (p) => (FOLD ? p.toLowerCase() : p);
+const inside = (root, target) => {
+  const rel = relative(norm(root), norm(target));
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
+};
+
+/** Resolve symlinks along the longest existing prefix of a path. */
+function realish(path) {
+  let head = path;
+  const tail = [];
+  for (;;) {
+    try {
+      return join(realpathSync(head), ...tail);
+    } catch {
+      const parent = dirname(head);
+      if (parent === head) return path;
+      tail.unshift(basename(head));
+      head = parent;
+    }
+  }
+}
+
+function expand(value, cwd) {
+  let p = value;
+  if (p === '~' || p.startsWith('~/') || p.startsWith('~\\')) p = join(homedir(), p.slice(1));
+  return resolve(isAbsolute(p) ? p : resolve(cwd, p));
+}
+
+/** Directory a glob pattern searches from: everything before its first wildcard segment. */
+function globBase(pattern, cwd) {
+  const parts = pattern.split(/[\\/]/);
+  const fixed = [];
+  for (const part of parts) {
+    if (/[*?[\]{}]/.test(part)) break;
+    fixed.push(part);
+  }
+  const base = fixed.join('/') || (pattern.startsWith('/') ? '/' : '.');
+  return expand(base, cwd);
+}
+
+const CLAUDE_SETTINGS_FILE = /(^|[\\/])\.claude[\\/]settings(\.local)?\.json$/i;
+const ATP_PROJECT_SETTINGS = /(^|[\\/])\.atp[\\/]settings\.json$/i;
+
+/**
+ * A filesystem tool may not touch ATP's own state (the signing key, audit
+ * trail and trusted settings), and may not write Claude Code or ATP settings
+ * files that control these hooks. Returns a reason string or null.
+ * This binds Claude Code's file tools only; see SECURITY limitations for shell.
+ */
+export function protectedPathReason(tool, mode, input, cwd) {
+  const home = realish(resolve(atpHome()));
+  const values = [];
+  for (const key of ['file_path', 'notebook_path', 'path']) {
+    if (typeof input?.[key] === 'string' && input[key] !== '') values.push(expand(input[key], cwd));
+  }
+  if (tool === 'Glob' && typeof input?.pattern === 'string') values.push(globBase(input.pattern, cwd));
+  if ((tool === 'Grep' || tool === 'Glob') && !values.length) values.push(resolve(cwd));
+  for (const raw of values) {
+    const target = realish(raw);
+    if (inside(home, target)) return 'protected_path_atp_home';
+    // A recursive content search rooted above ATP home would read the signing key.
+    if (tool === 'Grep' && inside(target, home)) return 'protected_path_atp_home';
+    if (mode === 'write') {
+      const claudeDir = realish(resolve(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')));
+      const managed = realish(claudeSettingsFile('managed'));
+      if (CLAUDE_SETTINGS_FILE.test(raw) || CLAUDE_SETTINGS_FILE.test(target)
+        || norm(target) === norm(join(claudeDir, 'settings.json')) || norm(target) === norm(join(claudeDir, 'settings.local.json'))
+        || inside(dirname(managed), target)) {
+        return 'protected_path_claude_settings';
+      }
+      if (ATP_PROJECT_SETTINGS.test(raw) || ATP_PROJECT_SETTINGS.test(target)) return 'protected_path_atp_settings';
+    }
+  }
+  return null;
+}
+
+// ---- decisions -------------------------------------------------------------
+
+/**
+ * Decide one PreToolUse or PreSkillShellCommand payload.
+ * Returns { decision, reason, category, enforcement, output, exitCode, detail }.
  * `output` is the JSON to print (or null for "no opinion").
  */
 export function decideClaude(payload, settings) {
-  const block = (reason) => ({ decision: 'deny', reason, category: null, output: null, exitCode: 2 });
-  if (!payload || typeof payload !== 'object' || payload.hook_event_name !== 'PreToolUse' || typeof payload.tool_name !== 'string') {
+  const block = (reason) => ({ decision: 'deny', reason, category: null, enforcement: 'blocked', output: null, exitCode: 2 });
+  if (!payload || typeof payload !== 'object' || typeof payload.tool_name !== 'string'
+    || (payload.hook_event_name !== 'PreToolUse' && payload.hook_event_name !== 'PreSkillShellCommand')) {
     return block('ATP: unrecognized hook event');
   }
   const tool = payload.tool_name;
-  const override = Object.hasOwn(settings.tools, tool) ? settings.tools[tool] : undefined;
-  const mapped = override === undefined ? CLAUDE_TOOLS[tool] : (override === null ? undefined : { category: override });
-  const category = mapped?.category ?? tool; // unmapped tools reach the profile as their own name → unknown_action rule
-  const profile = BUILTIN_PROFILES[settings.profile];
-  let result = evaluateActionWithProfile(profile, { actionType: category, state: settings.state });
-  if (result.decision !== 'deny' && mapped?.mode && !MODE_OK(profile, mapped.mode)) {
-    result = { allowed: false, decision: 'deny', reason: `filesystem_${mapped.mode}_not_permitted` };
+  const skillShell = payload.hook_event_name === 'PreSkillShellCommand';
+  // A skill's injected command is shell whatever the trusted map says about the tool name.
+  let result = skillShell
+    ? effectiveDecision(tool, { ...settings, tools: { ...settings.tools, [tool]: 'shell' }, project: settings.project && { ...settings.project, tools: { ...settings.project.tools, [tool]: 'shell' } } })
+    : effectiveDecision(tool, settings);
+  const { category } = result;
+  if (result.decision !== 'deny' && category === 'filesystem') {
+    const cwd = typeof payload.cwd === 'string' && isAbsolute(payload.cwd) ? payload.cwd : process.cwd();
+    const reason = protectedPathReason(tool, result.mode, payload.tool_input, cwd);
+    if (reason) result = { ...result, decision: 'deny', reason };
   }
   const mode = payload.permission_mode;
   if (result.decision === 'require_approval' && mode !== undefined && !PROMPTING_MODES.has(mode)) {
     const label = String(mode).replace(/[^A-Za-z]/g, '').slice(0, 32) || 'unknown';
-    result = { allowed: false, decision: 'deny', reason: `approval_unavailable_in_${label}_mode` };
+    result = { ...result, decision: 'deny', reason: `approval_unavailable_in_${label}_mode` };
   }
   const target = category === tool ? tool : `${tool} → ${category}`;
-  const reason = `ATP profile ${settings.profile}: ${target} is ${result.decision.replace('_', ' ')}${result.reason ? ` (${result.reason})` : ''}`;
-  if (result.decision === 'allow') return { decision: 'allow', reason, category, output: null, exitCode: 0 };
+  const layer = result.project && result.decision !== result.trusted.decision ? ` (tightened by ${settings.project.file})` : '';
+  const reason = `ATP profile ${result.profile}${layer}: ${target}${skillShell ? ' (skill shell command)' : ''} is ${result.decision.replace('_', ' ')}${result.reason ? ` (${result.reason})` : ''}`;
+  const detail = { trustedProfile: settings.profile, projectProfile: settings.project?.profile ?? null };
+  if (result.decision === 'allow') return { decision: 'allow', reason, category, enforcement: 'deferred_to_runtime', output: null, exitCode: 0, detail };
+  if (skillShell) {
+    // Injected skill commands never prompt, so an approval cannot be asked for: block.
+    return { decision: result.decision, reason, category, enforcement: 'blocked', output: null, exitCode: 2, detail };
+  }
   const permissionDecision = result.decision === 'require_approval' ? 'ask' : 'deny';
   return {
     decision: result.decision,
     reason,
     category,
+    enforcement: permissionDecision === 'ask' ? 'ask_user' : 'deny',
     exitCode: 0,
+    detail,
     output: { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision, permissionDecisionReason: reason } },
   };
 }
 
+/** Claude Code managed (administrator) settings location for this OS. */
+export function managedSettingsFile() {
+  if (process.env.ATP_CLAUDE_MANAGED_SETTINGS) return process.env.ATP_CLAUDE_MANAGED_SETTINGS; // tests and packaging
+  if (platform() === 'darwin') return '/Library/Application Support/ClaudeCode/managed-settings.json';
+  if (platform() === 'win32') return 'C:\\Program Files\\ClaudeCode\\managed-settings.json';
+  return '/etc/claude-code/managed-settings.json';
+}
+
 export function claudeSettingsFile(scope, cwd = process.cwd()) {
+  if (scope === 'managed') return managedSettingsFile();
   if (scope === 'user') return join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'settings.json');
   if (scope === 'project') return join(cwd, '.claude', 'settings.json');
   if (scope === 'local') return join(cwd, '.claude', 'settings.local.json');
-  throw new Error('scope must be user, project or local');
+  throw new Error('scope must be user, project, local or managed');
 }
 
 /** The exact command Claude Code runs: this Node binary and this CLI, by absolute path. */
@@ -101,11 +254,33 @@ function isAtpEntry(entry) {
   return Array.isArray(entry?.hooks) && entry.hooks.some((h) => typeof h?.command === 'string' && h.command.includes(HOOK_MARKER));
 }
 
+/** Absolute paths embedded in an installed command: "<node>" "<atp.mjs>" guard hook claude-code. */
+export function commandExecutables(command) {
+  return [...String(command).matchAll(/"((?:[^"\\]|\\.)*)"/g)].slice(0, 2).map((m) => JSON.parse(`"${m[1]}"`));
+}
+
 export function claudeStatus(scope, cwd) {
   const file = claudeSettingsFile(scope, cwd);
   const settings = readSettings(file);
-  const entries = (settings.hooks?.PreToolUse ?? []).filter(isAtpEntry);
-  return { scope, file, installed: entries.length > 0, commands: entries.flatMap((e) => e.hooks.map((h) => h.command)) };
+  const events = {};
+  for (const event of Object.keys(CLAUDE_EVENTS)) {
+    const entries = (Array.isArray(settings.hooks?.[event]) ? settings.hooks[event] : []).filter(isAtpEntry);
+    events[event] = entries.map((e) => ({
+      matcher: e.matcher ?? '',
+      matchesAll: MATCH_ALL.has(e.matcher ?? ''),
+      hooks: e.hooks.filter((h) => typeof h?.command === 'string' && h.command.includes(HOOK_MARKER))
+        .map((h) => ({ command: h.command, onFailure: h.onFailure ?? null, timeout: h.timeout ?? null })),
+    }));
+  }
+  const pre = events.PreToolUse;
+  return {
+    scope,
+    file,
+    installed: pre.length > 0,
+    commands: pre.flatMap((e) => e.hooks.map((h) => h.command)),
+    events,
+    disableAllHooks: settings.disableAllHooks === true,
+  };
 }
 
 export function installClaude(scope, cwd) {
@@ -113,24 +288,32 @@ export function installClaude(scope, cwd) {
   const settings = readSettings(file);
   if (existsSync(file)) copyFileSync(file, `${file}.atp-backup`);
   settings.hooks ??= {};
-  if (!Array.isArray(settings.hooks.PreToolUse)) settings.hooks.PreToolUse = [];
-  settings.hooks.PreToolUse = settings.hooks.PreToolUse.filter((entry) => !isAtpEntry(entry));
-  settings.hooks.PreToolUse.push({ matcher: CLAUDE_MATCHER, hooks: [{ type: 'command', command: hookCommand(), timeout: 10 }] });
+  const command = hookCommand();
+  for (const [event, role] of Object.entries(CLAUDE_EVENTS)) {
+    const kept = (Array.isArray(settings.hooks[event]) ? settings.hooks[event] : []).filter((entry) => !isAtpEntry(entry));
+    const hook = { type: 'command', command, timeout: 10, ...(role === 'block' ? { onFailure: 'block' } : {}) };
+    settings.hooks[event] = [...kept, { matcher: CLAUDE_MATCHER, hooks: [hook] }];
+  }
   writeJson(file, settings);
-  return { file, command: hookCommand(), matcher: CLAUDE_MATCHER };
+  return { file, command, matcher: CLAUDE_MATCHER, events: Object.keys(CLAUDE_EVENTS) };
 }
 
 export function uninstallClaude(scope, cwd) {
   const file = claudeSettingsFile(scope, cwd);
   if (!existsSync(file)) return { file, removed: 0 };
   const settings = readSettings(file);
-  const before = settings.hooks?.PreToolUse ?? [];
-  const kept = before.filter((entry) => !isAtpEntry(entry));
-  if (kept.length === before.length) return { file, removed: 0 };
+  let removed = 0;
+  for (const event of Object.keys(CLAUDE_EVENTS)) {
+    const before = Array.isArray(settings.hooks?.[event]) ? settings.hooks[event] : [];
+    const kept = before.filter((entry) => !isAtpEntry(entry));
+    if (kept.length === before.length) continue;
+    removed += before.length - kept.length;
+    if (kept.length === 0) delete settings.hooks[event];
+    else settings.hooks[event] = kept;
+  }
+  if (removed === 0) return { file, removed: 0 };
   copyFileSync(file, `${file}.atp-backup`);
-  settings.hooks.PreToolUse = kept;
-  if (kept.length === 0) delete settings.hooks.PreToolUse;
   if (Object.keys(settings.hooks).length === 0) delete settings.hooks;
   writeJson(file, settings);
-  return { file, removed: before.length - kept.length };
+  return { file, removed };
 }

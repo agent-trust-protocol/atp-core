@@ -9,6 +9,21 @@
 // careless edit; anyone who can write the file can recompute every hash. A
 // signed chain additionally detects edits by anyone without the identity's
 // secret key. Neither prevents deleting the file or truncating its tail.
+//
+// Key custody: the signing key lives in ~/.atp/identity.json, owned by the
+// same OS user as the agent being audited. The guard denies Claude Code's file
+// tools access to ATP home, but a shell command the user approves (or a
+// profile that allows shell) runs as that user and can read the key. So a
+// valid signature shows the entry was written by someone holding this user's
+// key, not that the guarded agent could not have written it. Verification
+// reports this as keyCustody "same-user". Isolating the key needs a signer
+// running under a different OS identity (Shield-1).
+//
+// Entry kinds: "decision" records ATP's authorization decision before a tool
+// call (allow means ATP deferred to the runtime, not that anything ran);
+// "outcome" records what the runtime later reported (PostToolUse /
+// PostToolUseFailure), linked by toolUseId. Entries without a kind predate
+// this split and are decisions.
 import { appendFileSync, closeSync, existsSync, openSync, readFileSync, statSync, unlinkSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { ensureHome, paths } from './home.mjs';
@@ -104,6 +119,7 @@ export async function verifyAudit() {
   const problems = [];
   let prev = GENESIS;
   let signed = 0;
+  let outcomes = 0;
   for (const [index, entry] of entries.entries()) {
     const line = index + 1;
     if (entry.__invalid) { problems.push(`line ${line}: not valid JSON`); prev = null; continue; }
@@ -113,7 +129,17 @@ export async function verifyAudit() {
       if (await verifyIdentitySignature(entry.hash, entry.signer, entry.sig)) signed += 1;
       else problems.push(`line ${line}: invalid signature`);
     }
+    if (entry.kind === 'outcome') outcomes += 1;
     prev = entry.hash;
   }
-  return { ok: problems.length === 0, entries: entries.length, signed, unsigned: entries.length - signed, problems };
+  return {
+    ok: problems.length === 0,
+    entries: entries.length,
+    decisions: entries.length - outcomes - entries.filter((e) => e.__invalid).length,
+    outcomes,
+    signed,
+    unsigned: entries.length - signed,
+    keyCustody: 'same-user',
+    problems,
+  };
 }

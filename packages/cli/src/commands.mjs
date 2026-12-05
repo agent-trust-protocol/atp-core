@@ -8,7 +8,7 @@ import { BUILTIN_PROFILES, evaluateActionWithProfile } from 'atp-profiles';
 import { createIdentity, describeIdentity } from './identity.mjs';
 import { readEntries, verifyAudit } from './audit.mjs';
 import { loadSettings, setUserProfile } from './settings.mjs';
-import { CLAUDE_TOOLS, claudeStatus, installClaude, uninstallClaude } from './guard-claude.mjs';
+import { claudeStatus, effectiveDecision, installClaude, uninstallClaude } from './guard-claude.mjs';
 import { hermesStatus, installHermes } from './guard-hermes.mjs';
 import { c, decisionBadge, kv } from './ui.mjs';
 
@@ -24,7 +24,7 @@ export const COMMANDS = [
   ['profile list', 'List built-in ATP profiles'],
   ['profile show <id>', 'Show a profile\'s controls and state policies'],
   ['profile check <tool|category> [--state s] [--profile p]', 'What the active profile decides for an action'],
-  ['guard install claude-code [--scope user|project|local]', 'Run ATP before Claude Code tool calls (PreToolUse hook)'],
+  ['guard install claude-code [--scope user|project|local|managed]', 'Run ATP before every Claude Code tool call (PreToolUse, PreSkillShellCommand; outcomes via PostToolUse)'],
   ['guard install hermes [--read dir] [--write dir] [--escalate]', 'Configure ATP for Hermes Agent and print the hook to add'],
   ['guard uninstall claude-code [--scope ...]', 'Remove the ATP hook from Claude Code settings'],
   ['guard status', 'Show where ATP guards are installed'],
@@ -97,25 +97,28 @@ function profileCheck(target, flags, cwd) {
   const profileId = flags.profile ?? settings.profile;
   if (!Object.hasOwn(BUILTIN_PROFILES, profileId)) return fail(`unknown profile ${profileId}`);
   const state = flags.state ?? settings.state;
-  const mapped = Object.hasOwn(settings.tools, target) ? (settings.tools[target] === null ? undefined : { category: settings.tools[target] }) : CLAUDE_TOOLS[target];
-  const category = mapped?.category ?? target;
-  const profile = BUILTIN_PROFILES[profileId];
-  let result = evaluateActionWithProfile(profile, { actionType: category, state });
-  if (result.decision !== 'deny' && mapped?.mode && !(profile.controls?.filesystem?.modes ?? []).includes(mapped.mode)) {
-    result = { allowed: false, decision: 'deny', reason: `filesystem_${mapped.mode}_not_permitted` };
-  }
-  const data = { target, category, profile: profileId, state, ...result };
-  const text = `${decisionBadge(result.decision)}  ${c.bold(target)}${category !== target ? c.dim(` → ${category}`) : ''} under ${profileId} (${state})${result.reason ? c.dim(` · ${result.reason}`) : ''}`;
+  if (!['planning', 'executing', 'communicating', 'completed'].includes(state)) return fail(`unknown state ${state}`);
+  // The same decision function the hook uses (without per-call path checks).
+  const result = effectiveDecision(target, { ...settings, profile: profileId, state });
+  const strip = (r) => r && { decision: r.decision, reason: r.reason ?? null, category: r.category, profile: r.profile };
+  const data = {
+    target, category: result.category, profile: result.profile, state, allowed: result.decision === 'allow',
+    decision: result.decision, reason: result.reason, trusted: strip(result.trusted), project: strip(result.project),
+  };
+  const tightened = result.project && result.decision !== result.trusted.decision ? c.dim(` · tightened by ${settings.project.file}`) : '';
+  const text = `${decisionBadge(result.decision)}  ${c.bold(target)}${result.category !== target ? c.dim(` → ${result.category}`) : ''} under ${result.profile} (${state})${result.reason ? c.dim(` · ${result.reason}`) : ''}${tightened}`;
   return ok(text, data);
 }
 
 async function guard(positional, flags, cwd) {
   const [action, target] = positional;
   if (action === 'status') {
-    const claude = ['user', 'project', 'local'].map((scope) => claudeStatus(scope, cwd));
+    const claude = ['user', 'project', 'local', 'managed'].map((scope) => {
+      try { return claudeStatus(scope, cwd); } catch (error) { return { scope, installed: false, file: null, error: error.message }; }
+    });
     const hermes = hermesStatus();
     const text = [
-      ...claude.map((g) => `${g.installed ? c.green('●') : c.dim('○')} claude-code ${g.scope.padEnd(7)} ${c.dim(g.file)}`),
+      ...claude.map((g) => `${g.installed ? c.green('●') : c.dim('○')} claude-code ${g.scope.padEnd(7)} ${c.dim(g.file ?? g.error)}`),
       `${hermes.configured ? c.green('●') : c.dim('○')} hermes             ${c.dim(hermes.file)}`,
     ].join('\n');
     return ok(text, { claudeCode: claude, hermes });
@@ -125,15 +128,16 @@ async function guard(positional, flags, cwd) {
     if (flags.profile !== undefined) setUserProfile(flags.profile);
     const result = installClaude(scope, cwd);
     const settings = loadSettings(cwd);
-    const preview = ['Bash', 'Read', 'Write', 'Edit', 'WebFetch', 'mcp__server__tool']
+    const preview = ['Bash', 'Read', 'Write', 'Edit', 'WebFetch', 'TodoWrite', 'mcp__server__tool']
       .map((tool) => profileCheck(tool, {}, cwd).data)
       .map((d) => `    ${decisionBadge(d.decision).padEnd(16)} ${d.target}`);
     return ok([
-      `${c.green('✓')} ATP now runs before Claude Code tool calls (${scope} settings)`,
-      kv([['settings', result.file], ['matches', result.matcher], ['profile', `${settings.profile} · change with: atp guard install claude-code --profile <id>`]]),
+      `${c.green('✓')} ATP now runs before every Claude Code tool call and skill shell command (${scope} settings)`,
+      kv([['settings', result.file], ['matches', `${result.matcher} (${result.events.join(', ')})`], ['on failure', 'block (Claude Code 2.1.295 or later; run atp doctor)'], ['profile', `${settings.profile} · change with: atp guard install claude-code --profile <id>`]]),
       `  With ${settings.profile}, Claude Code will see:`,
       ...preview,
       c.dim('  For everyday coding, dev-mode asks only about unrecognised tools such as MCP; safe-default blocks file writes.'),
+      c.dim('  Planning, task-list and subagent tools are classified as session tools and left to Claude Code\'s own permissions.'),
       c.dim('ATP only tightens Claude Code: allow defers to its normal permissions, require_approval asks you, deny blocks.'),
       c.dim('Restart Claude Code (or open /hooks) to load the change. A backup was kept as settings.json.atp-backup.'),
     ].join('\n'), result);
@@ -159,14 +163,14 @@ async function audit(positional, flags) {
   if (positional[0] === 'verify') {
     const result = await verifyAudit();
     const text = result.ok
-      ? `${c.green('✓')} ${result.entries} entries · chain intact · ${result.signed} signed, ${result.unsigned} unsigned`
+      ? `${c.green('✓')} ${result.entries} entries (${result.decisions} decisions, ${result.outcomes} outcomes) · chain intact · ${result.signed} signed, ${result.unsigned} unsigned · key custody: ${result.keyCustody}`
       : [`${c.red('✗')} audit verification failed`, ...result.problems.map((p) => `  ${p}`)].join('\n');
     return { ok: result.ok, text, data: result };
   }
   const limit = Number(flags.limit ?? 20);
   const entries = readEntries().slice(-Math.max(1, limit));
   if (!entries.length) return ok(c.dim('No decisions recorded yet.'), { entries: [] });
-  const text = entries.map((e) => `${c.dim(e.ts ?? '?')}  ${decisionBadge(e.decision)}  ${(e.source ?? '').padEnd(11)} ${e.tool ?? ''}${e.sig ? '' : c.dim('  (unsigned)')}`).join('\n');
+  const text = entries.map((e) => `${c.dim(e.ts ?? '?')}  ${e.kind === 'outcome' ? c.dim(`outcome ${e.outcome}`) : decisionBadge(e.decision)}  ${(e.source ?? '').padEnd(11)} ${e.tool ?? ''}${e.sig ? '' : c.dim('  (unsigned)')}`).join('\n');
   return ok(text, { entries });
 }
 

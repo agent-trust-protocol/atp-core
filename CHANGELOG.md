@@ -5,6 +5,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Security
+- **Shield-0: `@atpdeveloper/atp-cli` 0.2.0 and `atp-hermes-hook` 0.2.2 (candidates; release pending review and coordinated disclosure).**
+  - Project `.atp/settings.json` can only tighten the user's trusted ATP policy; ATP applies the stricter of the two decisions.
+  - The Claude Code guard matches every tool (`*`), classifies Claude Code's tools explicitly and sends unknown tools to the profile's unknown-action rule. It also decides skill-injected shell commands (`PreSkillShellCommand`).
+  - Deciding hooks set `onFailure: "block"` (Claude Code 2.1.295+), so a missing executable, unexpected exit or timeout blocks the call. `atp doctor` checks the version, hook coverage, executables and `disableAllHooks`.
+  - Claude Code file tools may not read or write ATP's home (signing key, audit trail, trusted settings) or write Claude Code and ATP settings files.
+  - The audit trail separates `decision` entries from `outcome` entries reported by `PostToolUse`/`PostToolUseFailure`, and `audit verify` reports same-user key custody.
+  - The Hermes hook scopes every target named in a V4A `patch` body, not only the `path` argument, and refuses `~` paths and ambiguous characters.
+  - Release order: publish `atp-hermes-hook` 0.2.2 first, then raise the CLI's dependency to `^0.2.2` before publishing CLI 0.2.0.
+
 ### Fixed
 - **Hermes tool coverage (`atp-hermes-hook` 0.2.1 and ATP CLI 0.1.2; release pending).**
   Replace the four-tool hook matcher with `.*` so unmapped tools fail closed.

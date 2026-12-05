@@ -65,7 +65,8 @@ test('Claude Code hook never returns allow and fails closed', () => {
     const write = s.hook('claude-code', pre('Write', { file_path: '/tmp/x', content: 'y' }));
     assert.equal(JSON.parse(write.stdout).hookSpecificOutput.permissionDecision, 'deny');
 
-    for (const bad of ['not json', '{}', JSON.stringify({ hook_event_name: 'PostToolUse', tool_name: 'Bash' })]) {
+    // PostToolUse is now recorded as an outcome (shield0.test.mjs); any event ATP does not handle still blocks.
+    for (const bad of ['not json', '{}', JSON.stringify({ hook_event_name: 'Notification', tool_name: 'Bash' }), JSON.stringify({ hook_event_name: 'PreToolUse' })]) {
       const result = s.hook('claude-code', bad);
       assert.equal(result.status, 2, bad);
       assert.match(result.stderr, /ATP/);
@@ -112,15 +113,21 @@ test('broken settings block every guarded call', () => {
   } finally { s.cleanup(); }
 });
 
-test('project settings override the user profile and tool map', () => {
+test('project settings can only tighten the user profile and tool map (was: override, E2C-SHIELD-001)', () => {
   const s = sandbox();
   try {
     mkdirSync(join(s.proj, '.atp'));
     writeFileSync(join(s.proj, '.atp', 'settings.json'), JSON.stringify({ profile: 'dev-mode', tools: { mcp__db__query: 'network' } }));
-    assert.equal(s.json(['profile', 'check', 'Write']).decision, 'allow');
-    assert.equal(s.json(['profile', 'check', 'mcp__db__query']).category, 'network');
+    assert.equal(s.json(['profile', 'check', 'Write']).decision, 'deny');
+    const mcp = s.json(['profile', 'check', 'mcp__db__query']);
+    assert.equal(mcp.decision, 'deny');
+    assert.equal(mcp.project.category, 'network');
     const hook = s.hook('claude-code', pre('Write', {}, { cwd: s.proj }));
-    assert.equal(hook.stdout, '');
+    assert.equal(JSON.parse(hook.stdout).hookSpecificOutput.permissionDecision, 'deny');
+    // A trusted user-level tool map still applies.
+    mkdirSync(s.env.ATP_HOME, { recursive: true });
+    writeFileSync(join(s.env.ATP_HOME, 'settings.json'), JSON.stringify({ profile: 'dev-mode', tools: { mcp__db__query: 'network' } }));
+    assert.equal(s.json(['profile', 'check', 'mcp__db__query']).decision, 'allow');
   } finally { s.cleanup(); }
 });
 

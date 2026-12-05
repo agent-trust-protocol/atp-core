@@ -9,7 +9,7 @@ import { BUILTIN_PROFILES, evaluateActionWithProfile } from 'atp-profiles';
 export const DEFAULT_TOOLS = Object.freeze({
   read_file: Object.freeze({ category: 'filesystem', mode: 'read', pathArg: 'path' }),
   write_file: Object.freeze({ category: 'filesystem', mode: 'write', pathArg: 'path' }),
-  patch: Object.freeze({ category: 'filesystem', mode: 'write', pathArg: 'path' }),
+  patch: Object.freeze({ category: 'filesystem', mode: 'write', pathArg: 'path', patchArg: 'patch' }),
   terminal: Object.freeze({ category: 'shell' }),
 });
 
@@ -29,7 +29,7 @@ const block = (message) => ({ action: 'block', message: `ATP: ${message}` });
 function normalizeTool(name, spec) {
   if (!isObject(spec)) throw new ConfigError(`tools.${name} must be an object or null`);
   for (const key of Object.keys(spec)) {
-    if (!['category', 'mode', 'pathArg'].includes(key)) throw new ConfigError(`tools.${name}: unknown key ${key}`);
+    if (!['category', 'mode', 'pathArg', 'patchArg'].includes(key)) throw new ConfigError(`tools.${name}: unknown key ${key}`);
   }
   if (typeof spec.category !== 'string' || spec.category === '') {
     throw new ConfigError(`tools.${name}.category must be a non-empty string`);
@@ -41,10 +41,13 @@ function normalizeTool(name, spec) {
     if (typeof spec.pathArg !== 'string' || spec.pathArg === '') {
       throw new ConfigError(`tools.${name}.pathArg must name the argument that holds the path`);
     }
-    return Object.freeze({ category: 'filesystem', mode: spec.mode, pathArg: spec.pathArg });
+    if (spec.patchArg !== undefined && (spec.mode !== 'write' || typeof spec.patchArg !== 'string' || spec.patchArg === '')) {
+      throw new ConfigError(`tools.${name}.patchArg must name the V4A patch argument of a write tool`);
+    }
+    return Object.freeze({ category: 'filesystem', mode: spec.mode, pathArg: spec.pathArg, ...(spec.patchArg ? { patchArg: spec.patchArg } : {}) });
   }
-  if (spec.mode !== undefined || spec.pathArg !== undefined) {
-    throw new ConfigError(`tools.${name}: mode and pathArg apply only to filesystem tools`);
+  if (spec.mode !== undefined || spec.pathArg !== undefined || spec.patchArg !== undefined) {
+    throw new ConfigError(`tools.${name}: mode, pathArg and patchArg apply only to filesystem tools`);
   }
   return Object.freeze({ category: spec.category });
 }
@@ -149,17 +152,83 @@ function resolveTarget(requested, mode) {
   }
 }
 
-function checkPath(config, name, spec, payload) {
-  const input = payload.tool_input;
-  const value = isObject(input) ? input[spec.pathArg] : undefined;
-  if (typeof value !== 'string' || value === '') return `${name} has no ${spec.pathArg} argument`;
-  if (!isAbsolute(value) && (typeof payload.cwd !== 'string' || !isAbsolute(payload.cwd))) {
+// V4A headers, matched exactly as Hermes matches them (tools/file_tools.py
+// _V4A_SINGLE_HEADER_RE / _V4A_MOVE_HEADER_RE and tools/patch_parser.py
+// _OP_MARKERS): anchored at the start of a line, not at its end.
+const V4A_SINGLE = /^\*\*\*\s*(?:Update|Add|Delete)\s+File:\s*(.+)/;
+const V4A_MOVE = /^\*\*\*\s*Move\s+File:\s*(.+?)\s*->\s*(.+)/;
+const V4A_ANY_HEADER = /^\*\*\*\s*(?:Update|Add|Delete|Move)\s+File:/;
+// Characters on which Python's str.strip()/re \s and JavaScript's trim()/\s
+// disagree, plus line separators JavaScript's `.` will not cross. A body that
+// contains any of them could name a target this hook reads differently from
+// Hermes, so it is refused rather than interpreted.
+const AMBIGUOUS = /[\u0000-\u0008\u000b-\u001f\u007f\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]/;
+
+/**
+ * Every file a V4A patch body can touch: Add, Update and Delete targets and
+ * both ends of a Move. Headers are collected from every line, inside or
+ * outside Begin/End markers, which is a superset of what Hermes applies.
+ * Returns { ok: true, targets } or { ok: false, reason }.
+ */
+export function v4aTargets(patch) {
+  if (typeof patch !== 'string') return { ok: false, reason: 'patch body is not a string' };
+  const text = patch.replace(/\r\n/g, '\n');
+  if (text.includes('\r') || AMBIGUOUS.test(text)) return { ok: false, reason: 'patch body contains control or ambiguous whitespace characters' };
+  const targets = [];
+  for (const line of text.split('\n')) {
+    const move = V4A_MOVE.exec(line);
+    if (move) {
+      targets.push(move[1].trim(), move[2].trim());
+      continue;
+    }
+    const single = V4A_SINGLE.exec(line);
+    if (single) {
+      targets.push(single[1].trim());
+      continue;
+    }
+    if (V4A_ANY_HEADER.test(line)) return { ok: false, reason: 'patch body has a file header without a usable target' };
+  }
+  if (targets.some((t) => t === '')) return { ok: false, reason: 'patch body names an empty target' };
+  return { ok: true, targets };
+}
+
+/** Scope one requested path; returns a problem string or null. */
+function checkTarget(config, name, mode, value, cwd) {
+  if (typeof value !== 'string' || value === '') return `${name} has an empty path`;
+  // Hermes expands a leading ~ with the backend's HOME, which this hook cannot see.
+  if (value.startsWith('~')) return `${name} path starts with ~, which this hook does not resolve`;
+  if (!isAbsolute(value) && (typeof cwd !== 'string' || !isAbsolute(cwd))) {
     return `${name} has a relative path but no absolute working directory`;
   }
-  const target = resolveTarget(resolve(isAbsolute(value) ? '/' : payload.cwd, value), spec.mode);
+  const target = resolveTarget(resolve(isAbsolute(value) ? '/' : cwd, value), mode);
   if (target === null) return `${name} path cannot be resolved`;
-  const roots = spec.mode === 'read' ? [...config.roots.read, ...config.roots.write] : config.roots.write;
-  if (!roots.some((root) => within(root, target))) return `${name} path is outside the configured ${spec.mode} scope`;
+  const roots = mode === 'read' ? [...config.roots.read, ...config.roots.write] : config.roots.write;
+  if (!roots.some((root) => within(root, target))) return `${name} path is outside the configured ${mode} scope`;
+  return null;
+}
+
+function checkPath(config, name, spec, payload) {
+  const input = isObject(payload.tool_input) ? payload.tool_input : {};
+  const requested = [];
+  const pathValue = input[spec.pathArg];
+  if (pathValue !== undefined && pathValue !== null && pathValue !== '') requested.push(pathValue);
+  if (spec.patchArg) {
+    const body = input[spec.patchArg];
+    if (body !== undefined && body !== null && body !== '') {
+      if (typeof body !== 'string') return `${name} ${spec.patchArg} argument is not a string`;
+      if (body.trim() !== '' || requested.length === 0) {
+        const parsed = v4aTargets(body);
+        if (!parsed.ok) return `${name}: ${parsed.reason}`;
+        if (parsed.targets.length === 0 && requested.length === 0) return `${name} patch names no file`;
+        requested.push(...parsed.targets);
+      }
+    }
+  }
+  if (requested.length === 0) return `${name} has no ${spec.pathArg} argument`;
+  for (const value of requested) {
+    const problem = checkTarget(config, name, spec.mode, value, payload.cwd);
+    if (problem) return problem;
+  }
   return null;
 }
 
