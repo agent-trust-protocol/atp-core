@@ -145,7 +145,14 @@ test('install and uninstall keep other hooks and settings intact', () => {
     assert.equal(settings.model, 'opus');
     assert.equal(settings.hooks.PreToolUse.length, 2);
     assert.deepEqual(settings.hooks.PreToolUse[0], other);
-    assert.match(settings.hooks.PreToolUse[1].hooks[0].command, /guard hook claude-code$/);
+    const command = settings.hooks.PreToolUse[1].hooks[0].command;
+    assert.match(command, /guard hook claude-code /);
+    // Hardened against repository-set env (GHSA-8rxf-fx57-g737): POSIX installs
+    // start from a cleared environment and pass the trusted home/config dir as
+    // arguments rather than inheriting ATP_HOME / CLAUDE_CONFIG_DIR.
+    if (process.platform !== 'win32') assert.match(command, /^\/usr\/bin\/env -i PATH=/);
+    assert.match(command, new RegExp(`--atp-home '?${s.env.ATP_HOME}`));
+    assert.match(command, new RegExp(`--claude-config-dir '?${s.env.CLAUDE_CONFIG_DIR}`));
     assert.equal(s.json(['guard', 'status']).claudeCode.find((g) => g.scope === 'user').installed, true);
 
     assert.equal(s.run(['guard', 'uninstall', 'claude-code']).status, 0);

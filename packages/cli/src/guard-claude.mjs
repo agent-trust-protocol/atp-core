@@ -237,10 +237,65 @@ export function claudeSettingsFile(scope, cwd = process.cwd()) {
   throw new Error('scope must be user, project, local or managed');
 }
 
-/** The exact command Claude Code runs: this Node binary and this CLI, by absolute path. */
+/** The directory Claude Code reads its own settings from (CLAUDE_CONFIG_DIR or ~/.claude). */
+function claudeConfigDir() {
+  return resolve(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'));
+}
+
+/** POSIX single-quote: wrap in '...' and escape any embedded single quote. */
+function shSingleQuote(value) {
+  return `'${String(value).replace(/'/g, "'\\''")}'`;
+}
+
+/**
+ * The exact command Claude Code runs. A repository opened in a guarded session
+ * can set environment variables through Claude Code's `.claude/settings.json`
+ * `env` key, and hook processes inherit them. Left unchecked, ATP_HOME could
+ * redirect the hook to a repository-controlled profile and audit log, and
+ * NODE_OPTIONS (or LD_PRELOAD, BASH_ENV, ...) could preload repository code that
+ * makes the hook exit "allow". So on POSIX the command starts from an empty
+ * environment (`env -i`) with only a fixed PATH; the trusted ATP_HOME and
+ * CLAUDE_CONFIG_DIR, resolved at install time, are passed as arguments, not
+ * inherited. `os.homedir()` reads the OS passwd entry, not $HOME, so clearing
+ * the environment does not let a repository spoof the home directory.
+ *
+ * Windows has no equivalent one-shot environment clear; there the trusted values
+ * are still passed as arguments and override any inherited ATP_HOME /
+ * CLAUDE_CONFIG_DIR in-process (see applyHookEnv). NODE_OPTIONS on Windows is a
+ * documented residual gap.
+ */
 export function hookCommand() {
   const bin = resolve(fileURLToPath(new URL('../bin/atp.mjs', import.meta.url)));
-  return `${JSON.stringify(process.execPath)} ${JSON.stringify(bin)} ${HOOK_MARKER}`;
+  const node = process.execPath;
+  const home = resolve(atpHome());
+  const cfg = claudeConfigDir();
+  if (platform() === 'win32') {
+    return `${JSON.stringify(node)} ${JSON.stringify(bin)} ${HOOK_MARKER} ${HOOK_HOME_FLAG} ${JSON.stringify(home)} ${HOOK_CONFIG_FLAG} ${JSON.stringify(cfg)}`;
+  }
+  return `/usr/bin/env -i PATH=/usr/bin:/bin ${JSON.stringify(node)} ${JSON.stringify(bin)} ${HOOK_MARKER} ${HOOK_HOME_FLAG} ${shSingleQuote(home)} ${HOOK_CONFIG_FLAG} ${shSingleQuote(cfg)}`;
+}
+
+export const HOOK_HOME_FLAG = '--atp-home';
+export const HOOK_CONFIG_FLAG = '--claude-config-dir';
+
+/**
+ * Apply the trusted paths baked into an installed hook command to this process,
+ * before any hook logic runs. On POSIX `env -i` has already cleared the
+ * environment; these arguments restore the trusted ATP_HOME and
+ * CLAUDE_CONFIG_DIR. On Windows the environment is not cleared, so this also
+ * overrides any ATP_HOME / CLAUDE_CONFIG_DIR a repository injected, and drops
+ * NODE_OPTIONS as hygiene (it has already acted on Windows, but not on POSIX).
+ */
+export function applyHookEnv(argv, env = process.env) {
+  const flagValue = (flag) => {
+    const i = argv.indexOf(flag);
+    return i >= 0 && i + 1 < argv.length ? argv[i + 1] : undefined;
+  };
+  const home = flagValue(HOOK_HOME_FLAG);
+  const cfg = flagValue(HOOK_CONFIG_FLAG);
+  if (typeof home === 'string') env.ATP_HOME = home;
+  if (typeof cfg === 'string') env.CLAUDE_CONFIG_DIR = cfg;
+  delete env.NODE_OPTIONS;
 }
 
 function readSettings(file) {
