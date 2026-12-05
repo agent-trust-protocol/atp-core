@@ -41,7 +41,7 @@
     "url": "https://github.com/agent-trust-protocol/atp-core/issues"
   },
   "dependencies": {
-    "atp-hermes-hook": "^0.2.1",
+    "atp-hermes-hook": "^0.2.2",
     "atp-profiles": "^3.0.0",
     "atp-sdk": "^6.0.2"
   },
