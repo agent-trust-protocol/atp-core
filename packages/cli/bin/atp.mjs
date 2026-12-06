@@ -33,6 +33,16 @@ async function main(argv) {
   if (args[0] === '--version' || args[0] === '-v') args = ['version'];
   if (args[0] === '--help' || args[0] === '-h') args = ['help'];
 
+  if (args[0] === 'watch') {
+    if (!json && args[1] === '--demo' && (args.length === 2 || (args.length === 3 && args[2] === '--no-open'))) {
+      const { watchDemo } = await import('../src/watch.mjs');
+      await watchDemo({ open: args.length === 2 });
+      return 0;
+    }
+    process.stderr.write('Usage: atp watch --demo [--no-open]\n');
+    return 2;
+  }
+
   if (args.length === 0) {
     if (process.stdin.isTTY && process.stdout.isTTY && !json) return runShell();
     args = ['help'];

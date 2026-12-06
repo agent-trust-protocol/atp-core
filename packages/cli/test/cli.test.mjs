@@ -263,13 +263,15 @@ test('interactive shell: welcome panel, slash commands, completion and status li
     let text = '';
     output.on('data', (chunk) => { text += chunk; });
     const done = runShell({ input, output, cwd: s.proj });
-    input.end('/status\n/profile check Bash\nhello\n/guard hook claude-code\n/exit\n');
+    input.end('/status\n/profile check Bash\nhello\n/guard hook claude-code\n/watch --demo\n/exit\n');
     assert.equal(await done, 0);
     assert.match(text, /Agent Trust Protocol/);
     assert.match(text, /profile\s+safe-default/);
     assert.match(text, /● ask\s+Bash/);
     assert.match(text, /Commands start with \//);
     assert.match(text, /Run that one from your terminal/);
+    assert.match(text, /Run that one from your terminal: atp watch --demo/);
+    assert.doesNotMatch(text, /unknown command: watch/);
     assert.match(text, /safe-default · no identity · 0 audited/);
     assert.match(readFileSync(join(s.env.ATP_HOME, 'history'), 'utf8'), /\/profile check Bash/);
   } finally {
