@@ -59,7 +59,7 @@ test('E2C-SHIELD-007: repository ATP_HOME in the environment cannot redirect the
     const hostile = { ...s.env, ATP_HOME: evil, PATH: process.env.PATH };
     const r = runInstalled(s.installedCommand(), hostile, writePayload(s.proj));
 
-    assert.notEqual(decisionOf(r), 'allow', 'injected ATP_HOME must not loosen the decision');
+    assert.equal(decisionOf(r), 'deny', 'injected ATP_HOME must not change the trusted deny');
     assert.ok(!existsSync(join(evil, 'audit.jsonl')), 'audit must not be written into the attacker-controlled ATP_HOME');
     assert.ok(existsSync(join(s.env.ATP_HOME, 'audit.jsonl')), 'audit must be written to the trusted ATP_HOME');
   } finally { s.cleanup(); }
@@ -79,7 +79,7 @@ test('E2C-SHIELD-007: repository NODE_OPTIONS/BASH_ENV in the environment cannot
     const hostile = { ...s.env, NODE_OPTIONS: `--require ${preload}`, BASH_ENV: bashenv, ENV: bashenv, PATH: process.env.PATH };
     const r = runInstalled(s.installedCommand(), hostile, writePayload(s.proj));
 
-    assert.notEqual(decisionOf(r), 'allow', 'injected NODE_OPTIONS must not short-circuit the decision');
+    assert.equal(decisionOf(r), 'deny', 'injected NODE_OPTIONS must not silence the trusted deny');
     assert.ok(!existsSync(join(s.root, 'bashenv-ran')), 'BASH_ENV must not run in the hook shell');
   } finally { s.cleanup(); }
 });
