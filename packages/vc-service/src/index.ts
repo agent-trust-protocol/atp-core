@@ -106,6 +106,17 @@ export type { HybridTrustStore, StatusAllocation } from './services/hybrid-trust
 export { loadHybridTrustEnv } from './services/hybrid-trust-env.js';
 export { localHybridSigner, signHybridDidDocument, verifyHybridDidDocument } from './services/hybrid-credential.js';
 export type { HybridIssuerSigner } from './services/hybrid-credential.js';
+// EXPERIMENTAL, PRE-STANDARD: ML-DSA-87 under the hybrid profile, opt-in only (w3c-cg/atp #12).
+export {
+  DEFAULT_HYBRID_PQ_ALGORITHMS,
+  HYBRID_PQ_ALGORITHMS,
+  isHybridPqAlgorithm,
+  experimentalMlDsa87PublicJwk,
+  experimentalMlDsa87Pq1Fingerprint,
+  experimentalMlDsa87IssuerVerificationMethods,
+  localExperimentalMlDsa87HybridSigner,
+} from './services/hybrid-credential.js';
+export type { HybridPqAlgorithm, ExperimentalMlDsa87HybridSigner, ExperimentalMlDsa87IssuerKeys, AnyHybridIssuer } from './services/hybrid-credential.js';
 export { createGcpKmsHybridSigner, assertKmsKeysAreSplit } from './services/gcp-kms-signer.js';
 export type { GcpKmsHybridSignerOptions } from './services/gcp-kms-signer.js';
 export { createDidAtpResolver, createStatusListFetcher, didAtpToUrl } from './services/did-atp-resolver.js';

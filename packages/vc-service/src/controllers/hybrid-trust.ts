@@ -24,7 +24,7 @@ import { z } from 'zod';
 import { requireServiceAuth } from '@atp/shared';
 import { rateLimit } from 'express-rate-limit';
 import { TrustCredentialService, DEFAULT_STATUS_LIST_TTL_SECONDS, type HybridTrustConfig } from '../services/trust-credential.js';
-import type { HybridIssuerKeys, HybridIssuerSigner } from '../services/hybrid-credential.js';
+import type { HybridIssuerKeys, HybridIssuerSigner, HybridPqAlgorithm } from '../services/hybrid-credential.js';
 import type { HybridTrustStore } from '../services/hybrid-trust-store.js';
 
 export const TRUST_SCOPE_ISSUE = 'trust:issue';
@@ -67,6 +67,8 @@ export interface HybridTrustModuleOptions {
   /** Opt-in freshness rules; not requirements of ATP PR #15. */
   requireStatusListExpiry?: boolean;
   maxStatusListAgeSeconds?: number;
+  /** EXPERIMENTAL, PRE-STANDARD. ML-DSA parameter sets accepted when verifying. Default ['ML-DSA-65']. */
+  experimentalPqAlgorithms?: readonly HybridPqAlgorithm[];
   /** Structured audit sink. Default: one JSON line on stdout. Never receives claims or key material. */
   audit?: (event: Json) => void;
 }
@@ -119,6 +121,7 @@ export function createHybridTrustModule(options: HybridTrustModuleOptions) {
     notBeforeSkewSeconds: options.notBeforeSkewSeconds,
     requireStatusListExpiry: options.requireStatusListExpiry,
     maxStatusListAgeSeconds: options.maxStatusListAgeSeconds,
+    experimentalPqAlgorithms: options.experimentalPqAlgorithms,
   });
 
   const auth = (scope: string): RequestHandler => requireServiceAuth({ jwtSecret: options.jwtSecret, requiredScopes: [scope] }) as RequestHandler;

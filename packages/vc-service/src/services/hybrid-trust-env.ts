@@ -18,6 +18,13 @@
  * With NODE_ENV=production the public base URL and the TRQP endpoint must both
  * be https. There is no opt-out: the status list URL is written into every
  * credential, and the TRQP answer is protected only by its transport.
+ *
+ * ATP_TRUST_EXPERIMENTAL_PQ_ALGS (EXPERIMENTAL, PRE-STANDARD, verification only):
+ * comma-separated ML-DSA parameter sets accepted on presented credentials,
+ * their status lists and fetched issuer DID Documents. Unset means ML-DSA-65
+ * only, the draft as written. 'ML-DSA-65,ML-DSA-87' also accepts ML-DSA-87
+ * issuers for CNSA 2.0 evaluation; a warning is printed at every start. This
+ * issuer itself keeps signing with ML-DSA-65.
  */
 import * as ed25519 from '@noble/ed25519';
 import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js';
@@ -26,9 +33,11 @@ import { z } from 'zod';
 import {
   ATP_CONTEXT_TERM,
   hybridIssuerVerificationMethods,
+  isHybridPqAlgorithm,
   localHybridSigner,
   signHybridDidDocument,
   type HybridIssuerSigner,
+  type HybridPqAlgorithm,
 } from './hybrid-credential.js';
 import { createGcpKmsHybridSigner, type AccessTokenSource, type FetchLike } from './gcp-kms-signer.js';
 import { createDidAtpResolver, createStatusListFetcher, type DidAtpResolverOptions } from './did-atp-resolver.js';
@@ -56,10 +65,18 @@ const EnvSchema = z.object({
   TRQP_TIMEOUT_MS: z.coerce.number().int().positive().max(60_000).optional(),
   ATP_TRUST_REQUIRE_STATUS_LIST_EXPIRY: flag,
   ATP_TRUST_MAX_STATUS_LIST_AGE_SECONDS: z.coerce.number().int().positive().optional(),
+  ATP_TRUST_EXPERIMENTAL_PQ_ALGS: z
+    .string()
+    .refine((v) => {
+      const parts = v.split(',').map((p) => p.trim());
+      return parts.length > 0 && parts.every(isHybridPqAlgorithm);
+    }, 'must be a comma-separated list of ML-DSA-65 and/or ML-DSA-87')
+    .optional(),
 });
 const KEYS = Object.keys(EnvSchema.shape);
-// Shared with other services; their presence alone does not mean "configure trust issuance".
-const SHARED_KEYS = new Set(['TRQP_ENDPOINT_URL', 'TRQP_AUTHORITY_ID', 'TRQP_BEARER_TOKEN', 'TRQP_TIMEOUT_MS']);
+// Shared with other services, or verification tuning; their presence alone does not mean
+// "configure trust issuance".
+const SHARED_KEYS = new Set(['TRQP_ENDPOINT_URL', 'TRQP_AUTHORITY_ID', 'TRQP_BEARER_TOKEN', 'TRQP_TIMEOUT_MS', 'ATP_TRUST_EXPERIMENTAL_PQ_ALGS']);
 const ENV_KEY_VARS = ['ATP_TRUST_ISSUER_ED25519_SECRET_HEX', 'ATP_TRUST_ISSUER_MLDSA65_SEED_HEX'] as const;
 const KMS_VARS = ['ATP_TRUST_KMS_ED25519_KEY_VERSION', 'ATP_TRUST_KMS_ED25519_SERVICE_ACCOUNT', 'ATP_TRUST_KMS_MLDSA65_KEY_VERSION', 'ATP_TRUST_KMS_MLDSA65_SERVICE_ACCOUNT'] as const;
 
@@ -76,6 +93,8 @@ export interface HybridTrustEnv {
   fetchExternalStatusList?: (url: string) => Promise<string | undefined>;
   requireStatusListExpiry: boolean;
   maxStatusListAgeSeconds: number | undefined;
+  /** Present only when ATP_TRUST_EXPERIMENTAL_PQ_ALGS is set. EXPERIMENTAL, PRE-STANDARD. */
+  experimentalPqAlgorithms?: readonly HybridPqAlgorithm[];
 }
 
 export interface HybridTrustEnvDeps {
@@ -162,6 +181,12 @@ export async function loadHybridTrustEnv(source: Record<string, string | undefin
     assertionMethod: methods.assertionMethod,
   }, issuer);
 
+  const experimentalPqAlgorithms = env.ATP_TRUST_EXPERIMENTAL_PQ_ALGS
+    ? ([...new Set(env.ATP_TRUST_EXPERIMENTAL_PQ_ALGS.split(',').map((p) => p.trim()))] as HybridPqAlgorithm[])
+    : undefined;
+  if (experimentalPqAlgorithms?.includes('ML-DSA-87')) {
+    warn(`EXPERIMENTAL: ATP_TRUST_EXPERIMENTAL_PQ_ALGS=${experimentalPqAlgorithms.join(',')}. ML-DSA-87 hybrid credentials are pre-standard (the did:atp draft defines pq1_ over ML-DSA-65 only; w3c-cg/atp #12). Not a conformance claim.`);
+  }
   const resolveExternal = env.ATP_TRUST_RESOLVE_EXTERNAL_ISSUERS !== 'false';
   const log = deps.log ?? ((line: string) => process.stdout.write(`${line}\n`));
   const onFailure = (type: string) => (target: string, reason: string) => log(JSON.stringify({ type, target, reason, at: new Date().toISOString() }));
@@ -179,11 +204,12 @@ export async function loadHybridTrustEnv(source: Record<string, string | undefin
     }),
     ...(resolveExternal
       ? {
-          resolveExternalDid: createDidAtpResolver({ ...deps.resolver, onFailure: onFailure('trust.did_resolution_failed') }),
+          resolveExternalDid: createDidAtpResolver({ ...deps.resolver, onFailure: onFailure('trust.did_resolution_failed'), ...(experimentalPqAlgorithms ? { experimentalPqAlgorithms } : {}) }),
           fetchExternalStatusList: createStatusListFetcher({ ...deps.resolver, onFailure: onFailure('trust.status_list_fetch_failed') }),
         }
       : {}),
     requireStatusListExpiry: env.ATP_TRUST_REQUIRE_STATUS_LIST_EXPIRY === 'true',
     maxStatusListAgeSeconds: env.ATP_TRUST_MAX_STATUS_LIST_AGE_SECONDS,
+    ...(experimentalPqAlgorithms ? { experimentalPqAlgorithms } : {}),
   };
 }

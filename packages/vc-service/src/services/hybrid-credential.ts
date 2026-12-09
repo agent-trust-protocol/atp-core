@@ -22,9 +22,18 @@
  * in ATP Studio before it is wired into the services here.
  *
  * Choices the draft does not pin yet are marked "PROFILE GAP".
+ *
+ * EXPERIMENTAL, PRE-STANDARD: ML-DSA-87. The draft names ML-DSA-65 only, and
+ * a path-type did:atp's pq1_ binding is defined over an ML-DSA-65 key. For NSA
+ * CNSA 2.0 (Level V) evaluation this module can also sign and verify with
+ * ML-DSA-87, behind an explicit opt-in on both sides: a verifier accepts it only
+ * when `experimentalPqAlgorithms` lists it, and an issuer uses it only through
+ * an `ExperimentalMlDsa87HybridSigner`. Nothing here is a conformance claim; the
+ * normative did:atp text goes through the ATP CG (w3c-cg/atp #12). Default
+ * behaviour is unchanged: ML-DSA-65 only.
  */
 import * as ed25519 from '@noble/ed25519';
-import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js';
+import { ml_dsa65, ml_dsa87 } from '@noble/post-quantum/ml-dsa.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { base58 } from '@scure/base';
 import { gunzipSync, gzipSync } from 'zlib';
@@ -47,8 +56,18 @@ export const HYBRID_JWS_TYP: Record<HybridDocumentKind, string> = {
 
 const ED25519_PUBLIC_KEY_BYTES = 32;
 const ED25519_SIGNATURE_BYTES = 64;
-const ML_DSA_65_PUBLIC_KEY_BYTES = 1952;
-const ML_DSA_65_SIGNATURE_BYTES = 3309;
+/** ML-DSA parameter sets this module knows. ML-DSA-87 is experimental and pre-standard (see the header). */
+export type HybridPqAlgorithm = 'ML-DSA-65' | 'ML-DSA-87';
+export const HYBRID_PQ_ALGORITHMS: readonly HybridPqAlgorithm[] = ['ML-DSA-65', 'ML-DSA-87'];
+/** What a verifier accepts when it sets nothing: the draft as written. */
+export const DEFAULT_HYBRID_PQ_ALGORITHMS: readonly HybridPqAlgorithm[] = ['ML-DSA-65'];
+const PQ_PARAMETERS: Record<HybridPqAlgorithm, { publicKeyBytes: number; signatureBytes: number; scheme: typeof ml_dsa65 }> = {
+  'ML-DSA-65': { publicKeyBytes: 1952, signatureBytes: 3309, scheme: ml_dsa65 },
+  'ML-DSA-87': { publicKeyBytes: 2592, signatureBytes: 4627, scheme: ml_dsa87 },
+};
+export function isHybridPqAlgorithm(value: unknown): value is HybridPqAlgorithm {
+  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(PQ_PARAMETERS, value);
+}
 const JWS_HEADER_MEMBERS = ['alg', 'b64', 'crit', 'kid', 'typ'];
 const FINGERPRINT_RE = /^[A-Za-z0-9_-]{43}$/;
 const BASE64URL_RE = /^[A-Za-z0-9_-]*$/;
@@ -99,6 +118,14 @@ export interface HybridVerifyContext {
    * moments before it is checked, by a different clock.
    */
   notBeforeSkewSeconds?: number;
+  /**
+   * EXPERIMENTAL, PRE-STANDARD. ML-DSA parameter sets accepted for the JWS.
+   * Default ['ML-DSA-65'], the draft as written. Listing 'ML-DSA-87' accepts an
+   * ML-DSA-87 JWS from an issuer whose pq1_ binding is the thumbprint of an
+   * ML-DSA-87 key; the JWS `alg` must equal that key's `alg`. Applies to the
+   * credential and to the status list checked with it.
+   */
+  experimentalPqAlgorithms?: readonly HybridPqAlgorithm[];
 }
 
 export interface HybridTrustVerifyContext extends HybridVerifyContext {
@@ -149,6 +176,43 @@ export interface HybridIssuerSigner {
   signMlDsa65(message: Uint8Array): Promise<Uint8Array>;
 }
 
+/**
+ * EXPERIMENTAL, PRE-STANDARD: an issuer whose post-quantum half is ML-DSA-87.
+ * Its DID's pq1_ segment must be {@link experimentalMlDsa87Pq1Fingerprint} of
+ * the ML-DSA-87 public key. Only verifiers that opt in accept what it signs.
+ */
+export interface ExperimentalMlDsa87HybridSigner {
+  readonly pqAlgorithm: 'ML-DSA-87';
+  did: string;
+  ed25519VerificationMethod: string;
+  mlDsa87VerificationMethod: string;
+  /** Pure Ed25519 (RFC 8032) over `message`. Must return the raw 64-byte signature. */
+  signEd25519(message: Uint8Array): Promise<Uint8Array>;
+  /** Pure ML-DSA-87 (FIPS 204) with an EMPTY context over `message`. Must return the raw 4627-byte signature. */
+  signMlDsa87(message: Uint8Array): Promise<Uint8Array>;
+}
+
+/** In-memory ML-DSA-87 issuer keys. For tests and sandboxes only. */
+export interface ExperimentalMlDsa87IssuerKeys {
+  did: string;
+  ed25519SecretKey: Uint8Array;
+  mlDsa87SecretKey: Uint8Array;
+  ed25519VerificationMethod: string;
+  mlDsa87VerificationMethod: string;
+}
+
+/** EXPERIMENTAL, PRE-STANDARD. A signer over in-memory ML-DSA-87 keys. For tests and sandboxes only. */
+export function localExperimentalMlDsa87HybridSigner(keys: ExperimentalMlDsa87IssuerKeys): ExperimentalMlDsa87HybridSigner {
+  return {
+    pqAlgorithm: 'ML-DSA-87',
+    did: keys.did,
+    ed25519VerificationMethod: keys.ed25519VerificationMethod,
+    mlDsa87VerificationMethod: keys.mlDsa87VerificationMethod,
+    signEd25519: (message) => ed25519.signAsync(message, keys.ed25519SecretKey),
+    signMlDsa87: async (message) => ml_dsa87.sign(message, keys.mlDsa87SecretKey),
+  };
+}
+
 /** A signer over in-memory keys. For tests, sandboxes and throwaway staging issuers only. */
 export function localHybridSigner(keys: HybridIssuerKeys): HybridIssuerSigner {
   return {
@@ -161,8 +225,26 @@ export function localHybridSigner(keys: HybridIssuerKeys): HybridIssuerSigner {
   };
 }
 
-function asSigner(issuer: HybridIssuerKeys | HybridIssuerSigner): HybridIssuerSigner {
-  return typeof (issuer as HybridIssuerSigner).signEd25519 === 'function' ? (issuer as HybridIssuerSigner) : localHybridSigner(issuer as HybridIssuerKeys);
+export type AnyHybridIssuer = HybridIssuerKeys | HybridIssuerSigner | ExperimentalMlDsa87HybridSigner;
+
+/** One shape for the signing path, whichever parameter set the issuer uses. */
+interface NormalizedSigner {
+  did: string;
+  ed25519VerificationMethod: string;
+  signEd25519(message: Uint8Array): Promise<Uint8Array>;
+  pqAlgorithm: HybridPqAlgorithm;
+  pqVerificationMethod: string;
+  signPq(message: Uint8Array): Promise<Uint8Array>;
+}
+
+function asSigner(issuer: AnyHybridIssuer): NormalizedSigner {
+  if ((issuer as ExperimentalMlDsa87HybridSigner).pqAlgorithm === 'ML-DSA-87') {
+    const s = issuer as ExperimentalMlDsa87HybridSigner;
+    if (typeof s.signMlDsa87 !== 'function') throw new Error('an ML-DSA-87 issuer must provide signMlDsa87');
+    return { did: s.did, ed25519VerificationMethod: s.ed25519VerificationMethod, signEd25519: (m) => s.signEd25519(m), pqAlgorithm: 'ML-DSA-87', pqVerificationMethod: s.mlDsa87VerificationMethod, signPq: (m) => s.signMlDsa87(m) };
+  }
+  const s = typeof (issuer as HybridIssuerSigner).signEd25519 === 'function' ? (issuer as HybridIssuerSigner) : localHybridSigner(issuer as HybridIssuerKeys);
+  return { did: s.did, ed25519VerificationMethod: s.ed25519VerificationMethod, signEd25519: (m) => s.signEd25519(m), pqAlgorithm: 'ML-DSA-65', pqVerificationMethod: s.mlDsa65VerificationMethod, signPq: (m) => s.signMlDsa65(m) };
 }
 
 class Reject extends Error {
@@ -207,6 +289,20 @@ export function ed25519PublicJwk(publicKey: Uint8Array): Json {
 export function mlDsa65PublicJwk(publicKey: Uint8Array): Json {
   return { kty: 'AKP', alg: 'ML-DSA-65', pub: b64u(publicKey) };
 }
+/** EXPERIMENTAL, PRE-STANDARD. The AKP JWK of an ML-DSA-87 public key. */
+export function experimentalMlDsa87PublicJwk(publicKey: Uint8Array): Json {
+  if (publicKey.length !== PQ_PARAMETERS['ML-DSA-87'].publicKeyBytes) throw new Error('ML-DSA-87 public key must be 2592 bytes');
+  return { kty: 'AKP', alg: 'ML-DSA-87', pub: b64u(publicKey) };
+}
+/**
+ * EXPERIMENTAL, PRE-STANDARD. The pq1_ segment for an ML-DSA-87 key: "pq1_" + the
+ * RFC 7638 thumbprint of its AKP JWK. The thumbprint covers `alg`, so it can never
+ * equal the binding of an ML-DSA-65 key. The did:atp draft defines pq1_ over
+ * ML-DSA-65 only; this is a proposal pending the ATP CG.
+ */
+export function experimentalMlDsa87Pq1Fingerprint(publicKey: Uint8Array): string {
+  return `pq1_${jwkThumbprint(experimentalMlDsa87PublicJwk(publicKey), ['alg', 'kty', 'pub'])}`;
+}
 
 /**
  * Verification-method entries and `assertionMethod` references for a hybrid issuer.
@@ -229,6 +325,23 @@ export function hybridIssuerVerificationMethods(did: string, ed25519PublicKey: U
   };
 }
 
+/** EXPERIMENTAL, PRE-STANDARD. {@link hybridIssuerVerificationMethods} for an ML-DSA-87 issuer. */
+export function experimentalMlDsa87IssuerVerificationMethods(did: string, ed25519PublicKey: Uint8Array, mlDsa87PublicKey: Uint8Array) {
+  const edJwk = ed25519PublicJwk(ed25519PublicKey);
+  const pqJwk = experimentalMlDsa87PublicJwk(mlDsa87PublicKey);
+  const ed25519VerificationMethod = `${did}#e1_${jwkThumbprint(edJwk, ['crv', 'kty', 'x'])}`;
+  const mlDsa87VerificationMethod = `${did}#${experimentalMlDsa87Pq1Fingerprint(mlDsa87PublicKey)}`;
+  return {
+    ed25519VerificationMethod,
+    mlDsa87VerificationMethod,
+    verificationMethod: [
+      { id: ed25519VerificationMethod, type: 'JsonWebKey', controller: did, publicKeyJwk: edJwk },
+      { id: mlDsa87VerificationMethod, type: 'JsonWebKey', controller: did, publicKeyJwk: pqJwk },
+    ],
+    assertionMethod: [ed25519VerificationMethod, mlDsa87VerificationMethod],
+  };
+}
+
 /** The document minus exactly its top-level `proof` and `atp:hybridSignature`. */
 export function unsecuredCredential(doc: Json): Json {
   const { proof: _proof, [HYBRID_SIGNATURE_PROPERTY]: _jws, ...unsecured } = doc;
@@ -248,7 +361,7 @@ function dataIntegrityHashData(docWithoutProof: Json, proofConfig: Json): Uint8A
 export async function signHybridCredential(
   unsecured: Json,
   kind: HybridCredentialKind,
-  keys: HybridIssuerKeys | HybridIssuerSigner,
+  keys: AnyHybridIssuer,
   options: { created?: string } = {}
 ): Promise<Json> {
   if (!isObject(unsecured)) throw new Error('credential must be a JSON object');
@@ -274,16 +387,17 @@ async function secureHybridDocument(
   unsecured: Json,
   kind: HybridDocumentKind,
   proofPurpose: 'assertionMethod' | 'authentication',
-  signer: HybridIssuerSigner,
+  signer: NormalizedSigner,
   created?: string
 ): Promise<Json> {
-  // 1. Detached, unencoded-payload ML-DSA-65 JWS over JCS(unsecured document).
-  const header = { alg: 'ML-DSA-65', b64: false, crit: ['b64'], kid: signer.mlDsa65VerificationMethod, typ: HYBRID_JWS_TYP[kind] };
+  // 1. Detached, unencoded-payload ML-DSA JWS over JCS(unsecured document). ML-DSA-65 unless the
+  //    issuer is an explicit (experimental) ML-DSA-87 signer.
+  const header = { alg: signer.pqAlgorithm, b64: false, crit: ['b64'], kid: signer.pqVerificationMethod, typ: HYBRID_JWS_TYP[kind] };
   const headerB64 = b64u(utf8(JSON.stringify(header)));
   const signingInput = concat(utf8(`${headerB64}.`), utf8(jcsCanonicalize(unsecured)));
-  const pqSignature = await signer.signMlDsa65(signingInput);
-  if (!(pqSignature instanceof Uint8Array) || pqSignature.length !== ML_DSA_65_SIGNATURE_BYTES) {
-    throw new Error('signer returned an ML-DSA-65 signature of the wrong length');
+  const pqSignature = await signer.signPq(signingInput);
+  if (!(pqSignature instanceof Uint8Array) || pqSignature.length !== PQ_PARAMETERS[signer.pqAlgorithm].signatureBytes) {
+    throw new Error(`signer returned an ${signer.pqAlgorithm} signature of the wrong length`);
   }
   const withJws: Json = { ...unsecured, [HYBRID_SIGNATURE_PROPERTY]: `${headerB64}..${b64u(pqSignature)}` };
 
@@ -310,7 +424,7 @@ async function secureHybridDocument(
  */
 export async function signHybridDidDocument(
   unsecured: Json,
-  issuer: HybridIssuerKeys | HybridIssuerSigner,
+  issuer: AnyHybridIssuer,
   options: { created?: string } = {}
 ): Promise<Json> {
   const signer = asSigner(issuer);
@@ -514,7 +628,10 @@ async function verifyHybridOrThrow(doc: unknown, kind: HybridDocumentKind, ctx: 
   const headerKeys = Object.keys(header).sort();
   if (headerKeys.includes('jwk')) fail('JWS_HEADER_HAS_JWK');
   if (!sameJson(headerKeys, JWS_HEADER_MEMBERS)) fail('JWS_HEADER_MEMBERS', headerKeys.join(','));
-  if (header.alg !== 'ML-DSA-65') fail('JWS_WRONG_ALG', String(header.alg));
+  const acceptedPq = ctx.experimentalPqAlgorithms ?? DEFAULT_HYBRID_PQ_ALGORITHMS;
+  const pqAlg = header.alg;
+  if (!isHybridPqAlgorithm(pqAlg) || !acceptedPq.includes(pqAlg)) return fail('JWS_WRONG_ALG', String(header.alg));
+  const pqParameters = PQ_PARAMETERS[pqAlg];
   if (header.b64 !== false) fail('JWS_WRONG_PAYLOAD_MODE');
   if (!sameJson(header.crit, ['b64'])) fail('JWS_BAD_CRIT');
   if (header.typ !== HYBRID_JWS_TYP[kind]) fail('JWS_WRONG_TYP', String(header.typ));
@@ -544,7 +661,9 @@ async function verifyHybridOrThrow(doc: unknown, kind: HybridDocumentKind, ctx: 
   const edJwk = authorizedKey(didDocument, issuer, proof.verificationMethod, 'ED25519', relationship);
   const pqJwk = authorizedKey(didDocument, issuer, header.kid, 'MLDSA', relationship);
   if (edJwk.kty !== 'OKP' || edJwk.crv !== 'Ed25519') fail('ED25519_KEY_FORMAT');
-  if (pqJwk.kty !== 'AKP' || pqJwk.alg !== 'ML-DSA-65') fail('MLDSA_KEY_FORMAT');
+  // The key's own parameter set must be the JWS's. The pq1_ thumbprint covers `alg`, so this also
+  // ties the parameter set to the DID: an ML-DSA-65 binding can never match an ML-DSA-87 key.
+  if (pqJwk.kty !== 'AKP' || pqJwk.alg !== pqAlg) fail('MLDSA_KEY_FORMAT');
   let edThumb: string;
   let pqThumb: string;
   try {
@@ -565,15 +684,15 @@ async function verifyHybridOrThrow(doc: unknown, kind: HybridDocumentKind, ctx: 
   } catch {
     return fail('KEY_OR_SIGNATURE_ENCODING');
   }
-  if (edPublicKey.length !== ED25519_PUBLIC_KEY_BYTES || pqPublicKey.length !== ML_DSA_65_PUBLIC_KEY_BYTES) fail('KEY_LENGTH');
+  if (edPublicKey.length !== ED25519_PUBLIC_KEY_BYTES || pqPublicKey.length !== pqParameters.publicKeyBytes) fail('KEY_LENGTH');
   if (edSignature.length !== ED25519_SIGNATURE_BYTES) fail('ED25519_SIGNATURE_LENGTH');
-  if (pqSignature.length !== ML_DSA_65_SIGNATURE_BYTES) fail('MLDSA_SIGNATURE_LENGTH');
+  if (pqSignature.length !== pqParameters.signatureBytes) fail('MLDSA_SIGNATURE_LENGTH');
 
-  // Mechanism 1: ML-DSA-65 over  BASE64URL(header) || '.' || JCS(unsecured credential).
+  // Mechanism 1: ML-DSA over  BASE64URL(header) || '.' || JCS(unsecured credential).
   let pqValid = false;
   try {
     const signingInput = concat(utf8(`${headerB64}.`), utf8(jcsCanonicalize(unsecuredCredential(doc))));
-    pqValid = ml_dsa65.verify(pqSignature, signingInput, pqPublicKey);
+    pqValid = pqParameters.scheme.verify(pqSignature, signingInput, pqPublicKey);
   } catch {
     pqValid = false;
   }
@@ -627,11 +746,16 @@ export async function verifyHybridCredential(doc: unknown, kind: HybridCredentia
  * are listed under `authentication` and match the DID's e1_/pq1_ fingerprints, and both signatures
  * verify. Resolution MUST fail if either binding fails. Never throws; fails closed.
  */
-export async function verifyHybridDidDocument(doc: unknown, expectedDid: string, now: Date = new Date()): Promise<HybridVerificationResult> {
+export async function verifyHybridDidDocument(
+  doc: unknown,
+  expectedDid: string,
+  now: Date = new Date(),
+  options: Pick<HybridVerifyContext, 'experimentalPqAlgorithms'> = {}
+): Promise<HybridVerificationResult> {
   try {
     if (!isObject(doc)) return fail('NOT_AN_OBJECT');
     if (doc.id !== expectedDid) return fail('DID_DOCUMENT_ID_MISMATCH');
-    const { issuer } = await verifyHybridOrThrow(doc, 'AtpDidDocument', { now, resolveDid: () => undefined });
+    const { issuer } = await verifyHybridOrThrow(doc, 'AtpDidDocument', { now, resolveDid: () => undefined, ...options });
     return { valid: true, code: 'ACCEPT', issuer };
   } catch (e) {
     return toResult(e);

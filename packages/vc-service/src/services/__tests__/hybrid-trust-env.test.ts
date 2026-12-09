@@ -36,6 +36,27 @@ describe('hybrid trust configuration', () => {
     expect(env.fetchExternalStatusList).toBeUndefined();
   });
 
+  describe('ATP_TRUST_EXPERIMENTAL_PQ_ALGS (experimental, pre-standard)', () => {
+    it('is absent by default, so verification is ML-DSA-65 only', async () => {
+      const env = (await loadHybridTrustEnv({ ...COMMON, ...ENV_KEYS }, quiet))!;
+      expect(env.experimentalPqAlgorithms).toBeUndefined();
+    });
+    it('accepts ML-DSA-87 when listed, and warns that it is pre-standard', async () => {
+      const warnings: string[] = [];
+      const env = (await loadHybridTrustEnv({ ...COMMON, ...ENV_KEYS, ATP_TRUST_EXPERIMENTAL_PQ_ALGS: 'ML-DSA-65, ML-DSA-87,ML-DSA-87' }, { ...quiet, warn: (m) => warnings.push(m) }))!;
+      expect(env.experimentalPqAlgorithms).toEqual(['ML-DSA-65', 'ML-DSA-87']);
+      expect(warnings.join('\n')).toMatch(/EXPERIMENTAL.*pre-standard/);
+      // This issuer keeps signing with ML-DSA-65.
+      expect(env.issuer.mlDsa65VerificationMethod).toContain('#pq1_');
+    });
+    it('refuses an unknown parameter set', async () => {
+      await expect(loadHybridTrustEnv({ ...COMMON, ...ENV_KEYS, ATP_TRUST_EXPERIMENTAL_PQ_ALGS: 'ML-DSA-44' }, quiet)).rejects.toThrow(/ATP_TRUST_EXPERIMENTAL_PQ_ALGS/);
+    });
+    it('does not by itself turn the trust endpoints on', async () => {
+      expect(await loadHybridTrustEnv({ ATP_TRUST_EXPERIMENTAL_PQ_ALGS: 'ML-DSA-87' }, quiet)).toBeNull();
+    });
+  });
+
   describe('with NODE_ENV=production', () => {
     const prod = { ...COMMON, NODE_ENV: 'production' };
     it('refuses issuer keys from environment variables', async () => {

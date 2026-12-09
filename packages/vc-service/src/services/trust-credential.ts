@@ -30,6 +30,7 @@ import {
   parseJsonRejectingDuplicates,
   type HybridIssuerKeys,
   type HybridIssuerSigner,
+  type HybridPqAlgorithm,
   type HybridRejectCode,
 } from './hybrid-credential.js';
 
@@ -93,6 +94,11 @@ export interface HybridTrustConfig {
   requireStatusListExpiry?: boolean;
   /** OPT-IN, not required by ATP PR #15. Reject a status list older than this many seconds. Default: no limit. */
   maxStatusListAgeSeconds?: number;
+  /**
+   * EXPERIMENTAL, PRE-STANDARD. ML-DSA parameter sets accepted for the JWS. Default ['ML-DSA-65'],
+   * the draft as written. See `HybridVerifyContext.experimentalPqAlgorithms`.
+   */
+  experimentalPqAlgorithms?: readonly HybridPqAlgorithm[];
 }
 
 export interface IssueTrustCredentialRequest {
@@ -265,6 +271,7 @@ export class TrustCredentialService {
       notBeforeSkewSeconds: this.hybrid.notBeforeSkewSeconds ?? DEFAULT_NOT_BEFORE_SKEW_SECONDS,
       requireStatusListExpiry: this.hybrid.requireStatusListExpiry ?? false,
       maxStatusListAgeSeconds: this.hybrid.maxStatusListAgeSeconds,
+      ...(this.hybrid.experimentalPqAlgorithms ? { experimentalPqAlgorithms: this.hybrid.experimentalPqAlgorithms } : {}),
     });
     if (!result.valid) {
       return { valid: false, error: result.detail ? `${result.code}: ${result.detail}` : result.code, code: result.code as HybridRejectCode };

@@ -20,7 +20,7 @@
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import { parseAtpV2PathDid } from '@atp/shared';
-import { parseJsonRejectingDuplicates, verifyHybridDidDocument } from './hybrid-credential.js';
+import { type HybridPqAlgorithm, parseJsonRejectingDuplicates, verifyHybridDidDocument } from './hybrid-credential.js';
 
 type Json = Record<string, unknown>;
 export type DidFetch = (url: string, init: RequestInit) => Promise<Response>;
@@ -39,6 +39,8 @@ export interface DidAtpResolverOptions {
   now?: () => Date;
   /** Called with the DID and a stable reason whenever resolution fails. For audit logs. */
   onFailure?: (did: string, reason: string) => void;
+  /** EXPERIMENTAL, PRE-STANDARD. ML-DSA parameter sets accepted on a fetched DID Document. Default ['ML-DSA-65']. */
+  experimentalPqAlgorithms?: readonly HybridPqAlgorithm[];
 }
 
 /** Map a path-type did:atp to its did.json URL. Throws on anything else. */
@@ -164,7 +166,7 @@ export function createDidAtpResolver(options: DidAtpResolverOptions = {}): (did:
     const text = await guardedHttpsGet(url, { fetch: fetchImpl, lookup, timeoutMs, maxBytes, accept: 'application/did+json, application/json' });
     let document: unknown;
     try { document = parseJsonRejectingDuplicates(text); } catch { throw new Error('DOCUMENT_NOT_JSON'); }
-    const result = await verifyHybridDidDocument(document, did, now());
+    const result = await verifyHybridDidDocument(document, did, now(), options.experimentalPqAlgorithms ? { experimentalPqAlgorithms: options.experimentalPqAlgorithms } : {});
     if (!result.valid) throw new Error(`DOCUMENT_REJECTED_${result.code}`);
     return document as Json;
   }
