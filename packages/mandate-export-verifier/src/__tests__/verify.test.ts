@@ -276,6 +276,22 @@ describe('EXPERIMENTAL mandate authority export verifier', () => {
       attestation.bundle.statuses[0].signature = attest.sign(jcs(st));
       expect(codes(verify(attestation.bundle, attestation.pinned))).toContain('status_not_active');
     });
+    it('a revoked link still supports the historical receipt, and reports the revocation', () => {
+      const f = buildBundle('ML-DSA-87', { approval: true });
+      const st = f.bundle.statuses[0].statement;
+      st.status = 'REVOKED';
+      f.bundle.statuses[0].signature = key('attestation', 'ML-DSA-87').sign(jcs(st));
+      const opts = { trustedAttestationKeys: [f.pinned], nowMs: NOW + 86_400_000, maxStatusAgeMs: 60_000 };
+      const receipt = verifyMandateAuthorityExport(f.bundle, { ...opts, purpose: 'receipt' });
+      expect(receipt.failures).toEqual([]);
+      expect(receipt.established?.statuses[0]).toMatchObject({ status: 'REVOKED' });
+      expect(receipt.established?.oldestStatusObservedAt).toBeNull();
+      // The same bundle cannot authorize a new action.
+      expect(codes(verifyMandateAuthorityExport(f.bundle, { ...opts, nowMs: NOW }))).toContain('status_not_active');
+      // Receipt purpose still rejects a status statement the pinned key did not sign.
+      f.bundle.statuses[0].statement.status = 'ACTIVE';
+      expect(codes(verifyMandateAuthorityExport(f.bundle, { ...opts, purpose: 'receipt' }))).toContain('status_unverified');
+    });
     it('a removed approval when the leaf requires one', () => reject((b) => (b.approval = null), 'approval'));
     it('an approval of a different action', () =>
       reject((b) => (b.approval.statement.actionDigest = `sha256:${'00'.repeat(32)}`), 'approval'));
