@@ -43,6 +43,16 @@ jobs:
       - name: Type check
         run: npm run type-check
 
+      # The root type check excludes packages/. This step checks the packages
+      # that compile cleanly today, against their own locked dependencies.
+      # tsc -b --force follows the project reference and rebuilds shared first,
+      # so vc-service is never checked against stale build output.
+      - name: Type check (packages/shared, packages/vc-service)
+        run: |
+          npm ci --include=dev --prefix packages/shared
+          npm ci --include=dev --prefix packages/vc-service
+          npm run type-check:packages
+
       # No --passWithNoTests: an empty suite must fail, not pass green.
       - name: Unit tests
         run: npm test -- --ci

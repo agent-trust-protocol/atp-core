@@ -22,6 +22,7 @@
     "test:integration": "echo 'No integration tests configured yet — see scripts/tests/' && exit 1",
     "test:e2e": "echo 'No e2e tests configured yet — see scripts/tests/' && exit 1",
     "type-check": "tsc --noEmit",
+    "type-check:packages": "tsc -b --force packages/shared packages/vc-service",
     "sbom": "npx --yes @cyclonedx/cyclonedx-npm@^1.20.0 --output-file sbom.json --omit dev"
   },
   "dependencies": {
