@@ -111,7 +111,16 @@ rule, so the profile is named in the batch root statement and an unknown profile
 
 ## Verification
 
-A verifier accepts only if every one of these holds. It should report every failure, not the first.
+A verifier is asked one of two questions, and says which in its result:
+
+- **`new-action`** (the default): may this lineage authorize a new action now? All steps apply.
+- **`receipt`**: did the recorded action happen under properly granted, delegated and approved
+  authority? All steps apply except that step 5 only requires each status statement to be signed
+  by the pinned key. The statuses are reported, but a link paused, revoked or superseded after the
+  fact does not undo a past receipt.
+
+A verifier accepts only if every applicable step holds. It should report every failure, not the
+first.
 
 1. The bundle has exactly the members above, and `receiptState` is `SUCCEEDED`.
 2. `attestationKeyId` is a pinned key.

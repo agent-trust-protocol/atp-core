@@ -25,6 +25,10 @@ Exit code 0 means ACCEPT, 1 means REJECT, 2 means a usage or input error. The re
 JSON: the verdict, every failure found, and on acceptance what was established (root issuer,
 delegators, acting agent, approver, parameter sets, oldest status time).
 
+`--purpose receipt` asks whether the recorded action happened under valid authority; a later
+revocation is reported but does not undo it. The default, `--purpose new-action`, asks whether the
+lineage may authorize a new action now and needs fresh ACTIVE status on every link.
+
 `--now <ISO 8601>` replaces the clock, for checking the recorded vectors:
 
 ```

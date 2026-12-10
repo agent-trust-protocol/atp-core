@@ -41,8 +41,17 @@ export interface VerifyOptions {
   readonly trustedAttestationKeys: readonly PinnedKey[];
   /** The verifier's own clock, in ms. */
   readonly nowMs: number;
-  /** Maximum accepted age of each status statement. */
+  /** Maximum accepted age of each status statement. Applies to purpose 'new-action' only. */
   readonly maxStatusAgeMs: number;
+  /**
+   * The question being asked. Default 'new-action'.
+   * - 'new-action': may this lineage authorize a new action now? Everything below, and every link
+   *   must have a fresh ACTIVE status for its exact version and digest.
+   * - 'receipt': did the recorded action happen under properly granted, delegated and approved
+   *   authority? Status statements must still be signed by a pinned key and are reported, but a
+   *   link that was paused, revoked or superseded afterwards does not undo a past receipt.
+   */
+  readonly purpose?: 'new-action' | 'receipt';
 }
 
 export interface Failure {
@@ -63,7 +72,11 @@ export interface VerifyResult {
     readonly actingAgent: string;
     readonly approvedBy: string | null;
     readonly algorithms: readonly Algorithm[];
-    readonly oldestStatusObservedAt: string;
+    readonly purpose: 'new-action' | 'receipt';
+    /** Each link's attested status as reported, root first. */
+    readonly statuses: readonly { readonly mandateId: string; readonly status: string; readonly observedAt: string }[];
+    /** Null for purpose 'receipt', where freshness is not evaluated. */
+    readonly oldestStatusObservedAt: string | null;
   };
 }
 
@@ -108,6 +121,12 @@ export function verifyMandateAuthorityExport(input: unknown, options: VerifyOpti
   const failures: Failure[] = [];
   const fail = (code: string, detail: string) => failures.push({ code, detail });
   const reject = (): VerifyResult => ({ verdict: 'REJECT', failures });
+  const purpose = options.purpose ?? 'new-action';
+  if (purpose !== 'new-action' && purpose !== 'receipt') {
+    fail('options', 'purpose must be new-action or receipt.');
+    return reject();
+  }
+  const reported: { mandateId: string; status: string; observedAt: string }[] = [];
 
   if (
     !isObj(input) ||
@@ -247,7 +266,10 @@ export function verifyMandateAuthorityExport(input: unknown, options: VerifyOpti
       !attested(sst, status['algorithm'], status['signature'])
     ) {
       fail('status_unverified', `Link ${i} has no status statement signed by the pinned key.`);
+    } else if (purpose === 'receipt') {
+      reported.push({ mandateId: String(st['id']), status: String(sst['status']), observedAt: String(sst['observedAt']) });
     } else {
+      reported.push({ mandateId: String(st['id']), status: String(sst['status']), observedAt: String(sst['observedAt']) });
       const observed = isStr(sst['observedAt']) && ISO_MS.test(sst['observedAt']) ? Date.parse(sst['observedAt']) : Number.NaN;
       if (sst['version'] !== st['version'] || sst['digest'] !== digest) {
         fail('status_mismatch', `Link ${i}'s status names another version or digest.`);
@@ -396,7 +418,9 @@ export function verifyMandateAuthorityExport(input: unknown, options: VerifyOpti
       actingAgent,
       approvedBy,
       algorithms: [...algorithms].sort(),
-      oldestStatusObservedAt: new Date(oldestStatus).toISOString(),
+      purpose,
+      statuses: reported,
+      oldestStatusObservedAt: purpose === 'receipt' ? null : new Date(oldestStatus).toISOString(),
     },
   };
 }
