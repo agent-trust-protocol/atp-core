@@ -98,4 +98,17 @@ describe('did:atp published conformance vectors (anti-drift)', () => {
       }
     );
   });
+
+  describe('invalid pairwise inputs', () => {
+    it.each(vectors.invalidPairwiseInputs as Array<{
+      description: string;
+      domain: string;
+      masterSecretHex: string;
+      peerId: string;
+    }>)('refuses: $description', async ({ domain, masterSecretHex, peerId }) => {
+      await expect(
+        DidAtp.generatePairwise(domain, fromHex(masterSecretHex), peerId)
+      ).rejects.toThrow(/at least 32 bytes/);
+    });
+  });
 });
