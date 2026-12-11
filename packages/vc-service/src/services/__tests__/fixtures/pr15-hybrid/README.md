@@ -21,3 +21,29 @@ array of the three parts, and the test joins them with `.` before verifying.
 To use H2 with another verifier, do the same join and name the property
 `atp:hybridSignature`. Every other sample is a document exactly as presented.
 
+
+## What these fixtures do not cover
+
+Reported by an independent verifier run (w3c-cg/atp issue 12, 10 December 2026),
+which agreed on all 32 defined cases and raised the points below.
+
+- **DID Document proofs are out of scope.** The entries in
+  `samples/did-documents.json` are bare DID Documents with no proofs, and the
+  verifier is handed them directly. did:atp's dual-binding resolution is not
+  exercised here. Passing these fixtures says nothing about DID resolution.
+- **Status entries do not match the draft yet.** The Trust Credential section
+  of the draft requires `credentialStatus` to be an array with exactly one
+  `revocation` entry and exactly one `suspension` entry. `P1` and every case
+  derived from it carry a single `revocation` object. A verifier that applies
+  the draft text strictly would reject `P1`. The ATP Core verifier has the same
+  limitation: it reads one `revocation` entry and does not check suspension.
+  This is a known gap in both the fixtures and the implementation, not a
+  reading to copy.
+- **Expiry member name.** The fixtures use `validUntil`. The Trust Credential
+  text at the pinned commit still says `expirationDate`; the correction is
+  proposed in w3c-cg/atp pull request 11.
+- **Gap probes are not agreed outcomes.** `G1` to `G4` record what one
+  implementation did where the draft defines nothing. Two implementations
+  already differ on `G4` (duplicate member names): the ATP Core verifier and the
+  independent verifier reject it, and the harness that wrote these fixtures
+  accepted it.
