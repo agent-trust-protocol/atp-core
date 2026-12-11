@@ -37,15 +37,17 @@ record('K7', 'Ed25519 signature from Cloud KMS verifies and is raw 64 bytes', '6
 // 3. Genuine issuance with KMS keys, and verification with public keys only.
 const service = new TrustCredentialService(null);
 const listUrl = 'https://kms-live-test.sandbox.example/vc/trust/status/1';
-const credential = await attempt(() => service.issueTrustCredential({ subjectDid: 'did:atp:agents.sandbox.example:kms-live', trustLevel: 'verified', trustScore: 4, issuer: signer, status: { statusListCredential: listUrl, statusListIndex: 21 } }));
+const suspensionUrl = 'https://kms-live-test.sandbox.example/vc/trust/status/1-suspension';
+const credential = await attempt(() => service.issueTrustCredential({ subjectDid: 'did:atp:agents.sandbox.example:kms-live', trustLevel: 'verified', trustScore: 4, issuer: signer, status: { statusListCredential: listUrl, statusListIndex: 21 }, suspension: { statusListCredential: suspensionUrl, statusListIndex: 21 } }));
 const statusList = await attempt(() => service.issueStatusList({ id: listUrl, issuer: signer, validForSeconds: 86400 }));
 const revokedList = await attempt(() => service.issueStatusList({ id: listUrl, issuer: signer, revokedIndexes: [21], validForSeconds: 86400 }));
+const suspensionList = await attempt(() => service.issueStatusList({ id: suspensionUrl, issuer: signer, statusPurpose: 'suspension', validForSeconds: 86400 }));
 const didDocument = await attempt(() => signHybridDidDocument({ '@context': ['https://www.w3.org/ns/did/v1', ATP_CONTEXT_TERM], id: signer.did, verificationMethod: methods.verificationMethod, authentication: methods.assertionMethod, assertionMethod: methods.assertionMethod }, signer));
-record('K8', 'Trust Credential, two status lists and DID Document issued with KMS keys', 'issued', [credential, statusList, revokedList, didDocument].every((x) => typeof x !== 'string') ? 'issued' : [credential, statusList, revokedList, didDocument].filter((x) => typeof x === 'string').join('; '));
-if (typeof credential !== 'string' && typeof statusList !== 'string' && typeof didDocument !== 'string' && typeof revokedList !== 'string') {
+record('K8', 'Trust Credential, revocation lists, suspension list and DID Document issued with KMS keys', 'issued', [credential, statusList, revokedList, suspensionList, didDocument].every((x) => typeof x !== 'string') ? 'issued' : [credential, statusList, revokedList, suspensionList, didDocument].filter((x) => typeof x === 'string').join('; '));
+if (typeof credential !== 'string' && typeof statusList !== 'string' && typeof didDocument !== 'string' && typeof revokedList !== 'string' && typeof suspensionList !== 'string') {
   const unsecured = Object.fromEntries(Object.entries(didDocument).filter(([k]) => k !== 'proof' && k !== 'atp:hybridSignature'));
   record('K9', 'DID Document payload is over 4 KB and was signed (relevant to providers with a smaller raw limit)', 'true', Buffer.byteLength(JSON.stringify(unsecured)) > 4096);
-  const offline = (list) => new TrustCredentialService(null, { resolveDid: (d) => (d === signer.did ? didDocument : undefined), fetchStatusList: () => list, isAuthorizedIssuer: (d) => d === signer.did, notBeforeSkewSeconds: 60 });
+  const offline = (list) => new TrustCredentialService(null, { resolveDid: (d) => (d === signer.did ? didDocument : undefined), fetchStatusList: (url) => (url === listUrl ? list : url === suspensionUrl ? suspensionList : undefined), isAuthorizedIssuer: (d) => d === signer.did, notBeforeSkewSeconds: 60 });
   record('K10', 'DID Document verifies (both signatures, both fingerprints), no key service involved', 'ACCEPT', (await verifyHybridDidDocument(didDocument, signer.did)).code);
   const ok = await offline(statusList).verifyPresentedTrustCredential(credential);
   record('K11', 'Credential verifies end to end with public material only', 'true', ok.valid, { detail: ok.error });
@@ -57,7 +59,7 @@ if (typeof credential !== 'string' && typeof statusList !== 'string' && typeof d
   record('K14', 'ML-DSA-65 signature removed', 'MISSING_HYBRID_SIGNATURE', (await offline(statusList).verifyPresentedTrustCredential(classicalOnly)).code);
   const { proof: _ed, ...pqOnly } = credential;
   record('K15', 'Ed25519 proof removed', 'MISSING_DATA_INTEGRITY_PROOF', (await offline(statusList).verifyPresentedTrustCredential(pqOnly)).code);
-  save('trust-credential.json', credential); save('status-list.json', statusList); save('status-list-revoking.json', revokedList); save('issuer-did-document.json', didDocument);
+  save('trust-credential.json', credential); save('status-list.json', statusList); save('status-list-revoking.json', revokedList); save('status-list-suspension.json', suspensionList); save('issuer-did-document.json', didDocument);
   save('public-keys.json', { issuerDid: signer.did, ed25519PublicKeyHex: Buffer.from(ed25519PublicKey).toString('hex'), mlDsa65PublicKeyBase64: Buffer.from(mlDsa65PublicKey).toString('base64'), ed25519KeyVersion: ED_VERSION, mlDsa65KeyVersion: PQ_VERSION });
 }
 
