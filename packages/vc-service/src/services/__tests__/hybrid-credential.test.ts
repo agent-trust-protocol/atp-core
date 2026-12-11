@@ -8,8 +8,8 @@
  * Set ATP_PR15_EMIT_DIR to write this implementation's signed output to disk
  * so an external verifier can check it.
  */
-import { readFileSync, readdirSync, writeFileSync, mkdirSync } from 'fs';
-import { join, resolve, sep } from 'path';
+import { readFileSync, readdirSync, statSync, writeFileSync, mkdirSync } from 'fs';
+import { join, sep } from 'path';
 import { createHash } from 'crypto';
 import * as ed25519 from '@noble/ed25519';
 import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js';
@@ -36,13 +36,20 @@ const FIXTURES_V2 = join(__dirname, 'fixtures', 'pr15-hybrid-v2');
 const NOW = new Date('2026-12-03T00:00:00Z');
 const readJson = (p: string) => JSON.parse(readFileSync(p, 'utf8'));
 /**
- * Path of a file named by the fixture manifest. The manifest is repository content, but a name
- * taken from data should still never leave the fixture directory.
+ * Every file in fixture set v2, listed from disk once: relative name (with `/`) -> absolute path.
+ * The manifest names files; a name is only ever looked up here, never turned into a path. A name
+ * that is not an existing fixture file is an error, so nothing read from data can reach outside
+ * the fixture directory.
  */
-const inFixtures = (root: string, name: string): string => {
-  const full = resolve(root, name);
-  if (!full.startsWith(resolve(root) + sep)) throw new Error(`fixture path leaves its directory: ${name}`);
-  return full;
+const V2_FILES = new Map<string, string>(
+  (readdirSync(FIXTURES_V2, { recursive: true }) as string[])
+    .map((relative) => [relative.split(sep).join('/'), `${FIXTURES_V2}${sep}${relative}`] as const)
+    .filter(([, absolute]) => statSync(absolute).isFile()),
+);
+const v2File = (name: string): string => {
+  const absolute = V2_FILES.get(name);
+  if (!absolute) throw new Error(`not a file in fixture set v2: ${name}`);
+  return absolute;
 };
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
 
@@ -94,20 +101,20 @@ describe('PR #15 hybrid profile: fixture set v2', () => {
     let unresolvable = false;
     if (c.didDocument === 'unresolvable') unresolvable = true;
     else if (c.didDocument) {
-      const override = readJson(inFixtures(FIXTURES_V2, c.didDocument));
+      const override = readJson(v2File(c.didDocument));
       dids[override.id] = override;
     }
     const served: Record<string, string | null> = { ...manifest.defaultStatusLists, ...(c.statusLists ?? {}) };
     return {
       now: new Date(manifest.clock),
       resolveDid: (did) => (unresolvable ? undefined : dids[did]),
-      fetchStatusList: (url) => (served[url] ? readJson(inFixtures(FIXTURES_V2, served[url] as string)) : undefined),
+      fetchStatusList: (url) => (served[url] ? readJson(v2File(served[url] as string)) : undefined),
       isAuthorizedIssuer: (did) => manifest.authorizedIssuers.includes(did),
     };
   };
 
   const run = async (c: Case, extra: Partial<HybridTrustVerifyContext> = {}) => {
-    const text = readFileSync(inFixtures(FIXTURES_V2, c.credential), 'utf8');
+    const text = readFileSync(v2File(c.credential), 'utf8');
     const ctx = { ...contextFor(c), ...extra };
     if (c.presentAs === 'text') return verifyHybridTrustCredential(text, ctx);
     let doc = JSON.parse(text);
@@ -120,6 +127,13 @@ describe('PR #15 hybrid profile: fixture set v2', () => {
     return c.verifyAs === 'status-list' ? verifyHybridCredential(doc, 'BitstringStatusListCredential', ctx) : verifyHybridTrustCredential(doc, ctx);
   };
 
+  it('only reads files that exist inside the fixture directory', () => {
+    expect(() => v2File('../pr15-hybrid/expected.json')).toThrow(/not a file in fixture set v2/);
+    expect(() => v2File('/etc/hostname')).toThrow(/not a file in fixture set v2/);
+    expect(() => v2File('credentials')).toThrow(/not a file in fixture set v2/);
+    expect(V2_FILES.has('credentials/P1.json')).toBe(true);
+  });
+
   it('has an implementation result recorded for every case, and no stale ones', () => {
     expect(Object.keys(coreCode).sort()).toEqual(manifest.cases.map((c) => c.id).sort());
     expect(manifest.cases.length).toBe(68);
@@ -127,12 +141,10 @@ describe('PR #15 hybrid profile: fixture set v2', () => {
 
   it('every fixture file matches SHA256SUMS, and nothing is missing or extra', () => {
     const listed = new Map(readFileSync(join(FIXTURES_V2, 'SHA256SUMS'), 'utf8').trim().split('\n').map((l) => [l.slice(66), l.slice(0, 64)] as const));
-    const walk = (dir: string, prefix = ''): string[] => readdirSync(join(FIXTURES_V2, dir), { withFileTypes: true }).flatMap((e) =>
-      e.isDirectory() ? walk(join(dir, e.name), `${prefix}${e.name}/`) : [`${prefix}${e.name}`]);
-    const onDisk = walk('').filter((f) => f !== 'SHA256SUMS' && f !== 'README.md');
+    const onDisk = [...V2_FILES.keys()].filter((f) => f !== 'SHA256SUMS' && f !== 'README.md');
     expect(onDisk.sort()).toEqual([...listed.keys()].sort());
     for (const [file, digest] of listed) {
-      expect([file, createHash('sha256').update(readFileSync(inFixtures(FIXTURES_V2, file))).digest('hex')]).toEqual([file, digest]);
+      expect([file, createHash('sha256').update(readFileSync(v2File(file))).digest('hex')]).toEqual([file, digest]);
     }
   });
 
