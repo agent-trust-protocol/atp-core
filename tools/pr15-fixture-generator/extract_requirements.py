@@ -87,7 +87,8 @@ def sentences(text):
 
 def main():
     path, commit = sys.argv[1], sys.argv[2]
-    raw = open(path, "rb").read()
+    with open(path, "rb") as handle:
+        raw = handle.read()
     w = Walker()
     w.feed(raw.decode("utf-8"))
 

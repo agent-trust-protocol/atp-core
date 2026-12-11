@@ -24,6 +24,7 @@ import base64
 import copy
 import hashlib
 import json
+import math
 import os
 import struct
 import sys
@@ -78,7 +79,7 @@ def jcs(value):
     if isinstance(value, int):
         return str(value)
     if isinstance(value, float):
-        if value != value or value in (float("inf"), float("-inf")):
+        if math.isnan(value) or math.isinf(value):
             raise ValueError("not a JSON number")
         if value.is_integer():
             return str(int(value))
@@ -638,7 +639,8 @@ def dump(obj):
 
 def main():
     out_dir, requirements_path = sys.argv[1], sys.argv[2]
-    requirements = json.load(open(requirements_path, encoding="utf-8"))
+    with open(requirements_path, encoding="utf-8") as handle:
+        requirements = json.load(handle)
     if requirements["draftCommit"] != DRAFT_COMMIT:
         raise SystemExit("requirements.json was extracted from a different draft commit")
     known = {r["id"] for r in requirements["requirements"]}

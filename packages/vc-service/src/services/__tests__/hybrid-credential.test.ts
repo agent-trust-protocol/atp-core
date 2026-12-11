@@ -9,7 +9,7 @@
  * so an external verifier can check it.
  */
 import { readFileSync, readdirSync, writeFileSync, mkdirSync } from 'fs';
-import { join } from 'path';
+import { join, resolve, sep } from 'path';
 import { createHash } from 'crypto';
 import * as ed25519 from '@noble/ed25519';
 import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js';
@@ -35,6 +35,15 @@ const FIXTURES_V1 = join(__dirname, 'fixtures', 'pr15-hybrid');
 const FIXTURES_V2 = join(__dirname, 'fixtures', 'pr15-hybrid-v2');
 const NOW = new Date('2026-12-03T00:00:00Z');
 const readJson = (p: string) => JSON.parse(readFileSync(p, 'utf8'));
+/**
+ * Path of a file named by the fixture manifest. The manifest is repository content, but a name
+ * taken from data should still never leave the fixture directory.
+ */
+const inFixtures = (root: string, name: string): string => {
+  const full = resolve(root, name);
+  if (!full.startsWith(resolve(root) + sep)) throw new Error(`fixture path leaves its directory: ${name}`);
+  return full;
+};
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
 
 // ───────────── Part 1: fixture set v2 (two status entries) ─────────────
@@ -85,20 +94,20 @@ describe('PR #15 hybrid profile: fixture set v2', () => {
     let unresolvable = false;
     if (c.didDocument === 'unresolvable') unresolvable = true;
     else if (c.didDocument) {
-      const override = readJson(join(FIXTURES_V2, c.didDocument));
+      const override = readJson(inFixtures(FIXTURES_V2, c.didDocument));
       dids[override.id] = override;
     }
     const served: Record<string, string | null> = { ...manifest.defaultStatusLists, ...(c.statusLists ?? {}) };
     return {
       now: new Date(manifest.clock),
       resolveDid: (did) => (unresolvable ? undefined : dids[did]),
-      fetchStatusList: (url) => (served[url] ? readJson(join(FIXTURES_V2, served[url] as string)) : undefined),
+      fetchStatusList: (url) => (served[url] ? readJson(inFixtures(FIXTURES_V2, served[url] as string)) : undefined),
       isAuthorizedIssuer: (did) => manifest.authorizedIssuers.includes(did),
     };
   };
 
   const run = async (c: Case, extra: Partial<HybridTrustVerifyContext> = {}) => {
-    const text = readFileSync(join(FIXTURES_V2, c.credential), 'utf8');
+    const text = readFileSync(inFixtures(FIXTURES_V2, c.credential), 'utf8');
     const ctx = { ...contextFor(c), ...extra };
     if (c.presentAs === 'text') return verifyHybridTrustCredential(text, ctx);
     let doc = JSON.parse(text);
@@ -123,7 +132,7 @@ describe('PR #15 hybrid profile: fixture set v2', () => {
     const onDisk = walk('').filter((f) => f !== 'SHA256SUMS' && f !== 'README.md');
     expect(onDisk.sort()).toEqual([...listed.keys()].sort());
     for (const [file, digest] of listed) {
-      expect([file, createHash('sha256').update(readFileSync(join(FIXTURES_V2, file))).digest('hex')]).toEqual([file, digest]);
+      expect([file, createHash('sha256').update(readFileSync(inFixtures(FIXTURES_V2, file))).digest('hex')]).toEqual([file, digest]);
     }
   });
 
