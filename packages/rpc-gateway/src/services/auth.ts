@@ -99,7 +99,16 @@ export class AuthService {
         return false;
       }
 
-      const isValid = await this.verifySignature(challenge, authData.proof, publicKey);
+      // Post-quantum key, when the DID Document lists one. Passing it lets
+      // an ML-DSA-65 proof verify, and lets the classical-only policy refuse
+      // an Ed25519-only proof from an identity that already has ML-DSA-65.
+      const postQuantumKey = this.extractMlDsa65PublicKey(didDocument);
+      if (postQuantumKey.declared && !postQuantumKey.hex) {
+        console.warn('DID document declares an ML-DSA-65 key that could not be decoded');
+        return false;
+      }
+
+      const isValid = await this.verifySignature(challenge, authData.proof, publicKey, postQuantumKey.hex);
       return isValid;
     } catch (error) {
       console.error('Authentication verification failed:', error);
@@ -174,6 +183,58 @@ export class AuthService {
     }
   }
 
+  /**
+   * Find the ML-DSA-65 verification key in a DID Document.
+   *
+   * `declared` is true when the document lists a post-quantum method at all;
+   * `hex` is set only when its key decodes to exactly 1952 bytes. A key that
+   * is declared but undecodable must fail authentication, never fall back to
+   * Ed25519, so the caller checks both fields.
+   */
+  private extractMlDsa65PublicKey(didDocument: any): { declared: boolean; hex?: string } {
+    const ML_DSA_65_PUBLIC_KEY_BYTES = 1952;
+    const ED25519_PUBLIC_KEY_BYTES = 32;
+    const methods: any[] = Array.isArray(didDocument?.verificationMethod) ? didDocument.verificationMethod : [];
+    let declared = false;
+
+    for (const method of methods) {
+      try {
+        // did:atp v2: a JsonWebKey with kty AKP and alg ML-DSA-65.
+        const jwk = method?.publicKeyJwk;
+        if (jwk && jwk.alg === 'ML-DSA-65') {
+          declared = true;
+          if (jwk.kty === 'AKP' && typeof jwk.pub === 'string' && /^[A-Za-z0-9_-]+$/.test(jwk.pub)) {
+            const bytes = Buffer.from(jwk.pub, 'base64url');
+            if (bytes.length === ML_DSA_65_PUBLIC_KEY_BYTES) {
+              return { declared, hex: bytes.toString('hex') };
+            }
+          }
+          continue;
+        }
+
+        // Older hybrid encoding: a multibase key holding the ML-DSA-65 key,
+        // optionally preceded by the 32-byte Ed25519 key.
+        if (method?.type === 'DilithiumVerificationKey2023') {
+          declared = true;
+          const multibase = method.publicKeyMultibase;
+          if (typeof multibase === 'string' && multibase.startsWith('z')) {
+            const decoded = this.base58decode(multibase.slice(1)).slice(2);
+            if (decoded.length === ML_DSA_65_PUBLIC_KEY_BYTES) {
+              return { declared, hex: Buffer.from(decoded).toString('hex') };
+            }
+            if (decoded.length === ED25519_PUBLIC_KEY_BYTES + ML_DSA_65_PUBLIC_KEY_BYTES) {
+              return { declared, hex: Buffer.from(decoded.slice(ED25519_PUBLIC_KEY_BYTES)).toString('hex') };
+            }
+          }
+        }
+      } catch {
+        // An undecodable entry leaves `declared` true and `hex` unset.
+      }
+    }
+
+    return { declared };
+  }
+
   private async verifySignature(
     message: string,
     signatureHex: string,
@@ -181,9 +242,10 @@ export class AuthService {
     mlDsa65PublicKeyHex?: string
   ): Promise<boolean> {
     try {
-      // Backward-compatible verification: legacy Ed25519 signatures still
-      // verify, and v2 post-quantum (ML-DSA-65) signatures verify when the
-      // agent's DID Document exposes a post-quantum verification method.
+      // Legacy Ed25519 signatures verify for identities that have no
+      // post-quantum key. An identity whose DID Document lists an ML-DSA-65
+      // key must present an ML-DSA-65 signature, unless the deployment sets
+      // ATP_CLASSICAL_ONLY_SIGNATURES=allow (see @atp/shared verify-compat).
       const result = await verifySignatureCompat(message, signatureHex, {
         ed25519PublicKeyHex: publicKeyHex,
         mlDsa65PublicKeyHex,

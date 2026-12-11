@@ -13,28 +13,19 @@ export interface EncryptedData {
   keyDerivation: string; // Key derivation method
 }
 
-export interface E2EEncryptedMessage {
-  encryptedData: EncryptedData;
-  encryptedKey: string; // Encrypted symmetric key
-  senderPublicKey: string; // Sender's public key for verification
-  signature: string; // Digital signature of the encrypted data
-  timestamp: string;
-  messageId: string;
-}
-
-export interface KeyExchangeData {
-  ephemeralPublicKey: string; // Temporary public key for this exchange
-  signature: string; // Signature of ephemeral key with long-term key
-  timestamp: string;
-}
-
 /**
  * ATP™ Enhanced Encryption Service
- * Provides military-grade end-to-end encryption with:
+ * Provides:
  * - AES-256-GCM for symmetric encryption
- * - Ed25519 for asymmetric operations
- * - ECDH key exchange for forward secrecy
+ * - Ed25519 signatures
  * - HMAC for message authentication
+ *
+ * It does not provide a key exchange. An earlier `performKeyExchange`, and the
+ * `encryptE2E` / `decryptE2E` helpers built on it, were removed: the function
+ * XORed a private key with the peer's public key, which is not a key exchange,
+ * gives the two sides different values, and reveals the private key to anyone
+ * who learns the result. Nothing in this repository called them. For message
+ * encryption use the hybrid provider in `crypto/pqc-crypto.ts`.
  */
 export class ATPEncryptionService {
   private static readonly ALGORITHM = 'aes-256-gcm';
@@ -188,27 +179,6 @@ export class ATPEncryptionService {
   }
 
   /**
-   * Perform ECDH key exchange using Ed25519 keys
-   */
-  static async performKeyExchange(
-    privateKeyHex: string,
-    publicKeyHex: string
-  ): Promise<Buffer> {
-    // Convert Ed25519 keys to X25519 for ECDH
-    const privateKey = Buffer.from(privateKeyHex, 'hex');
-    const publicKey = Buffer.from(publicKeyHex, 'hex');
-
-    // Simulate X25519 key exchange (in production, use actual X25519)
-    // For now, we'll use a deterministic approach
-    const sharedSecret = Buffer.alloc(32);
-    for (let i = 0; i < 32; i++) {
-      sharedSecret[i] = privateKey[i] ^ publicKey[i];
-    }
-
-    return sharedSecret;
-  }
-
-  /**
    * Sign data using Ed25519
    */
   static async sign(data: string, privateKeyHex: string): Promise<string> {
@@ -232,93 +202,6 @@ export class ATPEncryptionService {
     } catch {
       return false;
     }
-  }
-
-  /**
-   * End-to-end encrypt message between two parties
-   */
-  static async encryptE2E(
-    message: string,
-    senderPrivateKey: string,
-    recipientPublicKey: string,
-    messageId?: string
-  ): Promise<E2EEncryptedMessage> {
-    // Generate ephemeral key pair for forward secrecy
-    const ephemeralKeyPair = await this.generateKeyPair();
-
-    // Perform key exchange
-    const sharedSecret = await this.performKeyExchange(
-      ephemeralKeyPair.privateKey,
-      recipientPublicKey
-    );
-
-    // Encrypt message with shared secret
-    const encryptedData = this.encrypt(message, sharedSecret);
-
-    // Encrypt the ephemeral private key with recipient's public key
-    const ephemeralKeyData = JSON.stringify({
-      privateKey: ephemeralKeyPair.privateKey,
-      timestamp: new Date().toISOString()
-    });
-
-    // For simplicity, we'll use the shared secret to encrypt the ephemeral key
-    // In production, use hybrid encryption
-    const encryptedKey = this.encrypt(ephemeralKeyData, sharedSecret).data;
-
-    // Sign the encrypted data
-    const signatureData = JSON.stringify({
-      encryptedData,
-      ephemeralPublicKey: ephemeralKeyPair.publicKey,
-      timestamp: new Date().toISOString()
-    });
-
-    const signature = await this.sign(signatureData, senderPrivateKey);
-
-    return {
-      encryptedData,
-      encryptedKey,
-      senderPublicKey: (await ed25519.getPublicKey(Buffer.from(senderPrivateKey, 'hex'))).toString(),
-      signature,
-      timestamp: new Date().toISOString(),
-      messageId: messageId || this.generateMessageId()
-    };
-  }
-
-  /**
-   * End-to-end decrypt message
-   */
-  static async decryptE2E(
-    encryptedMessage: E2EEncryptedMessage,
-    recipientPrivateKey: string,
-    senderPublicKey?: string
-  ): Promise<string> {
-    // Verify signature if sender public key provided
-    if (senderPublicKey) {
-      const signatureData = JSON.stringify({
-        encryptedData: encryptedMessage.encryptedData,
-        ephemeralPublicKey: encryptedMessage.senderPublicKey,
-        timestamp: encryptedMessage.timestamp
-      });
-
-      const isValidSignature = await this.verify(
-        signatureData,
-        encryptedMessage.signature,
-        senderPublicKey
-      );
-
-      if (!isValidSignature) {
-        throw new Error('Invalid message signature');
-      }
-    }
-
-    // Perform key exchange to get shared secret
-    const sharedSecret = await this.performKeyExchange(
-      recipientPrivateKey,
-      encryptedMessage.senderPublicKey
-    );
-
-    // Decrypt the message
-    return this.decrypt(encryptedMessage.encryptedData, sharedSecret);
   }
 
   /**

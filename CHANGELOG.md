@@ -6,6 +6,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Unreleased]
 
 ### Security
+- **Classical-only signatures are refused for identities that have a post-quantum key (`@atp/shared`, `rpc-gateway`).**
+  - `verifySignatureCompat` no longer accepts an Ed25519 signature when the signer also has an ML-DSA-65 key. The result carries `refused: 'classical-only'`. Legacy identities with only an Ed25519 key still verify.
+  - New `ATP_CLASSICAL_ONLY_SIGNATURES` setting: `deny-when-pq-key` (default), `deny`, or `allow` (the old behaviour, for migration). An unrecognised value is treated as `deny`.
+  - The RPC gateway now reads the ML-DSA-65 key from the agent's DID Document, so ML-DSA-65 proofs authenticate and the policy applies. A declared ML-DSA-65 key that does not decode fails authentication. **Behaviour change:** an agent whose DID Document lists an ML-DSA-65 key must sign gateway authentication with it, or the deployment must set `allow`.
+  - Pairwise DID registration keeps accepting an Ed25519 proof unless the setting is present, because its contract carries one proof. It does not yet prove possession of the submitted ML-DSA-65 key.
+  - Removed `ATPEncryptionService.performKeyExchange`, `encryptE2E`, `decryptE2E` and the `E2EEncryptedMessage` / `KeyExchangeData` types. The "key exchange" XORed a private key with a public key; it was not a key exchange and had no callers in this repository.
 - **Shield-0: `@atpdeveloper/atp-cli` 0.2.0 and `atp-hermes-hook` 0.2.2 (candidates; release pending review and coordinated disclosure).**
   - Project `.atp/settings.json` can only tighten the user's trusted ATP policy; ATP applies the stricter of the two decisions.
   - The Claude Code guard matches every tool (`*`), classifies Claude Code's tools explicitly and sends unknown tools to the profile's unknown-action rule. It also decides skill-injected shell commands (`PreSkillShellCommand`).
