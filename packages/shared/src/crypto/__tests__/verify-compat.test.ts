@@ -5,6 +5,8 @@ import { initializeCrypto } from '../../crypto-setup.js';
 import {
   verifySignatureCompat,
   detectSignatureAlgorithm,
+  resolveClassicalOnlyPolicy,
+  CLASSICAL_ONLY_POLICY_ENV,
   ED25519_SIGNATURE_BYTES,
   ML_DSA_65_SIGNATURE_BYTES,
 } from '../verify-compat.js';
@@ -80,13 +82,13 @@ describe('verifySignatureCompat — v2 ML-DSA-65 (post-quantum)', () => {
 });
 
 describe('verifySignatureCompat — hybrid key availability', () => {
-  it('picks the right algorithm when both keys are supplied (Ed25519 input)', async () => {
+  it('picks the right algorithm when both keys are supplied (Ed25519 input, legacy `allow` policy)', async () => {
     const ed = await makeEd25519();
     const pq = makeMlDsa65();
     const res = await verifySignatureCompat(MESSAGE, ed.signatureHex, {
       ed25519PublicKeyHex: ed.publicKeyHex,
       mlDsa65PublicKeyHex: pq.publicKeyHex,
-    });
+    }, { classicalOnly: 'allow' });
     expect(res).toEqual({ valid: true, algorithm: 'ed25519' });
   });
 
@@ -186,7 +188,7 @@ describe('verifySignatureCompat — opts.algorithm override', () => {
     const res = await verifySignatureCompat(MESSAGE, pq.signatureHex, {
       ed25519PublicKeyHex: ed.publicKeyHex,
       mlDsa65PublicKeyHex: pq.publicKeyHex,
-    }, { algorithm: 'ed25519' });
+    }, { algorithm: 'ed25519', classicalOnly: 'allow' });
     expect(res).toEqual({ valid: false, algorithm: 'ed25519' });
   });
 
@@ -223,7 +225,7 @@ describe('verifySignatureCompat — fast-path is decisive (no silent fall-throug
     expect(res).toEqual({ valid: false, algorithm: 'ml-dsa-65' });
   });
 
-  it('a valid ed25519 signature is NOT re-attributed to ml-dsa-65 even when the ML-DSA key is also present', async () => {
+  it('a valid ed25519 signature is NOT re-attributed to ml-dsa-65 even when the ML-DSA key is also present (legacy `allow` policy)', async () => {
     // Detection -> ed25519, ed key present -> ed fast-path returns valid:true.
     // The presence of an ML-DSA key must not change attribution.
     const ed = await makeEd25519();
@@ -231,7 +233,7 @@ describe('verifySignatureCompat — fast-path is decisive (no silent fall-throug
     const res = await verifySignatureCompat(MESSAGE, ed.signatureHex, {
       ed25519PublicKeyHex: ed.publicKeyHex,
       mlDsa65PublicKeyHex: pq.publicKeyHex,
-    });
+    }, { classicalOnly: 'allow' });
     expect(res).toEqual({ valid: true, algorithm: 'ed25519' });
   });
 });
@@ -275,5 +277,99 @@ describe('verifySignatureCompat — robustness', () => {
     const pq = makeMlDsa65();
     const res = await verifySignatureCompat(MESSAGE, ed.signatureHex, { mlDsa65PublicKeyHex: pq.publicKeyHex });
     expect(res).toEqual({ valid: false, algorithm: null });
+  });
+});
+
+describe('verifySignatureCompat — classical-only policy (downgrade protection)', () => {
+  const REFUSED = { valid: false, algorithm: null, refused: 'classical-only' };
+  const saved = process.env[CLASSICAL_ONLY_POLICY_ENV];
+
+  afterEach(() => {
+    if (saved === undefined) delete process.env[CLASSICAL_ONLY_POLICY_ENV];
+    else process.env[CLASSICAL_ONLY_POLICY_ENV] = saved;
+  });
+
+  it('by default refuses a VALID Ed25519 signature when the signer also has an ML-DSA-65 key', async () => {
+    // The downgrade: a hybrid identity must not be impersonable through its
+    // classical key alone.
+    delete process.env[CLASSICAL_ONLY_POLICY_ENV];
+    const ed = await makeEd25519();
+    const pq = makeMlDsa65();
+    const res = await verifySignatureCompat(MESSAGE, ed.signatureHex, {
+      ed25519PublicKeyHex: ed.publicKeyHex,
+      mlDsa65PublicKeyHex: pq.publicKeyHex,
+    });
+    expect(res).toEqual(REFUSED);
+  });
+
+  it('by default still accepts the ML-DSA-65 signature of that same hybrid signer', async () => {
+    delete process.env[CLASSICAL_ONLY_POLICY_ENV];
+    const ed = await makeEd25519();
+    const pq = makeMlDsa65();
+    const res = await verifySignatureCompat(MESSAGE, pq.signatureHex, {
+      ed25519PublicKeyHex: ed.publicKeyHex,
+      mlDsa65PublicKeyHex: pq.publicKeyHex,
+    });
+    expect(res).toEqual({ valid: true, algorithm: 'ml-dsa-65' });
+  });
+
+  it('by default still accepts Ed25519 from a legacy signer that has no ML-DSA-65 key', async () => {
+    delete process.env[CLASSICAL_ONLY_POLICY_ENV];
+    const ed = await makeEd25519();
+    const res = await verifySignatureCompat(MESSAGE, ed.signatureHex, { ed25519PublicKeyHex: ed.publicKeyHex });
+    expect(res).toEqual({ valid: true, algorithm: 'ed25519' });
+  });
+
+  it('forcing the ed25519 algorithm does not get around the refusal', async () => {
+    delete process.env[CLASSICAL_ONLY_POLICY_ENV];
+    const ed = await makeEd25519();
+    const pq = makeMlDsa65();
+    const res = await verifySignatureCompat(MESSAGE, ed.signatureHex, {
+      ed25519PublicKeyHex: ed.publicKeyHex,
+      mlDsa65PublicKeyHex: pq.publicKeyHex,
+    }, { algorithm: 'ed25519' });
+    expect(res).toEqual(REFUSED);
+  });
+
+  it('forcing ml-dsa-65 on an Ed25519 signature does not fall back to the Ed25519 key', async () => {
+    delete process.env[CLASSICAL_ONLY_POLICY_ENV];
+    const ed = await makeEd25519();
+    const pq = makeMlDsa65();
+    const res = await verifySignatureCompat(MESSAGE, ed.signatureHex, {
+      ed25519PublicKeyHex: ed.publicKeyHex,
+      mlDsa65PublicKeyHex: pq.publicKeyHex,
+    }, { algorithm: 'ml-dsa-65' });
+    expect(res.valid).toBe(false);
+  });
+
+  it('`deny` refuses Ed25519 even from a legacy signer', async () => {
+    const ed = await makeEd25519();
+    const res = await verifySignatureCompat(MESSAGE, ed.signatureHex, { ed25519PublicKeyHex: ed.publicKeyHex }, {
+      classicalOnly: 'deny',
+    });
+    expect(res).toEqual(REFUSED);
+  });
+
+  it('the environment variable sets the policy, and an explicit option wins over it', async () => {
+    const ed = await makeEd25519();
+    const pq = makeMlDsa65();
+    const keys = { ed25519PublicKeyHex: ed.publicKeyHex, mlDsa65PublicKeyHex: pq.publicKeyHex };
+
+    process.env[CLASSICAL_ONLY_POLICY_ENV] = 'allow';
+    expect(await verifySignatureCompat(MESSAGE, ed.signatureHex, keys)).toEqual({ valid: true, algorithm: 'ed25519' });
+    expect(await verifySignatureCompat(MESSAGE, ed.signatureHex, keys, { classicalOnly: 'deny' })).toEqual(REFUSED);
+
+    process.env[CLASSICAL_ONLY_POLICY_ENV] = 'deny';
+    expect(
+      await verifySignatureCompat(MESSAGE, ed.signatureHex, { ed25519PublicKeyHex: ed.publicKeyHex })
+    ).toEqual(REFUSED);
+  });
+
+  it('an unrecognised environment value fails closed to `deny`', () => {
+    expect(resolveClassicalOnlyPolicy(undefined, 'allow', { [CLASSICAL_ONLY_POLICY_ENV]: 'alow' })).toBe('deny');
+    expect(resolveClassicalOnlyPolicy(undefined, 'allow', { [CLASSICAL_ONLY_POLICY_ENV]: '  ALLOW ' })).toBe('allow');
+    expect(resolveClassicalOnlyPolicy(undefined, 'allow', {})).toBe('allow');
+    expect(resolveClassicalOnlyPolicy(undefined, undefined, {})).toBe('deny-when-pq-key');
+    expect(resolveClassicalOnlyPolicy('deny', 'allow', { [CLASSICAL_ONLY_POLICY_ENV]: 'allow' })).toBe('deny');
   });
 });
