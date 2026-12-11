@@ -93,10 +93,11 @@ export {
   verifyHybridCredential,
   verifyHybridTrustCredential,
   buildStatusListCredential,
+  buildTrustCredentialStatus,
   hybridIssuerVerificationMethods,
   parseJsonRejectingDuplicates,
 } from './services/hybrid-credential.js';
-export type { HybridIssuerKeys, HybridVerificationResult, HybridRejectCode } from './services/hybrid-credential.js';
+export type { HybridIssuerKeys, HybridVerificationResult, HybridRejectCode, TrustStatusPurpose, TrustStatusLocation } from './services/hybrid-credential.js';
 export { createTrqpIssuerAuthorizer } from './services/trqp-authorizer.js';
 export type { TrqpAuthorizerOptions } from './services/trqp-authorizer.js';
 export { createHybridTrustModule, TRUST_SCOPE_ISSUE, TRUST_SCOPE_VERIFY, TRUST_SCOPE_REVOKE } from './controllers/hybrid-trust.js';

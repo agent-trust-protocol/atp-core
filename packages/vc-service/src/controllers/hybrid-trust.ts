@@ -95,6 +95,12 @@ export function createHybridTrustModule(options: HybridTrustModuleOptions) {
   const listName = options.statusListName ?? '1';
   if (!/^[A-Za-z0-9._-]+$/.test(listName)) throw new Error('hybrid trust endpoints: invalid status list name');
   const listUrl = `${base}/status/${listName}`;
+  // The draft requires a suspension entry beside the revocation entry, on a list of its own.
+  // This service cannot suspend a credential yet (no store support, no endpoint), so the
+  // suspension list it publishes always has every bit clear. The entry and the list are real
+  // and verified; what is missing is the operation that would set a bit.
+  const suspensionListName = `${listName}-suspension`;
+  const suspensionListUrl = `${base}/status/${suspensionListName}`;
   const sizeInBits = options.statusListSizeInBits ?? 131072;
   const listTtl = options.statusListTtlSeconds ?? DEFAULT_STATUS_LIST_TTL_SECONDS;
   const now = options.now ?? (() => new Date());
@@ -113,9 +119,19 @@ export function createHybridTrustModule(options: HybridTrustModuleOptions) {
     return list;
   }
 
+  let suspensionCache: { signedAt: number; list: Json } | null = null;
+  async function currentSuspensionList(): Promise<Json> {
+    const t = now().getTime();
+    if (suspensionCache && t >= suspensionCache.signedAt && t - suspensionCache.signedAt < (listTtl * 1000) / 2) return suspensionCache.list;
+    const list = await service.issueStatusList({ id: suspensionListUrl, issuer: options.issuer, statusPurpose: 'suspension', revokedIndexes: [], validForSeconds: listTtl, sizeInBits });
+    suspensionCache = { signedAt: t, list };
+    return list;
+  }
+
   const service: TrustCredentialService = new TrustCredentialService(null, {
     resolveDid: (did) => (did === options.issuer.did ? options.issuerDidDocument : options.resolveExternalDid?.(did)),
-    fetchStatusList: (url) => (url === listUrl ? currentStatusList() : options.fetchExternalStatusList?.(url)),
+    fetchStatusList: (url) =>
+      url === listUrl ? currentStatusList() : url === suspensionListUrl ? currentSuspensionList() : options.fetchExternalStatusList?.(url),
     isAuthorizedIssuer: options.isAuthorizedIssuer,
     now,
     notBeforeSkewSeconds: options.notBeforeSkewSeconds,
@@ -165,9 +181,11 @@ export function createHybridTrustModule(options: HybridTrustModuleOptions) {
       expiresInSeconds: body.expiresInSeconds,
       issuer: options.issuer,
       status: { statusListCredential: listUrl, statusListIndex: allocation.statusIndex },
+      // Same index in the suspension list: one allocation covers both, and the store needs no change.
+      suspension: { statusListCredential: suspensionListUrl, statusListIndex: allocation.statusIndex },
     });
     audit({ type: 'trust.issue', credentialId, subjectDid: body.subjectDid, claimsSource: body.claimsSource, by: caller(req), at: now().toISOString() });
-    return res.status(201).json({ success: true, data: { credential, credentialId, statusListCredential: listUrl, statusListIndex: allocation.statusIndex } });
+    return res.status(201).json({ success: true, data: { credential, credentialId, statusListCredential: listUrl, statusListIndex: allocation.statusIndex, suspensionListCredential: suspensionListUrl } });
   }));
 
   router.post('/verify', limits.verify, auth(TRUST_SCOPE_VERIFY), guarded(async (req, res) => {
@@ -190,9 +208,10 @@ export function createHybridTrustModule(options: HybridTrustModuleOptions) {
   }));
 
   router.get('/status/:name', limits.public, guarded(async (req, res) => {
-    if (req.params.name !== listName) return bad(res, 404, 'status_list_not_found');
+    if (req.params.name !== listName && req.params.name !== suspensionListName) return bad(res, 404, 'status_list_not_found');
     res.setHeader('Cache-Control', 'no-store');
-    return res.type('application/json').send(JSON.stringify(await currentStatusList()));
+    const list = req.params.name === listName ? await currentStatusList() : await currentSuspensionList();
+    return res.type('application/json').send(JSON.stringify(list));
   }));
 
   // The issuer's DID Document. `/did.json` is the same document under the name did:atp resolution
@@ -203,5 +222,5 @@ export function createHybridTrustModule(options: HybridTrustModuleOptions) {
   router.get('/issuer', limits.public, sendIssuer);
   router.get('/did.json', limits.public, sendIssuer);
 
-  return { router, service, statusListUrl: listUrl, currentStatusList };
+  return { router, service, statusListUrl: listUrl, currentStatusList, suspensionListUrl, currentSuspensionList };
 }

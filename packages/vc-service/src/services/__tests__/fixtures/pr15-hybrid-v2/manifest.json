@@ -1,0 +1,922 @@
+{
+  "fixtureSet": "atp-pr15-hybrid-v2",
+  "draft": {
+    "repository": "w3c-cg/atp",
+    "pullRequest": 15,
+    "commit": "374122fe9a0d01cc7e8bb7a48161c8fb0d7a832b"
+  },
+  "clock": "2026-12-03T00:00:00Z",
+  "authorizedIssuers": [
+    "did:atp:authority.example:issuers:trust:e1_YJLQYyKvKYkjLChOeeYXEY2vIqwRjrZHHfC69x6JkTI:pq1_kSLdcbHPRLqiLtp6fsOZIJtK0rrWvptv-QiVBKvSTOU"
+  ],
+  "defaultStatusLists": {
+    "https://authority.example/status/revocation/1": "lists/default-revocation.json",
+    "https://authority.example/status/suspension/1": "lists/default-suspension.json"
+  },
+  "signing": {
+    "keyDerivation": "seed = SHA-256(UTF-8(labelPrefix + label)); Ed25519 private key = seed; ML-DSA-65 key pair = FIPS 204 ML-DSA.KeyGen_internal(seed)",
+    "labelPrefix": "atp-pr15-fixture-v2/",
+    "labels": {
+      "did:atp:authority.example:issuers:trust:e1_YJLQYyKvKYkjLChOeeYXEY2vIqwRjrZHHfC69x6JkTI:pq1_kSLdcbHPRLqiLtp6fsOZIJtK0rrWvptv-QiVBKvSTOU": {
+        "ed25519": "issuer/authority/ed25519",
+        "mlDsa65": "issuer/authority/ml-dsa-65"
+      },
+      "did:atp:other.example:issuers:trust:e1_xTKdxInHzK8KNWJ6c1iAjfRvOVaBDj-xBSiFsdhkwqs:pq1_1vIZIamZGgQyVpzY_he_k56PGiLsuRHR6bgCXTtsVd0": {
+        "ed25519": "issuer/other/ed25519",
+        "mlDsa65": "issuer/other/ml-dsa-65"
+      },
+      "did:atp:rogue.example:issuers:trust:e1_BVjvCtMRC8KimhGgGKYh4V7MQilsCU5i5ni_rrPCQFg:pq1_kNv1BUxy3qynOYFHc0GtLlytZSQC-0eRWs2JrmlypJ8": {
+        "ed25519": "issuer/rogue/ed25519",
+        "mlDsa65": "issuer/rogue/ml-dsa-65"
+      }
+    },
+    "mlDsa": "FIPS 204 deterministic variant (rnd = 32 zero bytes), empty context string",
+    "gzip": "one fixed-Huffman DEFLATE block written by the generator; no zlib dependency"
+  },
+  "cases": [
+    {
+      "id": "P1",
+      "group": "positive",
+      "title": "Valid Trust Credential; both status lists valid and both bits clear",
+      "expected": "ACCEPT",
+      "verifyAs": "trust-credential",
+      "requirements": [],
+      "credential": "credentials/P1.json",
+      "presentAs": "json"
+    },
+    {
+      "id": "P2",
+      "group": "positive",
+      "title": "Valid revocation status list verified on its own",
+      "expected": "ACCEPT",
+      "verifyAs": "status-list",
+      "requirements": [],
+      "credential": "lists/default-revocation.json",
+      "presentAs": "json"
+    },
+    {
+      "id": "P3",
+      "group": "positive",
+      "title": "Valid suspension status list verified on its own",
+      "expected": "ACCEPT",
+      "verifyAs": "status-list",
+      "requirements": [],
+      "credential": "lists/default-suspension.json",
+      "presentAs": "json"
+    },
+    {
+      "id": "B1",
+      "group": "mechanisms",
+      "title": "ML-DSA-65 attachment deleted; Ed25519 proof left as issued",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "credential-securing.1"
+      ],
+      "credential": "credentials/B1.json",
+      "presentAs": "json"
+    },
+    {
+      "id": "B1b",
+      "group": "mechanisms",
+      "title": "Classical-only credential: no ML-DSA attachment, fresh valid Ed25519 proof",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "credential-securing.1",
+        "credential-securing.21"
+      ],
+      "credential": "credentials/B1b.json",
+      "presentAs": "json"
+    },
+    {
+      "id": "B1c",
+      "group": "mechanisms",
+      "title": "Ed25519 Data Integrity proof deleted; ML-DSA attachment present",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "credential-securing.1"
+      ],
+      "credential": "credentials/B1c.json",
+      "presentAs": "json"
+    },
+    {
+      "id": "B2",
+      "group": "mechanisms",
+      "title": "Content changed (trustLevel verified -> enterprise); nothing re-signed",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "credential-securing.18",
+        "trust-credential.4"
+      ],
+      "credential": "credentials/B2.json",
+      "presentAs": "json"
+    },
+    {
+      "id": "B1d",
+      "group": "mechanisms",
+      "title": "In-document property claims a classical-only profile; valid Ed25519 proof, no attachment",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "credential-securing.21"
+      ],
+      "credential": "credentials/B1d.json",
+      "presentAs": "json"
+    },
+    {
+      "id": "B3a",
+      "group": "keys",
+      "title": "Ed25519 key no longer in the issuer's assertionMethod",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "credential-securing.16",
+        "credential-securing.17"
+      ],
+      "credential": "credentials/P1.json",
+      "presentAs": "json",
+      "didDocument": "did-overrides/B3a.json"
+    },
+    {
+      "id": "B3b",
+      "group": "keys",
+      "title": "ML-DSA-65 key no longer in the issuer's assertionMethod",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "credential-securing.16",
+        "credential-securing.17"
+      ],
+      "credential": "credentials/P1.json",
+      "presentAs": "json",
+      "didDocument": "did-overrides/B3b.json"
+    },
+    {
+      "id": "B3c",
+      "group": "keys",
+      "title": "Credential names the issuer, but both signatures and both key ids belong to another DID",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "credential-securing.11",
+        "credential-securing.19"
+      ],
+      "credential": "credentials/B3c.json",
+      "presentAs": "json"
+    },
+    {
+      "id": "B3d",
+      "group": "keys",
+      "title": "Rogue key pair listed in a DID Document under the issuer's own id",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "credential-securing.14"
+      ],
+      "credential": "credentials/B3d.json",
+      "presentAs": "json",
+      "didDocument": "did-overrides/B3d.json"
+    },
+    {
+      "id": "B3e",
+      "group": "keys",
+      "title": "Genuine Ed25519 key, rogue ML-DSA-65 key listed under the issuer's id",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "credential-securing.14"
+      ],
+      "credential": "credentials/B3e.json",
+      "presentAs": "json",
+      "didDocument": "did-overrides/B3e.json"
+    },
+    {
+      "id": "B3f",
+      "group": "keys",
+      "title": "Genuine ML-DSA-65 key, rogue Ed25519 key listed under the issuer's id",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "credential-securing.14"
+      ],
+      "credential": "credentials/B3f.json",
+      "presentAs": "json",
+      "didDocument": "did-overrides/B3f.json"
+    },
+    {
+      "id": "B3g",
+      "group": "keys",
+      "title": "Ed25519 verification method is controlled by another DID",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "credential-securing.16"
+      ],
+      "credential": "credentials/P1.json",
+      "presentAs": "json",
+      "didDocument": "did-overrides/B3g.json"
+    },
+    {
+      "id": "B3h",
+      "group": "keys",
+      "title": "ML-DSA-65 verification method is controlled by another DID",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "credential-securing.16"
+      ],
+      "credential": "credentials/P1.json",
+      "presentAs": "json",
+      "didDocument": "did-overrides/B3h.json"
+    },
+    {
+      "id": "B3i",
+      "group": "keys",
+      "title": "Issuer DID cannot be resolved",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "credential-securing.17"
+      ],
+      "credential": "credentials/P1.json",
+      "presentAs": "json",
+      "didDocument": "unresolvable"
+    },
+    {
+      "id": "B3j",
+      "group": "keys",
+      "title": "Ed25519 key published as publicKeyMultibase instead of an OKP JWK",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "credential-securing.12"
+      ],
+      "credential": "credentials/P1.json",
+      "presentAs": "json",
+      "didDocument": "did-overrides/B3j.json"
+    },
+    {
+      "id": "B3k",
+      "group": "keys",
+      "title": "ML-DSA-65 key published in a JWK form that is not the RFC 9964 AKP form",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "credential-securing.13"
+      ],
+      "credential": "credentials/P1.json",
+      "presentAs": "json",
+      "didDocument": "did-overrides/B3k.json"
+    },
+    {
+      "id": "B4",
+      "group": "order",
+      "title": "Ed25519 proof created before the ML-DSA-65 signature was attached",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "credential-securing.4"
+      ],
+      "credential": "credentials/B4.json",
+      "presentAs": "json"
+    },
+    {
+      "id": "B5",
+      "group": "order",
+      "title": "Content changed and re-signed with Ed25519; original ML-DSA-65 signature kept",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "credential-securing.18",
+        "credential-securing.19"
+      ],
+      "credential": "credentials/B5.json",
+      "presentAs": "json"
+    },
+    {
+      "id": "B5r",
+      "group": "order",
+      "title": "Content changed and re-signed with ML-DSA-65; original Ed25519 proof kept",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "credential-securing.18",
+        "credential-securing.19"
+      ],
+      "credential": "credentials/B5r.json",
+      "presentAs": "json"
+    },
+    {
+      "id": "H1",
+      "group": "header",
+      "title": "Header alg says ML-DSA-44",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "credential-securing.2",
+        "credential-securing.9"
+      ],
+      "credential": "credentials/H1.json",
+      "presentAs": "json"
+    },
+    {
+      "id": "H2",
+      "group": "header",
+      "title": "Attached, base64url-encoded payload",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "credential-securing.8",
+        "credential-securing.9"
+      ],
+      "credential": "credentials/H2.json",
+      "presentAs": "json",
+      "joinSignatureParts": true,
+      "note": "Stored as atp:hybridSignatureParts because secret scanners read header.payload.signature as a leaked token. Join the three parts with '.' and name the member atp:hybridSignature before verifying. The Data Integrity proof was made over the joined form."
+    },
+    {
+      "id": "H2b",
+      "group": "header",
+      "title": "Detached, but b64 and crit are omitted from the header",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "credential-securing.6"
+      ],
+      "credential": "credentials/H2b.json",
+      "presentAs": "json"
+    },
+    {
+      "id": "H3",
+      "group": "header",
+      "title": "Header carries a jwk parameter holding another party's key, and that key signed",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "credential-securing.8"
+      ],
+      "credential": "credentials/H3.json",
+      "presentAs": "json"
+    },
+    {
+      "id": "H4",
+      "group": "header",
+      "title": "Status-list typ used on a Trust Credential (both signatures valid)",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "credential-securing.7",
+        "credential-securing.9"
+      ],
+      "credential": "credentials/H4.json",
+      "presentAs": "json"
+    },
+    {
+      "id": "H5",
+      "group": "header",
+      "title": "Unrecognized critical parameter",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "credential-securing.8",
+        "credential-securing.9"
+      ],
+      "credential": "credentials/H5.json",
+      "presentAs": "json"
+    },
+    {
+      "id": "H6",
+      "group": "header",
+      "title": "Extra non-critical header member",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "credential-securing.6"
+      ],
+      "credential": "credentials/H6.json",
+      "presentAs": "json"
+    },
+    {
+      "id": "S1",
+      "group": "substitution",
+      "title": "ML-DSA signature from one credential placed on another from the same issuer; Ed25519 re-signed",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "credential-securing.19",
+        "credential-securing.20"
+      ],
+      "credential": "credentials/S1.json",
+      "presentAs": "json"
+    },
+    {
+      "id": "S2",
+      "group": "substitution",
+      "title": "JWS kid points at the issuer's Ed25519 method",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "credential-securing.9",
+        "credential-securing.20"
+      ],
+      "credential": "credentials/S2.json",
+      "presentAs": "json"
+    },
+    {
+      "id": "S3",
+      "group": "substitution",
+      "title": "Data Integrity verificationMethod points at the issuer's ML-DSA-65 method",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "credential-securing.11"
+      ],
+      "credential": "credentials/S3.json",
+      "presentAs": "json"
+    },
+    {
+      "id": "X1",
+      "group": "proof",
+      "title": "Proof names a different cryptosuite (Ed25519 signature valid over that configuration)",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "credential-securing.10"
+      ],
+      "credential": "credentials/X1.json",
+      "presentAs": "json"
+    },
+    {
+      "id": "X2",
+      "group": "proof",
+      "title": "Proof purpose is authentication (Ed25519 signature valid over that configuration)",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "credential-securing.10"
+      ],
+      "credential": "credentials/X2.json",
+      "presentAs": "json"
+    },
+    {
+      "id": "D1",
+      "group": "issuer",
+      "title": "Root-type did:atp issuer without key fingerprints",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "credential-securing.15"
+      ],
+      "credential": "credentials/D1.json",
+      "presentAs": "json"
+    },
+    {
+      "id": "D2",
+      "group": "issuer",
+      "title": "Hybrid-valid credential from an issuer that is not authorized to issue AtpTrustCredential",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "credential-securing.22",
+        "trust-credential.4",
+        "trust-credential.5"
+      ],
+      "credential": "credentials/D2.json",
+      "presentAs": "json",
+      "statusLists": {
+        "https://other.example/status/revocation/1": "lists/D2-revocation.json",
+        "https://other.example/status/suspension/1": "lists/D2-suspension.json"
+      }
+    },
+    {
+      "id": "D3",
+      "group": "issuer",
+      "title": "Expired credential (validUntil before the verification clock)",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "trust-credential.4"
+      ],
+      "credential": "credentials/D3.json",
+      "presentAs": "json"
+    },
+    {
+      "id": "D4",
+      "group": "issuer",
+      "title": "Credential carries no expiry member",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "trust-credential.3"
+      ],
+      "credential": "credentials/D4.json",
+      "presentAs": "json",
+      "note": "The draft at the pinned commit names the member expirationDate; these fixtures use validUntil, the correction proposed in w3c-cg/atp pull request 11. This case carries neither."
+    },
+    {
+      "id": "C1",
+      "group": "content",
+      "title": "type lacks AtpTrustCredential (both signatures valid)",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "trust-credential.1"
+      ],
+      "credential": "credentials/C1.json",
+      "presentAs": "json"
+    },
+    {
+      "id": "C2",
+      "group": "content",
+      "title": "credentialSubject has no id (both signatures valid)",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "trust-credential.2"
+      ],
+      "credential": "credentials/C2.json",
+      "presentAs": "json"
+    },
+    {
+      "id": "C3",
+      "group": "content",
+      "title": "credentialSubject has no trustLevel (both signatures valid)",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "trust-credential.2"
+      ],
+      "credential": "credentials/C3.json",
+      "presentAs": "json"
+    },
+    {
+      "id": "C4",
+      "group": "content",
+      "title": "@context does not map the atp prefix (both signatures valid)",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "credential-securing.3"
+      ],
+      "credential": "credentials/C4.json",
+      "presentAs": "json"
+    },
+    {
+      "id": "T1",
+      "group": "status",
+      "title": "Revocation list is hybrid-valid but issued by a different issuer",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "credential-securing.20",
+        "credential-securing.23"
+      ],
+      "credential": "credentials/P1.json",
+      "presentAs": "json",
+      "statusLists": {
+        "https://authority.example/status/revocation/1": "lists/T1-revocation.json"
+      }
+    },
+    {
+      "id": "T2",
+      "group": "status",
+      "title": "Classical-only revocation list (a generic Bitstring Status List processor would accept it)",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "credential-securing.1",
+        "credential-securing.21",
+        "credential-securing.24"
+      ],
+      "credential": "credentials/P1.json",
+      "presentAs": "json",
+      "statusLists": {
+        "https://authority.example/status/revocation/1": "lists/T2-revocation.json"
+      }
+    },
+    {
+      "id": "T3",
+      "group": "status",
+      "title": "Credential is revoked; the served list was edited to clear the bit and not re-signed",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "credential-securing.24"
+      ],
+      "credential": "credentials/P1.json",
+      "presentAs": "json",
+      "statusLists": {
+        "https://authority.example/status/revocation/1": "lists/T3-revocation.json"
+      }
+    },
+    {
+      "id": "T4",
+      "group": "status",
+      "title": "Revocation bit set in a valid current list",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "trust-credential.4",
+        "trust-credential.9"
+      ],
+      "credential": "credentials/P1.json",
+      "presentAs": "json",
+      "statusLists": {
+        "https://authority.example/status/revocation/1": "lists/T4-revocation.json"
+      }
+    },
+    {
+      "id": "T5",
+      "group": "status",
+      "title": "Revocation list cannot be fetched",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "trust-credential.9"
+      ],
+      "credential": "credentials/P1.json",
+      "presentAs": "json",
+      "statusLists": {
+        "https://authority.example/status/revocation/1": null
+      }
+    },
+    {
+      "id": "T6",
+      "group": "status",
+      "title": "Bit cleared and list re-signed with Ed25519 only; original ML-DSA-65 signature kept",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "credential-securing.24"
+      ],
+      "credential": "credentials/P1.json",
+      "presentAs": "json",
+      "statusLists": {
+        "https://authority.example/status/revocation/1": "lists/T6-revocation.json"
+      }
+    },
+    {
+      "id": "T7",
+      "group": "status",
+      "title": "Revocation list signed with the Trust Credential typ",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "credential-securing.7"
+      ],
+      "credential": "credentials/P1.json",
+      "presentAs": "json",
+      "statusLists": {
+        "https://authority.example/status/revocation/1": "lists/T7-revocation.json"
+      }
+    },
+    {
+      "id": "N1",
+      "group": "status-entries",
+      "title": "Suspension bit set in a valid current list; revocation bit clear",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "trust-credential.10"
+      ],
+      "credential": "credentials/P1.json",
+      "presentAs": "json",
+      "statusLists": {
+        "https://authority.example/status/suspension/1": "lists/N1-suspension.json"
+      },
+      "note": "The draft does not call a suspended credential invalid. It says the relying party MUST NOT map its trustLevel into a policy decision. REJECT here means: not usable for a trust decision."
+    },
+    {
+      "id": "N2",
+      "group": "status-entries",
+      "title": "credentialStatus is a single revocation object, not an array",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "trust-credential.7"
+      ],
+      "credential": "credentials/N2.json",
+      "presentAs": "json"
+    },
+    {
+      "id": "N3",
+      "group": "status-entries",
+      "title": "Array with a revocation entry and no suspension entry",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "trust-credential.7"
+      ],
+      "credential": "credentials/N3.json",
+      "presentAs": "json"
+    },
+    {
+      "id": "N4",
+      "group": "status-entries",
+      "title": "Array with a suspension entry and no revocation entry",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "trust-credential.7"
+      ],
+      "credential": "credentials/N4.json",
+      "presentAs": "json"
+    },
+    {
+      "id": "N5",
+      "group": "status-entries",
+      "title": "Array with two revocation entries and one suspension entry",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "trust-credential.7"
+      ],
+      "credential": "credentials/N5.json",
+      "presentAs": "json"
+    },
+    {
+      "id": "N6",
+      "group": "status-entries",
+      "title": "Suspension list cannot be fetched",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "trust-credential.9"
+      ],
+      "credential": "credentials/P1.json",
+      "presentAs": "json",
+      "statusLists": {
+        "https://authority.example/status/suspension/1": null
+      }
+    },
+    {
+      "id": "N7",
+      "group": "status-entries",
+      "title": "Suspension entry points at the revocation list",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "trust-credential.9"
+      ],
+      "credential": "credentials/N7.json",
+      "presentAs": "json"
+    },
+    {
+      "id": "N8",
+      "group": "status-entries",
+      "title": "Suspension list is hybrid-valid but issued by a different issuer",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "credential-securing.23"
+      ],
+      "credential": "credentials/P1.json",
+      "presentAs": "json",
+      "statusLists": {
+        "https://authority.example/status/suspension/1": "lists/N8-suspension.json"
+      }
+    },
+    {
+      "id": "N9",
+      "group": "status-entries",
+      "title": "Suspension entry has no statusListIndex",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "trust-credential.8"
+      ],
+      "credential": "credentials/N9.json",
+      "presentAs": "json"
+    },
+    {
+      "id": "N10",
+      "group": "status-entries",
+      "title": "Suspension entry type is not BitstringStatusListEntry",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "trust-credential.8"
+      ],
+      "credential": "credentials/N10.json",
+      "presentAs": "json"
+    },
+    {
+      "id": "N11",
+      "group": "status-entries",
+      "title": "Revocation entry has no statusListCredential",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "trust-credential.8"
+      ],
+      "credential": "credentials/N11.json",
+      "presentAs": "json"
+    },
+    {
+      "id": "N12",
+      "group": "status-entries",
+      "title": "Both the revocation bit and the suspension bit are set",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "trust-credential.9",
+        "trust-credential.10"
+      ],
+      "credential": "credentials/P1.json",
+      "presentAs": "json",
+      "statusLists": {
+        "https://authority.example/status/revocation/1": "lists/T4-revocation.json",
+        "https://authority.example/status/suspension/1": "lists/N1-suspension.json"
+      }
+    },
+    {
+      "id": "N13",
+      "group": "status-entries",
+      "title": "Credential carries no credentialStatus",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "trust-credential.6"
+      ],
+      "credential": "credentials/N13.json",
+      "presentAs": "json"
+    },
+    {
+      "id": "N14",
+      "group": "status-entries",
+      "title": "Classical-only suspension list",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "credential-securing.1",
+        "credential-securing.24"
+      ],
+      "credential": "credentials/P1.json",
+      "presentAs": "json",
+      "statusLists": {
+        "https://authority.example/status/suspension/1": "lists/N14-suspension.json"
+      }
+    },
+    {
+      "id": "G1",
+      "group": "gap-probe",
+      "title": "Replay: the credential was revoked, but an older genuine list with the bit clear is served",
+      "expected": "UNDEFINED",
+      "verifyAs": "trust-credential",
+      "requirements": [],
+      "credential": "credentials/P1.json",
+      "presentAs": "json",
+      "statusLists": {
+        "https://authority.example/status/revocation/1": "lists/G1-revocation.json"
+      },
+      "note": "The draft at the pinned commit has no freshness rule for status lists."
+    },
+    {
+      "id": "G2",
+      "group": "gap-probe",
+      "title": "Proof metadata (created) rewritten and Ed25519 re-signed; content and ML-DSA signature untouched",
+      "expected": "ACCEPT",
+      "verifyAs": "trust-credential",
+      "requirements": [],
+      "credential": "credentials/G2.json",
+      "presentAs": "json",
+      "note": "The draft says the proof configuration is protected classically only (credential-securing.5). Both signatures verify, so this is accepted by the text. It models a broken Ed25519."
+    },
+    {
+      "id": "G3",
+      "group": "gap-probe",
+      "title": "proof supplied as a one-element array",
+      "expected": "UNDEFINED",
+      "verifyAs": "trust-credential",
+      "requirements": [],
+      "credential": "credentials/G3.json",
+      "presentAs": "json",
+      "note": "The draft describes one Data Integrity proof and does not address proof sets."
+    },
+    {
+      "id": "G4",
+      "group": "gap-probe",
+      "title": "Duplicate member name in the JSON text (trustLevel appears twice; signed over the last value)",
+      "expected": "UNDEFINED",
+      "verifyAs": "trust-credential",
+      "requirements": [],
+      "credential": "credentials/G4.txt",
+      "presentAs": "text",
+      "note": "The draft has no duplicate-name rule. RFC 8785 assumes I-JSON, which forbids duplicate names. Present this file as text: most JSON parsers silently drop one of the two members."
+    },
+    {
+      "id": "G5",
+      "group": "gap-probe",
+      "title": "Third status entry with another purpose beside the required two",
+      "expected": "UNDEFINED",
+      "verifyAs": "trust-credential",
+      "requirements": [],
+      "credential": "credentials/G5.json",
+      "presentAs": "json",
+      "note": "The draft requires exactly one revocation and exactly one suspension entry. It does not say whether entries with other purposes may also be present."
+    }
+  ]
+}

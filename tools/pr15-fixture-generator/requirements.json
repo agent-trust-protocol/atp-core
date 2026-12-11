@@ -1,0 +1,319 @@
+{
+  "source": "w3c-cg/atp specs/atp-trust/index.html",
+  "draftCommit": "374122fe9a0d01cc7e8bb7a48161c8fb0d7a832b",
+  "sourceSha256": "223d741e3bf67d359f8ae9a15c30ea001eae3328a63968bf51d97da5a1a3415a",
+  "rootSection": "trust-credential",
+  "informativeSubsectionsSkipped": [
+    "credential-securing-migration"
+  ],
+  "requirements": [
+    {
+      "id": "trust-credential.1",
+      "section": "trust-credential",
+      "text": "Its type MUST include both VerifiableCredential and AtpTrustCredential.",
+      "textSha256": "bcc53e3cc7bb88106efdff124f8896137328ba7eb10cd6c17e358ca193e6ca1b",
+      "keywords": [
+        "MUST"
+      ]
+    },
+    {
+      "id": "trust-credential.2",
+      "section": "trust-credential",
+      "text": "The credentialSubject MUST identify the agent (id) and MUST carry a trustLevel; it MAY carry a trustScore and an evaluatedAt timestamp.",
+      "textSha256": "ebe3c39a3c662d57baf0753b3576e28e191db8551bdd4d811834ed91430a436c",
+      "keywords": [
+        "MUST"
+      ]
+    },
+    {
+      "id": "trust-credential.3",
+      "section": "trust-credential",
+      "text": "The credential MUST carry an expirationDate.",
+      "textSha256": "f1dac44ee7d3ba788d1ff6c092cd436a4c8293fc290fb3bf5f5981367a654803",
+      "keywords": [
+        "MUST"
+      ]
+    },
+    {
+      "id": "credential-securing.1",
+      "section": "credential-securing",
+      "text": "An ATP Trust Credential and every BitstringStatusListCredential used to verify it MUST use both securing mechanisms in this profile: the W3C eddsa-jcs-2022 Data Integrity cryptosuite and an RFC 9964 [[RFC9964]] ML-DSA-65 JWS.",
+      "textSha256": "277c9d8dccf6b120c1b95c6f9dff3e6fe0f4e3a550838765fd8af1e9c092d25f",
+      "keywords": [
+        "MUST"
+      ]
+    },
+    {
+      "id": "credential-securing.2",
+      "section": "credential-securing",
+      "text": "Using those suites instead would lower the post-quantum security category, and an implementation MUST NOT do so as a substitute.",
+      "textSha256": "49d4f0b35345dd56c4227fc188c57fcbd0964a66086e2a6cfd9734f728f3b65e",
+      "keywords": [
+        "MUST NOT"
+      ]
+    },
+    {
+      "id": "credential-securing.3",
+      "section": "credential-securing",
+      "text": "The ATP context MUST map the atp prefix to https://w3id.org/atp#.",
+      "textSha256": "39895179ec2e7eef25642c1fdeea97467e25c7b00c2ee4dd2ca16d59d724b891",
+      "keywords": [
+        "MUST"
+      ]
+    },
+    {
+      "id": "credential-securing.4",
+      "section": "credential-securing",
+      "text": "The issuer MUST create the detached ML-DSA-65 JWS over those bytes, attach it, and then create the Data Integrity proof.",
+      "textSha256": "8e86619b17d67d7f715e33fc4a0c00ca7776fd9d8b0a36c862db52f22f0b2886",
+      "keywords": [
+        "MUST"
+      ]
+    },
+    {
+      "id": "credential-securing.5",
+      "section": "credential-securing",
+      "text": "Thus the proof configuration (including proofPurpose, created, and verificationMethod) is protected classically only; ATP decisions MUST rely on facts in the unsecured credential and the independently verified key bindings, not on proof-configuration fields alone.",
+      "textSha256": "c1f6235de14fda1589d2655f005add61e0af09f6d0b452f67d5d88f56a112126",
+      "keywords": [
+        "MUST"
+      ]
+    },
+    {
+      "id": "credential-securing.6",
+      "section": "credential-securing",
+      "text": "The JWS protected header MUST contain exactly these members: \"alg\": \"ML-DSA-65\", \"b64\": false, \"crit\": [\"b64\"], \"kid\" identifying the issuer's ML-DSA-65 verification method, and \"typ\".",
+      "textSha256": "ac811743b527147c84d7d1ece69ade611d03ffb1382ae3aa09dc2c9a08dedcea",
+      "keywords": [
+        "MUST"
+      ]
+    },
+    {
+      "id": "credential-securing.7",
+      "section": "credential-securing",
+      "text": "The typ MUST be application/atp-trust-credential+jws for an AtpTrustCredential, or application/atp-status-list-credential+jws for a BitstringStatusListCredential.",
+      "textSha256": "451cc3ef98468f01a0d87437bcf63c8ff8c4afe888063f5d912c5693d8be0715",
+      "keywords": [
+        "MUST"
+      ]
+    },
+    {
+      "id": "credential-securing.8",
+      "section": "credential-securing",
+      "text": "The JWS MUST omit an attached payload and MUST NOT contain a jwk header parameter or any unrecognized critical parameter.",
+      "textSha256": "7b1db1a7fcf27d6aace152a78d2f08a2296ac60e8c960c36c6e02de5a23509a8",
+      "keywords": [
+        "MUST",
+        "MUST NOT"
+      ]
+    },
+    {
+      "id": "credential-securing.9",
+      "section": "credential-securing",
+      "text": "A verifier MUST reject a wrong or unsupported algorithm, type, critical parameter, key identifier, or payload mode.",
+      "textSha256": "a33f7e1bd6db857a0067188a6578cce42a1c374f7fbc3e44ef43e795c5fa1882",
+      "keywords": [
+        "MUST"
+      ]
+    },
+    {
+      "id": "credential-securing.10",
+      "section": "credential-securing",
+      "text": "The Data Integrity proof MUST use cryptosuite: \"eddsa-jcs-2022\" and proofPurpose: \"assertionMethod\".",
+      "textSha256": "737a9d14e86b3a73a4773fd1186fd64673de247106b48d158529112e583f41ee",
+      "keywords": [
+        "MUST"
+      ]
+    },
+    {
+      "id": "credential-securing.11",
+      "section": "credential-securing",
+      "text": "Its verificationMethod MUST identify the issuer's Ed25519 assertion key.",
+      "textSha256": "cb3c5b138f39a65e4c97658490b472d1cdd45626350c24c5a25aea1d96dce90f",
+      "keywords": [
+        "MUST"
+      ]
+    },
+    {
+      "id": "credential-securing.12",
+      "section": "credential-securing",
+      "text": "The Ed25519 public key MUST use the RFC 7638 [[RFC7638]] JWK thumbprint form for an OKP JWK with crv: \"Ed25519\", kty: \"OKP\", and its public x member.",
+      "textSha256": "5a0afb8b911fe7d3a2aeb92dd75ce45151ef5693e79e4e189a92af3ae720f33b",
+      "keywords": [
+        "MUST"
+      ]
+    },
+    {
+      "id": "credential-securing.13",
+      "section": "credential-securing",
+      "text": "The ML-DSA-65 key MUST use the RFC 9964 AKP JWK form (kty: \"AKP\", alg: \"ML-DSA-65\", and public pub member).",
+      "textSha256": "f8198551345cc49d1be5ecdfc0e23baa988655db9afb7164ec6cf5d714c4cacf",
+      "keywords": [
+        "MUST"
+      ]
+    },
+    {
+      "id": "credential-securing.14",
+      "section": "credential-securing",
+      "text": "Each key's RFC 7638 thumbprint MUST match the corresponding e1_ or pq1_ fingerprint in the issuer's path-type did:atp DID.",
+      "textSha256": "9d4ec510e7ee26f07a45d7ed26f9b07565c58b04cf1dc1a4d72bc64bd602a85e",
+      "keywords": [
+        "MUST"
+      ]
+    },
+    {
+      "id": "credential-securing.15",
+      "section": "credential-securing",
+      "text": "A root-type did:atp without both fingerprints MUST NOT issue credentials under this profile.",
+      "textSha256": "5b41debc03c20f66ac45f6a057af6697a59a9419787173450e12d6c6e01de305",
+      "keywords": [
+        "MUST NOT"
+      ]
+    },
+    {
+      "id": "credential-securing.16",
+      "section": "credential-securing",
+      "text": "Both verification methods MUST be controlled by the issuer and referenced by its DID Document's assertionMethod relationship.",
+      "textSha256": "0bbeb3bb0d3c936ed26fa04c1e7b53647e60ac0a1008998f4309abc71d33ac14",
+      "keywords": [
+        "MUST"
+      ]
+    },
+    {
+      "id": "credential-securing.17",
+      "section": "credential-securing",
+      "text": "A verifier MUST resolve the issuer DID and enforce those bindings and authorizations at verification time; if a key has left assertionMethod, credentials and lists secured by that key fail verification and need reissuance under currently authorized keys.",
+      "textSha256": "230974260210956567cec64dbb6d4c1b766e87afbff91c033e0f8332593b9990",
+      "keywords": [
+        "MUST"
+      ]
+    },
+    {
+      "id": "credential-securing.18",
+      "section": "credential-securing",
+      "text": "An ATP verifier MUST independently derive the unsecured credential and verify the detached JWS against its JCS bytes, and MUST verify the Data Integrity proof using its standard transformation.",
+      "textSha256": "5fef25297fe2f472d15d26ef54c16c68450b276d21f981bac1f7f1adc3fa2031",
+      "keywords": [
+        "MUST"
+      ]
+    },
+    {
+      "id": "credential-securing.19",
+      "section": "credential-securing",
+      "text": "It MUST verify that both keys bind to the same issuer DID and that both mechanisms protect the same unsecured credential.",
+      "textSha256": "98df0654096309a3ad28264cfbfba6b566a5b2c7146e25b07adb06c26bb58ac3",
+      "keywords": [
+        "MUST"
+      ]
+    },
+    {
+      "id": "credential-securing.20",
+      "section": "credential-securing",
+      "text": "The JWS kid, Data Integrity verificationMethod, issuer, payload, type and status references MUST NOT be substituted independently.",
+      "textSha256": "827526d8a8e7a26b7979dd65f357f7039e30f2c36e816f9b23497f622ff20aea",
+      "keywords": [
+        "MUST NOT"
+      ]
+    },
+    {
+      "id": "credential-securing.21",
+      "section": "credential-securing",
+      "text": "The verifier MUST fail closed and MUST NOT accept a classical-only credential or list, regardless of any in-document property that purports to select a weaker profile.",
+      "textSha256": "63d0a2cc86f0e685eddcdbad923709bddc9c581cc35fe40f3ba0e69b36ad471f",
+      "keywords": [
+        "MUST",
+        "MUST NOT"
+      ]
+    },
+    {
+      "id": "credential-securing.22",
+      "section": "credential-securing",
+      "text": "A Trust Credential issuer MUST be authorized for issue / AtpTrustCredential under Issuer Authorization.",
+      "textSha256": "3dddba2aec89967e2ab5293d0a9eb5d0f40eceeb81672c3074b3735c47902f21",
+      "keywords": [
+        "MUST"
+      ]
+    },
+    {
+      "id": "credential-securing.23",
+      "section": "credential-securing",
+      "text": "For this initial profile, a status-list credential MUST name the same issuer DID as the Trust Credential, and both must pass the hybrid checks above.",
+      "textSha256": "408ff6b0dad46d5b1ab301ec3e2faf11dd7751986e03c54c4d828f3f8ed42389",
+      "keywords": [
+        "MUST"
+      ]
+    },
+    {
+      "id": "credential-securing.24",
+      "section": "credential-securing",
+      "text": "Such processing is not sufficient for ATP: an ATP verifier MUST require both mechanisms and MUST treat a missing, invalid, or unsupported required proof as a status verification failure.",
+      "textSha256": "12de46fb28a5760094baca2d80b3865f8cbc6a84e603ba609786b385e8e908aa",
+      "keywords": [
+        "MUST"
+      ]
+    },
+    {
+      "id": "trust-credential.4",
+      "section": "trust-credential",
+      "text": "A relying party that receives a presented ATP Trust Credential MUST cryptographically verify it (signature, expiry, revocation, schema) and MUST confirm that its issuer is authorized to issue credentials of this type (Issuer Authorization), before mapping its trustLevel into a policy decision.",
+      "textSha256": "c2d405d2d6c8a0b243851bfb7c53924aa519e4229c6ef0f36897a1fd465d32c0",
+      "keywords": [
+        "MUST"
+      ]
+    },
+    {
+      "id": "trust-credential.5",
+      "section": "trust-credential",
+      "text": "Both checks MUST succeed.",
+      "textSha256": "554caa30489a8a3c0e00de02e89b532a3414755f18af9eefb749154770460abd",
+      "keywords": [
+        "MUST"
+      ]
+    },
+    {
+      "id": "trust-credential.6",
+      "section": "trust-credential",
+      "text": "An ATP Trust Credential MUST carry a credentialStatus property using BitstringStatusList [[VC-BSL]] as the normative default status mechanism.",
+      "textSha256": "c08630e157892032f2d0caf0870500b5652e2f08f60cbab8b09d481deae0a75a",
+      "keywords": [
+        "MUST"
+      ]
+    },
+    {
+      "id": "trust-credential.7",
+      "section": "trust-credential",
+      "text": "Because a trust level is time-decaying evidence rather than a permanent fact, a credential needs to be both permanently withdrawable and temporarily withheld. credentialStatus MUST therefore be an array containing: exactly one entry with statusPurpose: \"revocation\", and exactly one entry with statusPurpose: \"suspension\".",
+      "textSha256": "94943ef1f1924c32532031f3813ed8a01f80d0b915ec23fd25678a5066ea9f22",
+      "keywords": [
+        "MUST"
+      ]
+    },
+    {
+      "id": "trust-credential.8",
+      "section": "trust-credential",
+      "text": "Each entry MUST conform to BitstringStatusListEntry and MUST carry statusListIndex and statusListCredential.",
+      "textSha256": "15588903a753e6aa8a0c73dcd329eb44032953bb8936cf62266b3e77a33170c6",
+      "keywords": [
+        "MUST"
+      ]
+    },
+    {
+      "id": "trust-credential.9",
+      "section": "trust-credential",
+      "text": "A relying party verifying a presented ATP Trust Credential MUST resolve and check both status list entries as part of the verification requirement above (signature, expiry, revocation, schema): If the revocation bit is set, the credential MUST be treated as invalid.",
+      "textSha256": "bc119d82346d194e0a3e68e929d09eb23c4045a42416dc3099724e31c5ae2bae",
+      "keywords": [
+        "MUST"
+      ]
+    },
+    {
+      "id": "trust-credential.10",
+      "section": "trust-credential",
+      "text": "If the suspension bit is set, the relying party MUST NOT map the credential's trustLevel into a policy decision, and SHOULD treat the agent's attested trust as UNKNOWN pending re-scoring.",
+      "textSha256": "fb2d2107e769196fae463442a08b97d4763dae81b48a9338927dac4d89e500a0",
+      "keywords": [
+        "MUST NOT"
+      ]
+    }
+  ]
+}

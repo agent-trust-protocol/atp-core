@@ -33,6 +33,7 @@ describe('Cloud KMS hybrid signer', () => {
     const credential = await service.issueTrustCredential({
       subjectDid: 'did:atp:agents.test.example:billing', trustLevel: 'verified', trustScore: 4, issuer: signer,
       status: { statusListCredential: 'https://kms-issuer.test.example/vc/trust/status/1', statusListIndex: 7 },
+      suspension: { statusListCredential: 'https://kms-issuer.test.example/vc/trust/status/1-suspension', statusListIndex: 7 },
     });
     const result = await verifyHybridCredential(credential, 'AtpTrustCredential', {
       now: new Date(),

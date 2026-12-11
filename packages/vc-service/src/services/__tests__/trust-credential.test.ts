@@ -26,6 +26,7 @@ import type { VerifiableCredential, CredentialSchema } from '../../models/creden
 
 const SUBJECT_DID = 'did:atp:agent-42';
 const LIST_URL = 'https://trust-authority.example/status/1';
+const SUSPENSION_URL = 'https://trust-authority.example/status/1-suspension';
 const NOW = new Date('2026-12-03T00:00:00Z');
 const ISSUER_DID = 'did:atp:trust-authority'; // used by the policy-gating tests below
 type Json = Record<string, any>;
@@ -66,6 +67,7 @@ describe('TrustCredentialService: hybrid issuance and verification', () => {
   let config: HybridTrustConfig;
   let trust: TrustCredentialService;
   const status = { statusListCredential: LIST_URL, statusListIndex: 17 };
+  const suspension = { statusListCredential: SUSPENSION_URL, statusListIndex: 17 };
 
   beforeAll(async () => {
     issuer = await makeIssuer('authority');
@@ -78,9 +80,10 @@ describe('TrustCredentialService: hybrid issuance and verification', () => {
     config = { resolveDid: (d) => dids[d], fetchStatusList: (u) => lists[u], isAuthorizedIssuer: (d) => d === issuer.keys.did, now: () => NOW };
     trust = new TrustCredentialService(new CredentialService(storage as any), config);
     lists[LIST_URL] = await trust.issueStatusList({ id: LIST_URL, issuer: issuer.keys });
+    lists[SUSPENSION_URL] = await trust.issueStatusList({ id: SUSPENSION_URL, issuer: issuer.keys, statusPurpose: 'suspension' });
   });
 
-  const issue = (over: Json = {}) => trust.issueTrustCredential({ subjectDid: SUBJECT_DID, trustLevel: 'verified', trustScore: 3.5, issuer: issuer.keys, status, ...over } as any);
+  const issue = (over: Json = {}) => trust.issueTrustCredential({ subjectDid: SUBJECT_DID, trustLevel: 'verified', trustScore: 3.5, issuer: issuer.keys, status, suspension, ...over } as any);
 
   it('issues a credential carrying the trust claims and BOTH signatures', async () => {
     const cred: Json = await issue();
@@ -90,7 +93,10 @@ describe('TrustCredentialService: hybrid issuance and verification', () => {
     expect(cred.proof.cryptosuite).toBe('eddsa-jcs-2022');
     expect(cred.proof.verificationMethod).toBe(issuer.keys.ed25519VerificationMethod);
     expect(cred[HYBRID_SIGNATURE_PROPERTY]).toMatch(/^[A-Za-z0-9_-]+\.\.[A-Za-z0-9_-]+$/);
-    expect(cred.credentialStatus).toMatchObject({ type: 'BitstringStatusListEntry', statusListIndex: '17', statusListCredential: LIST_URL });
+    expect(cred.credentialStatus).toMatchObject([
+      { type: 'BitstringStatusListEntry', statusPurpose: 'revocation', statusListIndex: '17', statusListCredential: LIST_URL },
+      { type: 'BitstringStatusListEntry', statusPurpose: 'suspension', statusListIndex: '17', statusListCredential: SUSPENSION_URL },
+    ]);
   });
 
   it('ALWAYS sets validUntil, defaulting the window when none is supplied', async () => {
@@ -236,6 +242,24 @@ describe('TrustCredentialService: hybrid issuance and verification', () => {
     expect((await trust.verifyPresentedTrustCredential(cred)).code).toBe('REVOKED');
   });
 
+  it('reports a suspended credential as not valid, and valid again once the bit is cleared', async () => {
+    const cred = await issue();
+    lists[SUSPENSION_URL] = await trust.issueStatusList({ id: SUSPENSION_URL, issuer: issuer.keys, statusPurpose: 'suspension', revokedIndexes: [17] });
+    expect(await trust.verifyPresentedTrustCredential(cred)).toMatchObject({ valid: false, code: 'CREDENTIAL_SUSPENDED' });
+    lists[SUSPENSION_URL] = await trust.issueStatusList({ id: SUSPENSION_URL, issuer: issuer.keys, statusPurpose: 'suspension' });
+    expect((await trust.verifyPresentedTrustCredential(cred)).valid).toBe(true);
+  });
+
+  it('requires the suspension list as well as the revocation list', async () => {
+    const cred = await issue();
+    delete lists[SUSPENSION_URL];
+    expect((await trust.verifyPresentedTrustCredential(cred)).code).toBe('STATUS_LIST_UNAVAILABLE');
+  });
+
+  it('refuses to issue without a suspension location', async () => {
+    await expect(issue({ suspension: undefined })).rejects.toThrow(/suspension\.statusListCredential/);
+  });
+
   it('rejects when the status list is unavailable or from another issuer', async () => {
     const cred = await issue();
     delete lists[LIST_URL];
@@ -284,6 +308,7 @@ describe('TrustCredentialService: hybrid issuance and verification', () => {
  */
 describe('TrustCredentialService: opt-in status-list freshness (beyond ATP PR #15)', () => {
   const status = { statusListCredential: LIST_URL, statusListIndex: 17 };
+  const suspension = { statusListCredential: SUSPENSION_URL, statusListIndex: 17 };
   let issuer: Awaited<ReturnType<typeof makeIssuer>>;
   let base: HybridTrustConfig;
   let lists: Record<string, unknown>;
@@ -296,7 +321,9 @@ describe('TrustCredentialService: opt-in status-list freshness (beyond ATP PR #1
     lists = {};
     base = { resolveDid: (d) => (d === issuer.keys.did ? issuer.didDocument : undefined), fetchStatusList: (u) => lists[u], isAuthorizedIssuer: () => true, now: () => NOW };
     const trust = new TrustCredentialService(null, base);
-    cred = await trust.issueTrustCredential({ subjectDid: SUBJECT_DID, trustLevel: 'verified', issuer: issuer.keys, status });
+    cred = await trust.issueTrustCredential({ subjectDid: SUBJECT_DID, trustLevel: 'verified', issuer: issuer.keys, status, suspension });
+    // A current suspension list, so these tests isolate the revocation list's freshness.
+    lists[SUSPENSION_URL] = await trust.issueStatusList({ id: SUSPENSION_URL, issuer: issuer.keys, statusPurpose: 'suspension' });
     listWithoutExpiry = await signHybridCredential(
       buildStatusListCredential({ id: LIST_URL, issuer: issuer.keys.did, validFrom: '2026-11-01T00:00:00Z' }),
       'BitstringStatusListCredential', issuer.keys);

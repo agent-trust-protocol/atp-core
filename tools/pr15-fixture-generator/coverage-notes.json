@@ -1,0 +1,6 @@
+{
+  "about": "Requirements from requirements.json that no REJECT case in fixture set v2 exercises, each with the reason. The coverage test fails if a requirement has neither a REJECT case nor an entry here, and also if an entry here names a requirement that does have a case.",
+  "notExercised": {
+    "credential-securing.5": "A rule about what a verifier may base a decision on, not about a document that can be accepted or rejected. It cannot be shown with a single credential. Gap probe G2 shows the limit it describes: rewritten proof metadata with a valid Ed25519 signature is accepted, because that metadata is protected classically only."
+  }
+}

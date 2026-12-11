@@ -1,0 +1,35 @@
+{
+  "@context": [
+    "https://www.w3.org/ns/credentials/v2",
+    {
+      "atp": "https://w3id.org/atp#"
+    }
+  ],
+  "id": "https://authority.example/status/revocation/1",
+  "type": [
+    "VerifiableCredential",
+    "BitstringStatusListCredential"
+  ],
+  "issuer": "did:atp:authority.example:issuers:trust:e1_YJLQYyKvKYkjLChOeeYXEY2vIqwRjrZHHfC69x6JkTI:pq1_kSLdcbHPRLqiLtp6fsOZIJtK0rrWvptv-QiVBKvSTOU",
+  "validFrom": "2026-12-01T00:00:00Z",
+  "credentialSubject": {
+    "id": "https://authority.example/status/revocation/1#list",
+    "type": "BitstringStatusList",
+    "statusPurpose": "revocation",
+    "encodedList": "uH4sIAAAAAAAA_2MYBaNgFIyCUTAKRsEoGAWjYBSMglEwCkbBKBgFo2AUjIJRMApGwSgYBaNgFIyCUTAKRsEoGAWjYBSMglEwCkbBKBgFo2AUjIJRMApGwSgYBaNgFIyCUTAKRsEoGAWjYBSMglEwCkbBgAMAhtJUqwBAAAA"
+  },
+  "proof": {
+    "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      {
+        "atp": "https://w3id.org/atp#"
+      }
+    ],
+    "type": "DataIntegrityProof",
+    "cryptosuite": "eddsa-jcs-2022",
+    "created": "2026-12-01T12:00:00Z",
+    "verificationMethod": "did:atp:authority.example:issuers:trust:e1_YJLQYyKvKYkjLChOeeYXEY2vIqwRjrZHHfC69x6JkTI:pq1_kSLdcbHPRLqiLtp6fsOZIJtK0rrWvptv-QiVBKvSTOU#e1_YJLQYyKvKYkjLChOeeYXEY2vIqwRjrZHHfC69x6JkTI",
+    "proofPurpose": "assertionMethod",
+    "proofValue": "zjwYNdhYbjc3DKYNsqBK1Ue22vEXisUkWwzdSPHVVJW3wWjp7ZBuBEVuhAm4dYv3YNVRoQNtnBbqP2i8jb4n7BxC"
+  }
+}

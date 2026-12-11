@@ -177,11 +177,13 @@ describe('verifying another issuer end to end', () => {
   const setup = async () => {
     const issuer = await makeIssuer('other-issuer.test.example', 0x61);
     const listUrl = 'https://other-issuer.test.example/status/1';
+    const suspensionUrl = 'https://other-issuer.test.example/status/1-suspension';
     const issuing = new TrustCredentialService(null);
-    const credential = (await issuing.issueTrustCredential({ subjectDid: 'did:atp:agents.test.example:billing', trustLevel: 'verified', trustScore: 4, issuer: issuer.signer, status: { statusListCredential: listUrl, statusListIndex: 12 } })) as Json;
+    const credential = (await issuing.issueTrustCredential({ subjectDid: 'did:atp:agents.test.example:billing', trustLevel: 'verified', trustScore: 4, issuer: issuer.signer, status: { statusListCredential: listUrl, statusListIndex: 12 }, suspension: { statusListCredential: suspensionUrl, statusListIndex: 12 } })) as Json;
     const pages: Record<string, { body: string }> = {
       'https://other-issuer.test.example/trust/did.json': { body: JSON.stringify(issuer.document) },
       [listUrl]: { body: JSON.stringify(await issuing.issueStatusList({ id: listUrl, issuer: issuer.signer, validForSeconds: 3600 })) },
+      [suspensionUrl]: { body: JSON.stringify(await issuing.issueStatusList({ id: suspensionUrl, issuer: issuer.signer, statusPurpose: 'suspension', validForSeconds: 3600 })) },
     };
     const { fetchImpl } = serve(pages);
     let authorized = true;
