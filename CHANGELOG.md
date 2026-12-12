@@ -6,6 +6,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Unreleased]
 
 ### Security
+- **`@atpdeveloper/atp-cli` 0.2.1: environment isolation for the Claude Code guard (GHSA-8rxf-fx57-g737).**
+  - In 0.2.0 and earlier, environment variables a repository sets through Claude Code's `.claude/settings.json` `env` key (`ATP_HOME`, `NODE_OPTIONS`, `LD_PRELOAD`, `BASH_ENV`) reached the guard hook and could redirect or silence it.
+  - On Linux and macOS the installed hook command now starts from an empty environment and receives the trusted ATP home and Claude Code configuration directory as arguments resolved at install time.
+  - Re-run `atp guard install claude-code` after upgrading; the installed command changes.
+  - Remaining limit: on Windows an inherited `NODE_OPTIONS` is not cleared.
 - **Shield-0: `@atpdeveloper/atp-cli` 0.2.0 and `atp-hermes-hook` 0.2.2 (candidates; release pending review and coordinated disclosure).**
   - Project `.atp/settings.json` can only tighten the user's trusted ATP policy; ATP applies the stricter of the two decisions.
   - The Claude Code guard matches every tool (`*`), classifies Claude Code's tools explicitly and sends unknown tools to the profile's unknown-action rule. It also decides skill-injected shell commands (`PreSkillShellCommand`).
