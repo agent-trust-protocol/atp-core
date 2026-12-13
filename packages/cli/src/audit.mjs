@@ -104,15 +104,68 @@ export function readEntries() {
   });
 }
 
-// The hash of the last readable record. A torn or unreadable line (a write cut
-// short by a full disk, say) is skipped rather than treated as an empty trail,
-// so the next record still chains to real history and never restarts at genesis.
+// The hash of the last readable record, found by reading the file backwards
+// from its end in blocks. The cost of appending therefore does not grow with
+// the length of the trail. A torn or unreadable line (a write cut short by a
+// full disk, say) is skipped rather than treated as an empty trail, so the
+// next record still chains to real history and never restarts at genesis.
+const TAIL_BLOCK = 64 * 1024;
+let lastHashBytesRead = 0;
+
 function lastHash() {
-  const entries = readEntries();
-  for (let i = entries.length - 1; i >= 0; i -= 1) {
-    if (!entries[i].__invalid && typeof entries[i].hash === 'string') return entries[i].hash;
+  const file = paths.audit();
+  lastHashBytesRead = 0;
+  if (!existsSync(file)) return GENESIS;
+  const fd = openSync(file, 'r');
+  try {
+    let position = statSync(file).size;
+    let carry = Buffer.alloc(0); // bytes of a line whose start has not been read yet
+    while (position > 0) {
+      const length = Math.min(TAIL_BLOCK, position);
+      position -= length;
+      const block = Buffer.alloc(length);
+      readSync(fd, block, 0, length, position);
+      lastHashBytesRead += length;
+      const data = Buffer.concat([block, carry]);
+      const lines = data.toString('utf8').split('\n');
+      // lines[0] may be the tail of a line that starts before this block, unless this is the start of the file.
+      const firstComplete = position === 0 ? 0 : 1;
+      for (let i = lines.length - 1; i >= firstComplete; i -= 1) {
+        if (!lines[i]) continue;
+        try {
+          const entry = JSON.parse(lines[i]);
+          if (entry && typeof entry.hash === 'string') return entry.hash;
+        } catch { /* unreadable line: keep looking backwards */ }
+      }
+      carry = position === 0 ? Buffer.alloc(0) : Buffer.from(lines[0], 'utf8');
+    }
+    return GENESIS;
+  } finally {
+    closeSync(fd);
   }
-  return GENESIS;
+}
+
+/** Test hooks: the last hash as an append would see it, and how many bytes finding it took. */
+export function lastHashForTest() { return lastHash(); }
+export function bytesReadForLastHash() { return lastHashBytesRead; }
+
+/**
+ * No string in a record may exceed this many characters. What is recorded is
+ * chosen partly by whoever asks for a decision; without a bound, one caller
+ * could grow the trail, and the cost of every later read, at will.
+ */
+export const MAX_FIELD_CHARS = 512;
+
+function bounded(value, depth = 0) {
+  if (typeof value === 'string') {
+    return value.length > MAX_FIELD_CHARS ? `${value.slice(0, MAX_FIELD_CHARS)}…[truncated ${value.length - MAX_FIELD_CHARS} chars]` : value;
+  }
+  if (depth > 6) return '[truncated: too deep]';
+  if (Array.isArray(value)) return value.slice(0, 64).map((v) => bounded(v, depth + 1));
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).slice(0, 64).map(([k, v]) => [bounded(k), bounded(v, depth + 1)]));
+  }
+  return value;
 }
 
 /** True when the trail exists, is not empty and does not end with a newline: the last write was cut short. */
@@ -137,7 +190,7 @@ function endsMidLine() {
  */
 export async function recordDecision(record) {
   return withLock(async () => {
-    const entry = { v: 1, ts: new Date().toISOString(), ...record, prev: lastHash() };
+    const entry = { v: 1, ts: new Date().toISOString(), ...bounded(record), prev: lastHash() };
     const sigAlg = identitySigAlg();
     if (sigAlg === HYBRID_SIG_ALG) entry.sigAlg = sigAlg;
     entry.hash = entryHash(entry);

@@ -246,3 +246,30 @@ test('E2C-SHIELD-139: a torn last line does not swallow the next record or hide 
     assert.ok(broken.problems.some((p) => p.includes('line 3') && p.includes('chain broken')));
   } finally { s.cleanup(); }
 });
+
+test('E2C-SHIELD-140: record size is bounded and appending does not re-read the whole trail (review F03)', async () => {
+  const s = sandbox();
+  try {
+    s.run(['identity', 'create']);
+    const audit = await import('../src/audit.mjs');
+    const old = process.env.ATP_HOME;
+    process.env.ATP_HOME = s.home;
+    try {
+      const huge = 'A'.repeat(900_000);
+      const entry = await audit.recordDecision({ kind: 'decision', decision: 'deny', tool: huge, reason: `not allowed: ${huge}`, nested: { deep: huge } });
+      assert.ok(entry.tool.length <= audit.MAX_FIELD_CHARS + 40, 'long fields are cut');
+      assert.ok(entry.tool.includes('truncated'));
+      assert.ok(JSON.stringify(entry).length < 16_000, 'a record stays small whatever was sent');
+      // The last hash comes from the end of the file: a large unreadable region earlier in the trail is never parsed.
+      const file = join(s.home, 'audit.jsonl');
+      const good = readFileSync(file, 'utf8');
+      writeFileSync(file, `${'x'.repeat(3_000_000)}\n${good}`);
+      assert.equal(audit.lastHashForTest(), entry.hash);
+      const next = await audit.recordDecision({ kind: 'decision', decision: 'allow', tool: 'Read' });
+      assert.equal(next.prev, entry.hash);
+      assert.ok(audit.bytesReadForLastHash() < 200_000, 'only the tail of the trail is read');
+      const verify = await audit.verifyAudit();
+      assert.deepEqual(verify.problems, ['line 1: not valid JSON'], 'only the junk line is reported; the records after it still chain');
+    } finally { if (old === undefined) delete process.env.ATP_HOME; else process.env.ATP_HOME = old; }
+  } finally { s.cleanup(); }
+});
