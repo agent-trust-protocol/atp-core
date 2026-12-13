@@ -83,7 +83,7 @@ function emitClaude(result, stdout, stderr) {
   return 0;
 }
 
-export async function runClaudeHook({ stdout = process.stdout, stderr = process.stderr, input } = {}) {
+export async function runClaudeHook({ stdout = process.stdout, stderr = process.stderr, input, serviceConfig } = {}) {
   let payload;
   try {
     payload = JSON.parse(input ?? readStdin());
@@ -93,7 +93,8 @@ export async function runClaudeHook({ stdout = process.stdout, stderr = process.
   }
   let service;
   try {
-    service = readServiceConfig();
+    // `serviceConfig` is passed by tests only; the installed hook always reads the fixed system location.
+    service = serviceConfig !== undefined ? serviceConfig : readServiceConfig();
   } catch (error) {
     stderr.write(`ATP: service configuration unreadable (${error.message}); blocking\n`);
     return 2;
