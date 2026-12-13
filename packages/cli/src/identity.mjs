@@ -108,3 +108,15 @@ export function didNamesKeys(did, signerB64, pqSignerB64) {
     return false;
   }
 }
+
+/** True when a did:atp v2 identifier names this Ed25519 public key. Null when the DID carries no e1_ fingerprint to compare. */
+export function didNamesClassicalKey(did, signerB64) {
+  try {
+    const parts = String(did).split(':');
+    const e1 = parts[parts.length - 2];
+    if (parts.length < 2 || !String(e1).startsWith('e1_')) return null;
+    return e1 === CryptoUtils.e1Fingerprint(unb64(signerB64));
+  } catch {
+    return false;
+  }
+}
