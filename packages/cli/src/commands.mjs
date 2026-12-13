@@ -29,6 +29,9 @@ export const COMMANDS = [
   ['guard install hermes [--read dir] [--write dir] [--escalate]', 'Configure ATP for Hermes Agent and print the hook to add'],
   ['guard uninstall claude-code [--scope ...]', 'Remove the ATP hook from Claude Code settings'],
   ['guard status', 'Show where ATP guards are installed'],
+  ['service install --profile <id> --user <name> [--user ...] [--dry-run]', 'Linux, as administrator: run ATP decisions, signing and audit under a separate account'],
+  ['service uninstall', 'Linux, as administrator: remove the ATP service (keeps its audit trail)'],
+  ['service status', 'Show whether the ATP service is installed and who is enrolled'],
   ['audit [--limit n]', 'Show recent guard decisions'],
   ['audit verify', 'Verify the audit chain and signatures'],
   ['version', 'Show the CLI version'],
@@ -44,10 +47,10 @@ export function parseArgs(tokens) {
     const token = tokens[i];
     if (!token.startsWith('--')) { positional.push(token); continue; }
     const [name, inline] = token.slice(2).split(/=(.*)/s, 2);
-    const takesValue = ['name', 'domain', 'state', 'profile', 'scope', 'read', 'write', 'limit'].includes(name);
+    const takesValue = ['name', 'domain', 'state', 'profile', 'scope', 'read', 'write', 'limit', 'user'].includes(name);
     const value = takesValue ? (inline ?? tokens[(i += 1)]) : true;
     if (takesValue && (value === undefined || value === '')) throw new Error(`--${name} needs a value`);
-    if (name === 'read' || name === 'write') (flags[name] ??= []).push(value);
+    if (name === 'read' || name === 'write' || name === 'user') (flags[name] ??= []).push(value);
     else flags[name] = value;
   }
   return { positional, flags };
@@ -160,6 +163,48 @@ async function guard(positional, flags, cwd) {
   return fail('usage: guard install claude-code|hermes · guard uninstall claude-code · guard status');
 }
 
+async function service(positional, flags) {
+  const { applyInstall, applyUninstall, InstallError, planInstall, serviceStatus } = await import('./service/install.mjs');
+  const [action] = positional;
+  try {
+    if (action === 'status') {
+      const status = serviceStatus();
+      if (!status.supported) return ok(c.dim('The ATP service is available on Linux only for now.'), status);
+      const text = [
+        `${status.declared ? c.green('●') : c.dim('○')} service ${status.declared ? 'declared' : 'not installed'} ${c.dim(status.declaration)}`,
+        ...status.enrolled.map((u) => `  ${u.listening ? c.green('●') : c.red('○')} ${u.name ?? u.uid} ${c.dim(u.socket)}${u.listening ? '' : c.red('  not listening: tool calls for this account are blocked')}`),
+      ].join('\n');
+      return ok(text, status);
+    }
+    if (action === 'install') {
+      let existingProfile;
+      try { existingProfile = (await import('./home.mjs')).readJson('/var/lib/atp/settings.json')?.profile; } catch { /* unreadable: require --profile */ }
+      const plan = planInstall({ users: flags.user ?? [], profile: flags.profile, existingProfile });
+      if (plan.problems.length) return fail(['Cannot install the ATP service:', ...plan.problems.map((p) => `  - ${p}`)].join('\n'), { problems: plan.problems });
+      if (flags['dry-run']) {
+        return ok([
+          'Would install the ATP service:',
+          kv([['policy', plan.profile ?? existingProfile], ['guarded accounts', plan.accounts.map((a) => a.name).join(', ')], ['service account', 'atpd'], ['CLI copy', plan.layout.cliDir], ['service home', plan.layout.home], ['sockets', `${plan.layout.runDir}/u<uid>/atpd.sock`], ['unit', plan.layout.unit], ['Claude Code hook', plan.hookCommand]]),
+        ].join('\n'), { plan: { ...plan, problems: undefined } });
+      }
+      const result = applyInstall(plan);
+      return ok([
+        `${c.green('✓')} ATP service installed`,
+        ...result.done.map((line) => `  ${line}`),
+        result.started ? c.dim('Restart Claude Code for the managed hooks to load.') : c.yellow('The service is not running. Until it is, every guarded tool call for enrolled accounts is blocked.'),
+      ].join('\n'), result);
+    }
+    if (action === 'uninstall') {
+      const result = applyUninstall();
+      return ok([`${c.green('✓')} ATP service removed`, ...result.done.map((line) => `  ${line}`)].join('\n'), result);
+    }
+  } catch (error) {
+    if (error instanceof InstallError) return fail(error.message);
+    throw error;
+  }
+  return fail('usage: service install --profile <id> --user <name> [--dry-run] · service uninstall · service status');
+}
+
 async function audit(positional, flags) {
   if (positional[0] === 'verify') {
     const result = await verifyAudit();
@@ -222,6 +267,8 @@ export async function runCommand(tokens, { cwd = process.cwd() } = {}) {
         return fail('usage: profile list | profile show <id> | profile check <tool|category>');
       case 'guard':
         return await guard(positional, flags, cwd);
+      case 'service':
+        return await service(positional, flags);
       case 'audit':
         return await audit(positional, flags);
       case 'init': {

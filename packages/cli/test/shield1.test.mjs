@@ -39,7 +39,7 @@ function fakeService(dir, reply) {
 
 test('E2C-SHIELD-101: the service declaration lives at a fixed system path, never in the environment', () => {
   assert.equal(serviceConfigFile('linux'), '/etc/atp/service.json');
-  assert.equal(serviceConfigFile('darwin'), '/Library/Application Support/ATP/service.json');
+  assert.equal(serviceConfigFile('darwin'), null);   // macOS installer not built yet
   assert.equal(serviceConfigFile('win32'), null);
   const before = serviceConfigFile();
   process.env.ATP_SERVICE_CONFIG = '/tmp/attacker.json';
@@ -54,7 +54,8 @@ test('E2C-SHIELD-102: an absent declaration means local mode; a present one must
     const file = join(dir, 'service.json');
     assert.equal(readServiceConfig({ file, trustedUid: uid }), null);
 
-    writeFileSync(file, JSON.stringify({ socket: '/run/atp/atpd.sock' }), { mode: 0o644 });
+    const declared = (socket) => JSON.stringify({ version: 1, users: { [uid]: { name: 'me', socket } } });
+    writeFileSync(file, declared('/run/atp/atpd.sock'), { mode: 0o644 });
     assert.deepEqual(readServiceConfig({ file, trustedUid: uid }), { socket: '/run/atp/atpd.sock', file });
 
     // Owned by someone other than the administrator account: refuse, do not fall back.
@@ -64,16 +65,21 @@ test('E2C-SHIELD-102: an absent declaration means local mode; a present one must
     assert.throws(() => readServiceConfig({ file, trustedUid: uid }), /writable by group or others/);
     chmodSync(file, 0o644);
 
+    // Declared, but this account is not enrolled: block, do not fall back to local mode.
+    assert.throws(() => readServiceConfig({ file, trustedUid: uid, uid: uid + 7 }), /not enrolled/);
+    writeFileSync(file, JSON.stringify({ version: 2, users: {} }));
+    assert.throws(() => readServiceConfig({ file, trustedUid: uid }), /unsupported version/);
+
     writeFileSync(file, '{not json');
     assert.throws(() => readServiceConfig({ file, trustedUid: uid }), ServiceConfigError);
-    writeFileSync(file, JSON.stringify({ socket: 'relative.sock' }));
+    writeFileSync(file, declared('relative.sock'));
     assert.throws(() => readServiceConfig({ file, trustedUid: uid }), /absolute path/);
     writeFileSync(file, JSON.stringify([]));
     assert.throws(() => readServiceConfig({ file, trustedUid: uid }), /JSON object/);
 
     // A symlink in place of the declaration is not a regular file.
     const link = join(dir, 'link.json');
-    writeFileSync(file, JSON.stringify({ socket: '/run/atp/atpd.sock' }));
+    writeFileSync(file, declared('/run/atp/atpd.sock'));
     symlinkSync(file, link);
     assert.throws(() => readServiceConfig({ file: link, trustedUid: uid }), /not a regular file/);
   } finally { rmSync(dir, { recursive: true, force: true }); }

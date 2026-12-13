@@ -299,6 +299,23 @@ export function hookCommand() {
   return `/usr/bin/env -i PATH=/usr/bin:/bin ${JSON.stringify(node)} ${JSON.stringify(bin)} ${HOOK_MARKER} ${HOOK_HOME_FLAG} ${shSingleQuote(home)} ${HOOK_CONFIG_FLAG} ${shSingleQuote(cfg)}`;
 }
 
+/**
+ * The command installed in Claude Code's managed settings when the ATP service
+ * is installed. It runs for every account on the machine, so it carries no
+ * per-user paths: the environment is cleared, and the hook takes the account's
+ * home from the OS account database. `node` and `bin` are the administrator-owned
+ * copies the installer verified.
+ */
+export function serviceHookCommand(node, bin) {
+  return `/usr/bin/env -i PATH=/usr/bin:/bin ${JSON.stringify(node)} ${JSON.stringify(bin)} ${HOOK_MARKER}`;
+}
+
+/** True for a command of exactly the serviceHookCommand shape. */
+export function isServiceHookCommand(command) {
+  const files = commandExecutables(command);
+  return files.length === 2 && command === serviceHookCommand(files[0], files[1]);
+}
+
 export const HOOK_HOME_FLAG = '--atp-home';
 export const HOOK_CONFIG_FLAG = '--claude-config-dir';
 
@@ -362,12 +379,11 @@ export function claudeStatus(scope, cwd) {
   };
 }
 
-export function installClaude(scope, cwd) {
+export function installClaude(scope, cwd, command = hookCommand()) {
   const file = claudeSettingsFile(scope, cwd);
   const settings = readSettings(file);
   if (existsSync(file)) copyFileSync(file, `${file}.atp-backup`);
   settings.hooks ??= {};
-  const command = hookCommand();
   for (const [event, role] of Object.entries(CLAUDE_EVENTS)) {
     const kept = (Array.isArray(settings.hooks[event]) ? settings.hooks[event] : []).filter((entry) => !isAtpEntry(entry));
     const hook = { type: 'command', command, timeout: 10, ...(role === 'block' ? { onFailure: 'block' } : {}) };

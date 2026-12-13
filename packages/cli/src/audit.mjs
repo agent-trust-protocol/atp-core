@@ -139,7 +139,8 @@ export async function verifyAudit() {
     outcomes,
     signed,
     unsigned: entries.length - signed,
-    keyCustody: 'same-user',
+    // 'service' only when every entry was written by the ATP service from its own account.
+    keyCustody: entries.length > 0 && entries.every((e) => !e.__invalid && e.custody === 'service') ? 'service' : 'same-user',
     problems,
   };
 }
