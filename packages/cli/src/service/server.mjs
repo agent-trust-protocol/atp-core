@@ -160,6 +160,11 @@ export async function startService({ socket, sockets, socketMode = 0o660, log = 
         conn.setTimeout(CONNECTION_TIMEOUT_MS, () => conn.destroy());
         conn.on('error', () => {});
         const gone = () => conn.destroyed || conn.readableEnded;
+        // Resolves true once the answer has been handed to the socket, false if the other end has gone.
+        const deliver = (response) => new Promise((resolve) => {
+          if (conn.destroyed) return resolve(false);
+          conn.write(`${JSON.stringify(response)}\n`, (error) => { conn.end(); resolve(!error); });
+        });
         const answer = (response) => conn.end(`${JSON.stringify(response)}\n`);
         conn.on('data', (chunk) => {
           if (done) return;
@@ -176,20 +181,18 @@ export async function startService({ socket, sockets, socketMode = 0o660, log = 
             return;
           }
           // A hook that has already given up (it timed out and blocked the tool call) must not
-          // leave behind a decision it never received. Let pending socket events run, then check.
+          // leave behind a decision it never received. If the hook is known to be gone, skip the
+          // request. Otherwise decide, and treat a failed write of the answer as proof that it
+          // was not delivered: writing to a socket whose other end has closed fails at once.
           queue = queue
-            .then(() => new Promise((resolve) => setImmediate(resolve)))
             .then(() => (gone() ? null : handleRequest(request, serviceHome, (error) => log(`atpd: internal error: ${error.message}`), requester)))
             .then(async (response) => {
               if (response === null) return;
-              if (gone() && request?.method === 'claude.decide' && response.result) {
-                // Decided and recorded, but the hook left before the answer could be sent: it blocked the call.
-                const payload = request.params?.payload ?? {};
-                const text = (value) => (typeof value === 'string' ? value : undefined);
-                await recordDecision({ kind: 'undelivered', runtime: 'claude-code', tool: text(payload.tool_name), toolUseId: text(payload.tool_use_id), sessionId: text(payload.session_id), note: 'the hook disconnected before this decision was delivered; the tool call was blocked', custody: 'service', ...requester }).catch(() => {});
-                return;
-              }
-              answer(response);
+              const delivered = await deliver(response);
+              if (delivered || request?.method !== 'claude.decide' || !response.result) return;
+              const payload = request.params?.payload ?? {};
+              const text = (value) => (typeof value === 'string' ? value : undefined);
+              await recordDecision({ kind: 'undelivered', runtime: 'claude-code', tool: text(payload.tool_name), toolUseId: text(payload.tool_use_id), sessionId: text(payload.session_id), note: 'the hook disconnected before this decision was delivered; the tool call was blocked', custody: 'service', ...requester }).catch(() => {});
             })
             .catch(() => conn.destroy());
         });
