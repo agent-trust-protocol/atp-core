@@ -53,12 +53,12 @@ function rateLimitOptions(given) {
 }
 
 /** One socket's allowance. `take()` is true when the request may proceed. The clock only moves forwards. */
-function tokenBucket({ burst, refillPerSecond }) {
+function tokenBucket({ burst, refillPerSecond }, clock = () => performance.now()) {
   let tokens = burst;
-  let last = performance.now();
+  let last = clock();
   return {
     take() {
-      const now = performance.now();
+      const now = clock();
       tokens = Math.min(burst, tokens + ((now - last) / 1000) * refillPerSecond);
       last = now;
       if (tokens < 1) return false;
@@ -172,7 +172,8 @@ function probe(socket) {
  *     each socket gets for itself (see DEFAULT_RATE_LIMIT).
  * Resolves with { close, sockets } once every socket is listening.
  */
-export async function startService({ socket, sockets, socketMode = 0o660, rateLimit, log = (line) => process.stderr.write(`${line}\n`) } = {}) {
+// `clock` is for tests only: it lets the rate limit be exercised without depending on how fast the machine is.
+export async function startService({ socket, sockets, socketMode = 0o660, rateLimit, clock, log = (line) => process.stderr.write(`${line}\n`) } = {}) {
   const limit = rateLimitOptions(rateLimit);
   const endpoints = sockets ?? [{ path: socket, uid: null }];
   if (!Array.isArray(endpoints) || endpoints.length === 0) throw new Error('no sockets to listen on');
@@ -204,7 +205,7 @@ export async function startService({ socket, sockets, socketMode = 0o660, rateLi
       }
       // This socket's own allowance and its own count of refusals: one account being limited
       // changes nothing for a request that arrives on another account's socket.
-      const bucket = tokenBucket(limit);
+      const bucket = tokenBucket(limit, clock);
       const limiter = {
         refused: 0,
         timer: null,

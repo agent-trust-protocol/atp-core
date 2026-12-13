@@ -198,7 +198,7 @@ test('E2C-SHIELD-145: a real service that runs out of room mid-record blocks the
 });
 
 /** A service in this process with one socket per made-up account. `fn` gets ask/hook/entries helpers. */
-async function limitedSockets(rateLimit, fn) {
+async function limitedSockets(rateLimit, fn, clock) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'atp-hard-')));
   const serviceHome = join(root, 'service-home');
   const proj = join(root, 'proj');
@@ -209,7 +209,7 @@ async function limitedSockets(rateLimit, fn) {
   try {
     await withEnv({ ATP_HOME: serviceHome, CLAUDE_CONFIG_DIR: join(root, 'claude') }, async () => {
       await createIdentity({}); // the service refuses to start without a signing identity
-      const service = await startService({ sockets: [{ path: a, uid: 4101 }, { path: b, uid: 4102 }], socketMode: 0o600, log: (line) => logged.push(line), ...(rateLimit === undefined ? {} : { rateLimit }) });
+      const service = await startService({ sockets: [{ path: a, uid: 4101 }, { path: b, uid: 4102 }], socketMode: 0o600, log: (line) => logged.push(line), ...(clock ? { clock } : {}), ...(rateLimit === undefined ? {} : { rateLimit }) });
       let n = 0;
       const payload = () => { n += 1; return { hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: { file_path: join(proj, `f${n}`) }, cwd: proj, tool_use_id: `t${n}`, session_id: 's' }; };
       // Resolves 'ok' for a decision, or the error text for a refusal.
@@ -280,16 +280,18 @@ test('E2C-SHIELD-148: the allowance comes back with time, the defaults are roomy
     assert.deepEqual(answers, Array(60).fill('ok'));
     assert.equal(entries().length, 0);
   });
+  // A clock the test moves by hand: the outcome must not depend on how fast the machine answers.
+  let fakeNow = 1_000;
   await limitedSockets({ burst: 2, refillPerSecond: 20, windowMs: 60_000 }, async ({ a, ask, entries, close }) => {
     assert.deepEqual(await Promise.all([ask(a), ask(a), ask(a), ask(a)]).then((r) => r.sort()), ['ok', 'ok', REFUSED, REFUSED]);
-    await sleep(300);                                                    // 20 a second: the allowance is back, but never above the burst
+    fakeNow += 300;                                                      // 20 a second for 0.3 s is six, but the allowance never goes above the burst
     assert.deepEqual(await Promise.all([ask(a), ask(a), ask(a)]).then((r) => r.sort()), ['ok', 'ok', REFUSED]);
     assert.equal(entries().filter((e) => e.kind === 'rate-limited').length, 0, 'the window (a minute) has not ended');
     await close();
     const limited = entries().filter((e) => e.kind === 'rate-limited');
     assert.equal(limited.length, 1);
     assert.equal(limited[0].count, 3);
-  });
+  }, () => fakeNow);
 });
 
 test('E2C-SHIELD-149: a rate limit that makes no sense is refused when the service starts', async () => {
