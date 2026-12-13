@@ -1,5 +1,5 @@
 /**
- * Hybrid Credential-Securing Profile (w3c-cg/atp PR #15, commit 374122f).
+ * Hybrid Credential-Securing Profile (w3c-cg/atp PR #15, commit 0537a01).
  *
  * An ATP Trust Credential, and every BitstringStatusListCredential used to
  * verify it, carries TWO signatures and a verifier requires BOTH:
@@ -87,7 +87,7 @@ type Json = Record<string, unknown>;
 /** Stable, machine-readable reasons. Do not rename: fixtures compare on these. */
 export type HybridRejectCode =
   | 'NOT_AN_OBJECT' | 'DUPLICATE_MEMBER_NAME' | 'MALFORMED_JSON' | 'WRONG_DOCUMENT_TYPE' | 'CONTEXT_ATP_PREFIX_MISSING'
-  | 'ISSUER_NOT_STRING' | 'ISSUER_NOT_DID_ATP' | 'ISSUER_ROOT_TYPE_OR_NO_FINGERPRINTS' | 'ISSUER_DID_UNRESOLVED'
+  | 'ISSUER_NOT_STRING' | 'ISSUER_NOT_DID_ATP' | 'ISSUER_ROOT_TYPE_OR_NO_FINGERPRINTS' | 'ISSUER_PAIRWISE' | 'ISSUER_DID_UNRESOLVED'
   | 'MISSING_HYBRID_SIGNATURE' | 'MISSING_DATA_INTEGRITY_PROOF' | 'HYBRID_SIGNATURE_NOT_A_STRING' | 'PROOF_NOT_SINGLE_OBJECT'
   | 'JWS_NOT_COMPACT' | 'JWS_PAYLOAD_ATTACHED' | 'JWS_MALFORMED' | 'JWS_HEADER_HAS_JWK' | 'JWS_HEADER_MEMBERS'
   | 'JWS_WRONG_ALG' | 'JWS_WRONG_PAYLOAD_MODE' | 'JWS_BAD_CRIT' | 'JWS_WRONG_TYP'
@@ -104,7 +104,7 @@ export type HybridRejectCode =
   | 'STATUS_ENTRY_MISSING' | 'STATUS_ENTRIES_NOT_ARRAY' | 'STATUS_ENTRY_SET_INVALID'
   | 'STATUS_ENTRY_UNSUPPORTED' | 'STATUS_INDEX_INVALID' | 'STATUS_LIST_UNAVAILABLE'
   | 'STATUS_LIST_INVALID' | 'STATUS_LIST_ISSUER_MISMATCH' | 'STATUS_LIST_ID_MISMATCH' | 'STATUS_LIST_PURPOSE_MISMATCH'
-  | 'STATUS_LIST_ENCODING' | 'STATUS_LIST_NO_EXPIRY' | 'STATUS_LIST_TOO_OLD' | 'STATUS_INDEX_OUT_OF_RANGE' | 'REVOKED'
+  | 'STATUS_LIST_ENCODING' | 'STATUS_LIST_NO_EXPIRY' | 'STATUS_LIST_TOO_OLD' | 'STATUS_LIST_OLDER_THAN_RECORDED' | 'STATUS_INDEX_OUT_OF_RANGE' | 'REVOKED'
   | 'CREDENTIAL_SUSPENDED'
   | 'VERIFIER_EXCEPTION';
 
@@ -157,6 +157,15 @@ export interface HybridTrustVerifyContext extends HybridVerifyContext {
   requireStatusListExpiry?: boolean;
   /** PROFILE GAP: reject a list whose `validFrom` is older than this many seconds. */
   maxStatusListAgeSeconds?: number;
+  /**
+   * Status-list high-water mark (w3c-cg/atp PR #15 at 0537a01): the greatest `validFrom` this
+   * verifier has already accepted for a list id, or undefined if it has none. A list for that id
+   * whose `validFrom` is earlier is rejected. How the mark is stored and protected against
+   * rollback is left to the caller; the draft leaves it open.
+   */
+  statusListHighWaterMark?: (listId: string) => Promise<string | undefined> | string | undefined;
+  /** Called with a list's id and `validFrom` once the list has been accepted, so the caller can record the mark. */
+  recordStatusListValidFrom?: (listId: string, validFrom: string) => Promise<void> | void;
 }
 
 export interface HybridIssuerKeys {
@@ -648,6 +657,10 @@ async function verifyHybridOrThrow(doc: unknown, kind: HybridDocumentKind, ctx: 
   if (typeof issuerValue !== 'string') return fail('ISSUER_NOT_STRING');
   const issuer = issuerValue;
   const fingerprints = parseIssuerDid(issuer);
+  // Only a path-type did:atp with both fingerprints may issue a credential or status list under this
+  // profile; a pairwise identifier (a p_ path segment) may not. A pairwise DID's own DID Document is
+  // still verified as usual.
+  if (!isDidDocument && issuer.split(':').slice(3).some((segment) => segment.startsWith('p_'))) fail('ISSUER_PAIRWISE');
 
   // Both mechanisms are required. Nothing in the document can select a weaker profile.
   const jws = doc[HYBRID_SIGNATURE_PROPERTY];
@@ -857,6 +870,12 @@ async function statusBitIsSet(
     return fail('STATUS_LIST_ENCODING');
   }
   if (entry.index >= bits.length * 8) fail('STATUS_INDEX_OUT_OF_RANGE');
+  const listValidFrom = String(listDoc.validFrom);
+  if (ctx.statusListHighWaterMark) {
+    const recorded = await ctx.statusListHighWaterMark(entry.url);
+    if (recorded !== undefined && !(Date.parse(listValidFrom) >= Date.parse(recorded))) fail('STATUS_LIST_OLDER_THAN_RECORDED');
+  }
+  if (ctx.recordStatusListValidFrom && typeof listDoc.validFrom === 'string') await ctx.recordStatusListValidFrom(entry.url, listDoc.validFrom);
   return ((bits[entry.index >> 3] >> (7 - (entry.index & 7))) & 1) === 1;
 }
 
