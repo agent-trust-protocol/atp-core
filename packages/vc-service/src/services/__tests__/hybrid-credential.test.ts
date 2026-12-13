@@ -1,5 +1,5 @@
 /**
- * Hybrid Credential-Securing Profile (w3c-cg/atp PR #15, commit 374122f).
+ * Hybrid Credential-Securing Profile (w3c-cg/atp PR #15, commit 0537a01).
  *
  * Part 1 replays fixture set v2, written by a standalone generator that shares
  * no code with this package, and requires this verifier to agree with every
@@ -61,7 +61,7 @@ describe('PR #15 hybrid profile: fixture set v2', () => {
   type Case = {
     id: string; group: string; title: string; expected: 'ACCEPT' | 'REJECT' | 'UNDEFINED'; verifyAs: 'trust-credential' | 'status-list';
     credential: string; presentAs: 'json' | 'text'; joinSignatureParts?: boolean;
-    statusLists?: Record<string, string | null>; didDocument?: string;
+    statusLists?: Record<string, string | null>; didDocument?: string; recordedStatusListValidFrom?: Record<string, string>;
   };
   const manifest: { clock: string; authorizedIssuers: string[]; defaultStatusLists: Record<string, string>; cases: Case[] } =
     readJson(join(FIXTURES_V2, 'manifest.json'));
@@ -77,22 +77,21 @@ describe('PR #15 hybrid profile: fixture set v2', () => {
     B3j: 'ED25519_KEY_FORMAT', B3k: 'MLDSA_KEY_FORMAT',
     B4: 'ED25519_SIGNATURE_INVALID', B5: 'MLDSA_SIGNATURE_INVALID', B5r: 'ED25519_SIGNATURE_INVALID',
     H1: 'JWS_WRONG_ALG', H2: 'JWS_PAYLOAD_ATTACHED', H2b: 'JWS_HEADER_MEMBERS', H3: 'JWS_HEADER_HAS_JWK', H4: 'JWS_WRONG_TYP',
-    H5: 'JWS_HEADER_MEMBERS', H6: 'JWS_HEADER_MEMBERS',
+    H5: 'JWS_HEADER_MEMBERS', H6: 'JWS_HEADER_MEMBERS', H7: 'JWS_HEADER_MEMBERS', H8: 'JWS_HEADER_MEMBERS', H9: 'JWS_HEADER_MEMBERS',
     S1: 'MLDSA_SIGNATURE_INVALID', S2: 'MLDSA_KEY_FORMAT', S3: 'ED25519_KEY_FORMAT',
-    X1: 'PROOF_WRONG_CRYPTOSUITE', X2: 'PROOF_WRONG_PURPOSE',
-    D1: 'ISSUER_ROOT_TYPE_OR_NO_FINGERPRINTS', D2: 'ISSUER_NOT_AUTHORIZED_TRQP', D3: 'EXPIRED', D4: 'NO_EXPIRY',
+    X1: 'PROOF_WRONG_CRYPTOSUITE', X2: 'PROOF_WRONG_PURPOSE', X3: 'PROOF_NOT_SINGLE_OBJECT', X4: 'DUPLICATE_MEMBER_NAME',
+    D1: 'ISSUER_ROOT_TYPE_OR_NO_FINGERPRINTS', D2: 'ISSUER_NOT_AUTHORIZED_TRQP', D3: 'EXPIRED', D4: 'NO_EXPIRY', D5: 'ISSUER_PAIRWISE',
     C1: 'WRONG_DOCUMENT_TYPE', C2: 'SUBJECT_ID_MISSING', C3: 'TRUST_LEVEL_MISSING', C4: 'CONTEXT_ATP_PREFIX_MISSING',
     T1: 'STATUS_LIST_ISSUER_MISMATCH', T2: 'STATUS_LIST_INVALID', T3: 'STATUS_LIST_INVALID', T4: 'REVOKED',
     T5: 'STATUS_LIST_UNAVAILABLE', T6: 'STATUS_LIST_INVALID', T7: 'STATUS_LIST_INVALID',
+    T8: 'STATUS_LIST_NO_EXPIRY', T9: 'STATUS_LIST_INVALID', T10: 'STATUS_LIST_OLDER_THAN_RECORDED',
     N1: 'CREDENTIAL_SUSPENDED', N2: 'STATUS_ENTRIES_NOT_ARRAY', N3: 'STATUS_ENTRY_SET_INVALID', N4: 'STATUS_ENTRY_SET_INVALID',
     N5: 'STATUS_ENTRY_SET_INVALID', N6: 'STATUS_LIST_UNAVAILABLE', N7: 'STATUS_LIST_PURPOSE_MISMATCH',
     N8: 'STATUS_LIST_ISSUER_MISMATCH', N9: 'STATUS_INDEX_INVALID', N10: 'STATUS_ENTRY_UNSUPPORTED', N11: 'STATUS_ENTRY_UNSUPPORTED',
     N12: 'REVOKED', N13: 'STATUS_ENTRY_MISSING', N14: 'STATUS_LIST_INVALID',
-    // Gap probes: what this implementation does where the draft defines nothing.
-    G1: 'ACCEPT', // draft as written; see the freshness tests below for the hardened policy
+    // Gap probes: documented limits of the draft, and one case where it defines no outcome.
+    G1: 'ACCEPT', // first sight of an older, unexpired list: the draft accepts it; see the max-age test below
     G2: 'ACCEPT', // proof metadata is classical-only by design
-    G3: 'PROOF_NOT_SINGLE_OBJECT',
-    G4: 'DUPLICATE_MEMBER_NAME',
     G5: 'STATUS_ENTRY_SET_INVALID',
   };
 
@@ -105,11 +104,15 @@ describe('PR #15 hybrid profile: fixture set v2', () => {
       dids[override.id] = override;
     }
     const served: Record<string, string | null> = { ...manifest.defaultStatusLists, ...(c.statusLists ?? {}) };
+    const recorded = c.recordedStatusListValidFrom ?? {};
     return {
       now: new Date(manifest.clock),
       resolveDid: (did) => (unresolvable ? undefined : dids[did]),
       fetchStatusList: (url) => (served[url] ? readJson(v2File(served[url] as string)) : undefined),
       isAuthorizedIssuer: (did) => manifest.authorizedIssuers.includes(did),
+      // The draft at the pinned commit requires validUntil on every status list and a validFrom high-water mark.
+      requireStatusListExpiry: true,
+      statusListHighWaterMark: (listId) => recorded[listId],
     };
   };
 
@@ -136,7 +139,7 @@ describe('PR #15 hybrid profile: fixture set v2', () => {
 
   it('has an implementation result recorded for every case, and no stale ones', () => {
     expect(Object.keys(coreCode).sort()).toEqual(manifest.cases.map((c) => c.id).sort());
-    expect(manifest.cases.length).toBe(68);
+    expect(manifest.cases.length).toBe(75);
   });
 
   it('every fixture file matches SHA256SUMS, and nothing is missing or extra', () => {
@@ -157,11 +160,15 @@ describe('PR #15 hybrid profile: fixture set v2', () => {
     });
   }
 
-  const g1 = manifest.cases.find((c) => c.id === 'G1') as Case;
-  it('G1 hardened: a replayed list without validUntil is rejected when expiry is required', async () => {
-    expect((await run(g1, { requireStatusListExpiry: true })).code).toBe('STATUS_LIST_NO_EXPIRY');
+  it('records the validFrom of each accepted status list, for the high-water mark', async () => {
+    const seen: [string, string][] = [];
+    const p1 = manifest.cases.find((c) => c.id === 'P1') as Case;
+    const result = await run(p1, { recordStatusListValidFrom: (listId, validFrom) => { seen.push([listId, validFrom]); } });
+    expect(result.code).toBe('ACCEPT');
+    expect(seen.map(([listId]) => listId).sort()).toEqual(Object.keys(manifest.defaultStatusLists).sort());
   });
 
+  const g1 = manifest.cases.find((c) => c.id === 'G1') as Case;
   it('G1 hardened: a list older than the maximum age is rejected', async () => {
     expect((await run(g1, { maxStatusListAgeSeconds: 3600 })).code).toBe('STATUS_LIST_TOO_OLD');
   });

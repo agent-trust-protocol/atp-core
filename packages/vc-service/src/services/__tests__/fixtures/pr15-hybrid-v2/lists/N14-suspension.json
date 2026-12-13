@@ -12,6 +12,7 @@
   ],
   "issuer": "did:atp:authority.example:issuers:trust:e1_YJLQYyKvKYkjLChOeeYXEY2vIqwRjrZHHfC69x6JkTI:pq1_kSLdcbHPRLqiLtp6fsOZIJtK0rrWvptv-QiVBKvSTOU",
   "validFrom": "2026-12-01T00:00:00Z",
+  "validUntil": "2026-12-10T00:00:00Z",
   "credentialSubject": {
     "id": "https://authority.example/status/suspension/1#list",
     "type": "BitstringStatusList",
@@ -30,6 +31,6 @@
     "created": "2026-12-01T12:00:00Z",
     "verificationMethod": "did:atp:authority.example:issuers:trust:e1_YJLQYyKvKYkjLChOeeYXEY2vIqwRjrZHHfC69x6JkTI:pq1_kSLdcbHPRLqiLtp6fsOZIJtK0rrWvptv-QiVBKvSTOU#e1_YJLQYyKvKYkjLChOeeYXEY2vIqwRjrZHHfC69x6JkTI",
     "proofPurpose": "assertionMethod",
-    "proofValue": "z3oLk2qmKMqXX5KRAESbKcPEP7WYEst7N9ZMGN8QQS3VJGQCA9wxvuqNEr3dJtNKVq1zx8RRzJbEApfw4xN1iK8TG"
+    "proofValue": "zXbYXYVuqaVaQtyN2LcCr9zkBfh3kbdEG3z2RAgyUbfyYy2XjvhDetGATmUhFS2taUe6SawMV4R1EVgoDJh5RAVs"
   }
 }

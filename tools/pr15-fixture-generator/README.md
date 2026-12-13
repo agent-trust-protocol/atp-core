@@ -1,7 +1,7 @@
 # Hybrid profile fixture generator
 
 Writes fixture set v2 for the Hybrid Credential-Securing Profile
-(`w3c-cg/atp` pull request 15, commit `374122f`). The output lives in
+(`w3c-cg/atp` pull request 15, commit `0537a01`). The output lives in
 `packages/vc-service/src/services/__tests__/fixtures/pr15-hybrid-v2/`.
 
 ## Why it is separate from ATP Core
@@ -19,7 +19,7 @@ mistake; it does not make the fixtures independent.
 | File | What it is |
 | --- | --- |
 | `extract_requirements.py` | Pulls every sentence with an RFC 2119 keyword out of the draft's Trust Credential section. No judgement involved. |
-| `requirements.json` | Its output for the pinned draft commit: 34 requirements, each with the SHA-256 of its text. |
+| `requirements.json` | Its output for the pinned draft commit: 43 requirements, each with the SHA-256 of its text. |
 | `coverage-notes.json` | Requirements with no rejecting case, each with the reason. |
 | `generate.py` | The generator. Holds the case table: what each case changes, the verdict the draft gives, and the requirements it exercises. |
 | `requirements.txt` | Hash-pinned Python dependencies. |
