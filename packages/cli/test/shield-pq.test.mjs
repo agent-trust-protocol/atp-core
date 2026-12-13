@@ -178,3 +178,71 @@ test('E2C-SHIELD-136: --expect-did fails a trail signed by any other identity', 
     assert.ok(wrong.problems.some((p) => p.includes('expected')));
   } finally { s.cleanup(); }
 });
+
+// Findings from the independent agent review of 2026-12-13 (F01, F02, F04).
+
+test('E2C-SHIELD-137: a record with an undefined field still verifies (review F01)', async () => {
+  const s = sandbox();
+  try {
+    s.run(['identity', 'create']);
+    const { recordDecision, verifyAudit } = await import('../src/audit.mjs');
+    const old = process.env.ATP_HOME;
+    process.env.ATP_HOME = s.home;
+    try {
+      await recordDecision({ kind: 'decision', decision: 'deny', tool: 'Read', event: undefined, toolUseId: undefined, nested: { a: undefined, b: [undefined, 1] } });
+      await recordDecision({ kind: 'decision', decision: 'allow', tool: 'Read' });
+      const verify = await verifyAudit();
+      assert.deepEqual(verify.problems, []);
+      assert.equal(verify.pqSigned, 2);
+    } finally { if (old === undefined) delete process.env.ATP_HOME; else process.env.ATP_HOME = old; }
+  } finally { s.cleanup(); }
+});
+
+test('E2C-SHIELD-138: a classical-only record signed by a key its DID does not name is rejected, and --expect-did rejects unsigned records (review F02)', async () => {
+  const s = sandbox();
+  try {
+    s.run(['identity', 'create']);
+    const id = s.identity();
+    const forger = await DidAtp.generate('localhost', ['forger']);
+    const forged = await classicalEntry({ did: id.did, ed25519: { publicKey: b64(forger.keyPair.ed25519.publicKey), secretKey: b64(forger.keyPair.ed25519.secretKey) } }, 'genesis');
+    mkdirSync(s.home, { recursive: true });
+    s.write([forged]);
+    const plain = s.json(['audit', 'verify']);
+    assert.equal(plain.ok, false);
+    assert.ok(plain.problems.some((p) => p.includes('line 1') && p.includes('DID')));
+    assert.equal(s.json(['audit', 'verify', '--expect-did', id.did]).ok, false);
+    // An unsigned, correctly chained record cannot satisfy --expect-did.
+    const body = { v: 1, ts: new Date().toISOString(), kind: 'decision', decision: 'allow', tool: 'Read', prev: 'genesis' };
+    s.write([{ ...body, hash: bodyHash(body) }]);
+    assert.equal(s.json(['audit', 'verify']).ok, true);
+    const strict = s.json(['audit', 'verify', '--expect-did', id.did]);
+    assert.equal(strict.ok, false);
+    assert.ok(strict.problems.some((p) => p.includes('line 1') && p.includes('unsigned')));
+  } finally { s.cleanup(); }
+});
+
+test('E2C-SHIELD-139: a torn last line does not swallow the next record or hide a re-anchored chain (review F04)', async () => {
+  const s = sandbox();
+  try {
+    s.run(['identity', 'create']);
+    s.decide(2);
+    const raw = readFileSync(join(s.home, 'audit.jsonl'), 'utf8');
+    // A write cut short: half a record and no newline, as a full disk leaves it.
+    writeFileSync(join(s.home, 'audit.jsonl'), `${raw}{"v":1,"ts":"2026-12-13T00:00:00.000Z","kind":"decis`);
+    s.decide(1);
+    const lines = readFileSync(join(s.home, 'audit.jsonl'), 'utf8').trim().split('\n');
+    assert.equal(lines.length, 4, 'the new record is on its own line');
+    const last = JSON.parse(lines[3]);
+    const second = JSON.parse(lines[1]);
+    assert.equal(last.prev, second.hash, 'the new record chains to the last good record, not to genesis');
+    const verify = s.json(['audit', 'verify']);
+    assert.equal(verify.ok, false);
+    assert.ok(verify.problems.some((p) => p.includes('line 3') && p.includes('not valid JSON')));
+    // A record after an invalid line that restarts the chain is reported, not skipped.
+    const entries = lines.slice(0, 2).map((l) => JSON.parse(l));
+    const restart = await classicalEntry(s.identity(), 'genesis');
+    writeFileSync(join(s.home, 'audit.jsonl'), `${JSON.stringify(entries[0])}\nnot json\n${JSON.stringify(restart)}\n`);
+    const broken = s.json(['audit', 'verify']);
+    assert.ok(broken.problems.some((p) => p.includes('line 3') && p.includes('chain broken')));
+  } finally { s.cleanup(); }
+});
