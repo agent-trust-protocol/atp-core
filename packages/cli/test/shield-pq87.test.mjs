@@ -645,3 +645,21 @@ test('E2C-SHIELD-167: the administrator\'s declaration may pin the audit key; th
     assert.deepEqual(JSON.parse(declarationText({ accounts, layout, auditKey: { alg: 'ML-DSA-87', fingerprint: fp } })).auditKey, { alg: 'ML-DSA-87', fingerprint: fp });
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+test('E2C-SHIELD-168: the downgrade and second-key rules follow the identity\'s keys, not the spelling of its DID (attack A03)', async () => {
+  const s = tripleSandbox(2);
+  try {
+    const id = s.identity();
+    const entries = s.read();
+    // Same keys, DID re-spelled in its name part: the fingerprints at the end still match, so the record's keys still "belong" to it.
+    const parts = id.did.split(':');
+    parts[parts.length - 3] = `${parts[parts.length - 3]}x`;
+    const respelled = { ...id, did: parts.join(':') };
+    assert.notEqual(respelled.did, id.did);
+    const two = await resign({ v: 1, ts: new Date().toISOString(), kind: 'decision', decision: 'allow', tool: 'Read', sigAlg: HYBRID, prev: entries[1].hash }, respelled, null);
+    s.write([...entries, two]);
+    const verify = s.json(['audit', 'verify']);
+    assert.equal(verify.ok, false, 'a two-signature record from the same keys is still a downgrade');
+    assert.ok(hasProblem(verify, 3, 'downgrade'), String(verify.problems));
+  } finally { s.cleanup(); }
+});

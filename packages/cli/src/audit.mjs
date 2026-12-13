@@ -421,7 +421,11 @@ export async function verifyAudit({ requirePq = false, expectDid = null, require
   let hybridStarted = false;
   let pq87Signed = 0;
   const statements = new Map(); // statement hash -> valid key statement seen so far in this trail
-  const pq87KeyOf = new Map(); // DID -> fingerprint of the ML-DSA-87 key it first signed with in this trail
+  // The identity's two DID-named public keys -> fingerprint of the ML-DSA-87 key it first signed with in this trail.
+  // Keyed by the keys themselves, not by the DID text: the DID's name part can be re-spelled without changing
+  // the keys, and the rules below must follow the signer, not the spelling.
+  const pq87KeyOf = new Map();
+  const signerKeys = (e) => (typeof e.signer === 'string' && typeof e.pqSigner === 'string' ? `${e.signer}|${e.pqSigner}` : undefined);
   const signerDids = new Set();
   for (const { line, entry } of eachEntry(blockBytes)) {
     total += 1;
@@ -482,16 +486,16 @@ export async function verifyAudit({ requirePq = false, expectDid = null, require
         else if (!verifyMlDsa87Signature(entry.hash, statement.publicKey, entry.pq87Sig)) problems.push(`line ${line}: invalid ${ML_DSA_87} signature`);
         else {
           const fingerprint = mlDsa87Fingerprint(statement.publicKey);
-          const first = pq87KeyOf.get(entry.did);
+          const first = pq87KeyOf.get(signerKeys(entry));
           if (first !== undefined && first !== fingerprint) problems.push(`line ${line}: a second ${ML_DSA_87} key (${fingerprint}) for an identity that already signed with ${first}`);
           else {
-            pq87KeyOf.set(entry.did, fingerprint);
+            pq87KeyOf.set(signerKeys(entry), fingerprint);
             pq87Fingerprint = fingerprint;
             pq87Signed += 1;
           }
         }
       }
-    } else if (entry.did !== undefined && pq87KeyOf.has(entry.did)) {
+    } else if (signerKeys(entry) !== undefined && pq87KeyOf.has(signerKeys(entry))) {
       problems.push(`line ${line}: downgrade: no ${ML_DSA_87} signature from an identity that had started signing with one`);
     } else if (requireMlDsa87 || expectMlDsa87) {
       problems.push(`line ${line}: no ${ML_DSA_87} signature`);
