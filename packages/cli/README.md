@@ -147,6 +147,33 @@ atp audit verify --expect-did <did:atp:…>  # fail unless every signed entry wa
 
 The post-quantum check is only as strong as your knowledge of who should have signed. `audit verify` prints the signing identifier; compare it with the one `atp identity` showed when the identity was created, or pass it with `--expect-did`. A hybrid entry is about 7.7 KB, most of it the ML-DSA-65 signature and public key.
 
+### Optional third signature: ML-DSA-87
+
+ML-DSA-65 is the default and stays the default. If you want each entry also signed with ML-DSA-87 (FIPS 204, the largest parameter set), switch it on once per identity:
+
+```bash
+atp identity add-key ml-dsa-87    # adds the key; prints its fingerprint
+atp identity show                 # prints the fingerprint again (the "ml-dsa-87" line)
+```
+
+Nothing changes until you run this, and the `did:atp` identifier does not change when you do. The identifier only names an Ed25519 and an ML-DSA-65 key, so the new key is tied to the identity by a **key statement**: a small object naming the identifier, the algorithm, the ML-DSA-87 public key and a creation time, signed with both of the identity's existing keys. From then on every entry carries three signatures over the same hash (`sig`, `pqSig`, `pq87Sig`) and declares `sigAlg: "Ed25519+ML-DSA-65+ML-DSA-87"` inside the hashed entry.
+
+The key statement is about 8 KB, so it is not repeated in every entry. Each three-signature entry holds the statement's SHA-256 (`pq87Stmt`), and the full statement (`keyStatement`) is written into the first three-signature entry after any entry that does not already refer to it: in practice once per trail. The trail still verifies from the file alone. An entry with three signatures is about 14 KB (about 22 KB for the one that holds the statement), against about 7.7 KB with two.
+
+`atp audit verify` then requires, for every such entry: all three signatures valid; a key statement, at or before that entry in the trail, made for the entry's own identifier and signed by both keys the identifier names; and the ML-DSA-87 signature valid under the key in that statement. An entry that declares ML-DSA-87 without the third signature fails. ML-DSA-65 keys and signatures are never accepted as ML-DSA-87, or the reverse. Once an identity has signed with three, a later entry of its with two is reported as a downgrade, and so is an entry under a different ML-DSA-87 key (replacing the key is not supported). The result reports how many entries carry the signature (`pq87Signed`) and the fingerprints of the keys used.
+
+```bash
+atp audit verify --require-ml-dsa-87               # fail unless every entry has a valid ML-DSA-87 signature
+atp audit verify --expect-ml-dsa-87 <fingerprint>  # ...and unless it is from the key with this fingerprint
+```
+
+What this adds, exactly:
+- **Without `--expect-ml-dsa-87`, nothing beyond ML-DSA-65.** The link from the identity to the ML-DSA-87 key is an Ed25519 signature and an ML-DSA-65 signature. Someone who can forge both can write a key statement for a key of their own and re-sign a whole trail with it, and that trail verifies, including with `--require-ml-dsa-87` and `--expect-did`. The third signature is then only a second, independent check against mistakes.
+- **With `--expect-ml-dsa-87 <fingerprint>`, the check no longer rests on Ed25519 or ML-DSA-65**, as long as you got the fingerprint (SHA-256 of the public key, base64url) from somewhere the signer of the trail could not change: written down when the key was added, or from the administrator's declaration below. Every entry must then carry a valid signature from that one key; entries without one fail.
+- It does not change who holds the keys, and it does not prevent deleting the file or cutting off its most recent entries.
+- Version 0.2.1 and earlier, and any other verifier that does not know these fields, will reject three-signature entries rather than accept them as two-signature ones.
+- This is an option for people who want the larger parameter set. It is not a statement of conformance to any procurement or national security profile.
+
 There are two kinds of entry:
 - **`decision`**: ATP's authorization decision, made before the call. `enforcement` says what happened to it: `deferred_to_runtime` (ATP allowed it; Claude Code's own permissions still decide), `ask_user`, `deny` or `blocked`. A decision is not evidence that the tool ran.
 - **`outcome`**: what Claude Code later reported through `PostToolUse` (`succeeded`) or `PostToolUseFailure` (`failed`, `interrupted`), linked to the decision by `toolUseId`. It is the runtime's report, not an independent observation of the effect, and it is absent when Claude Code's own permissions stopped the call.
@@ -172,6 +199,14 @@ sudo atp service uninstall     # keeps the audit trail
 ```
 
 The installer creates a service account (`atpd`) that holds the policy, key and audit trail; an administrator-owned copy of this CLI; one socket directory per enrolled account; a systemd unit; and Claude Code managed-settings hooks. Each tool call is sent to the service, which decides, signs and records it. If the service does not answer, the tool call is blocked.
+
+**Pinning the service's ML-DSA-87 audit key (optional).** If the service identity has an ML-DSA-87 key (`atp identity add-key ml-dsa-87`, run as the service account with its `ATP_HOME`), an administrator can record its fingerprint in the declaration, `/etc/atp/service.json`, which only an administrator can write:
+
+```json
+"auditKey": { "alg": "ML-DSA-87", "fingerprint": "<as printed by atp identity>" }
+```
+
+The installer never writes this field; it keeps one that is already there when it is run again. The field is checked when the declaration is read (a malformed one makes the declaration invalid, which blocks guarded tool calls until it is corrected) and `atp service status` shows it. Nothing reads it automatically during verification yet: pass the value yourself, `atp audit verify --expect-ml-dsa-87 <fingerprint>`. This part has unit tests only (`test/shield-pq87.test.mjs`); it has not been exercised on an installed service.
 
 ### What it is claimed to do, and on what evidence
 

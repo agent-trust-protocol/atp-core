@@ -23,6 +23,29 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   category 5; 2592-byte public key, 4627-byte signature, empty context).
   Additive only: the did:atp v2 identifier and the hybrid key pair stay ML-DSA-65.
   ML-DSA-65 material is never accepted as ML-DSA-87 or the reverse.
+- **ATP CLI: ML-DSA-87 as an optional third audit signature (not released).**
+  Off by default; ML-DSA-65 stays the default and an identity that does not
+  switch it on writes exactly the records it wrote before. `atp identity
+  add-key ml-dsa-87` adds an ML-DSA-87 key to the identity file and a key
+  statement for it signed with both existing keys (Ed25519 and ML-DSA-65). The
+  did:atp identifier does not change. Records are then signed with all three
+  keys (`sigAlg: Ed25519+ML-DSA-65+ML-DSA-87`, new field `pq87Sig`); each
+  refers to the statement by hash (`pq87Stmt`) and the full statement
+  (`keyStatement`) is stored once per run of such records, so the trail
+  verifies from the file alone. A three-signature record is about 14 KB.
+  `atp audit verify` requires all three signatures and a valid statement for
+  such records, rejects a later two-signature record or a second ML-DSA-87 key
+  from the same identity, and reports `pq87Signed`. New flags:
+  `--require-ml-dsa-87` and `--expect-ml-dsa-87 <fingerprint>`. The service
+  declaration accepts an optional administrator-written
+  `auditKey: { alg, fingerprint }`, validated and shown by `atp service
+  status`; the installer does not create it.
+  Limit: the link from the identity to the ML-DSA-87 key is an Ed25519 and an
+  ML-DSA-65 signature, so the chain is no stronger than ML-DSA-65 unless the
+  reader pins the ML-DSA-87 fingerprint with `--expect-ml-dsa-87`. Older CLI
+  versions reject three-signature records. Tests: `packages/cli/test/shield-pq87.test.mjs`
+  (E2C-SHIELD-150 to 167). No claim of conformance to any external security
+  profile is made.
 
 ### Fixed
 - **ATP CLI (Shield service hardening, not released): an audit record is whole or absent, and the service socket is rate limited.**

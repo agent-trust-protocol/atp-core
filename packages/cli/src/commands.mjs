@@ -5,7 +5,7 @@ import { doctor } from './doctor.mjs';
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { BUILTIN_PROFILES, evaluateActionWithProfile } from 'atp-profiles';
-import { createIdentity, describeIdentity } from './identity.mjs';
+import { addMlDsa87Key, createIdentity, describeIdentity } from './identity.mjs';
 import { readEntries, verifyAudit } from './audit.mjs';
 import { loadSettings, setUserProfile } from './settings.mjs';
 import { claudeStatus, effectiveDecision, installClaude, uninstallClaude } from './guard-claude.mjs';
@@ -22,6 +22,7 @@ export const COMMANDS = [
   ['init [name]', 'Create a starter agent project (runs create-atp-agent)'],
   ['identity create [--name n] [--domain d] [--force]', 'Create a local did:atp identity (hybrid Ed25519 + ML-DSA-65)'],
   ['identity show', 'Show the local identity (public keys only)'],
+  ['identity add-key ml-dsa-87', 'Optional: add an ML-DSA-87 key, so audit records carry a third signature'],
   ['profile list', 'List built-in ATP profiles'],
   ['profile show <id>', 'Show a profile\'s controls and state policies'],
   ['profile check <tool|category> [--state s] [--profile p]', 'What the active profile decides for an action'],
@@ -34,6 +35,7 @@ export const COMMANDS = [
   ['service status', 'Show whether the experimental ATP service is installed and who is enrolled'],
   ['audit [--limit n]', 'Show recent guard decisions'],
   ['audit verify [--require-pq] [--expect-did <did>]', 'Verify the audit chain and its Ed25519 and ML-DSA-65 signatures'],
+  ['audit verify [--require-ml-dsa-87] [--expect-ml-dsa-87 <fingerprint>]', 'Also require an ML-DSA-87 signature on every record, optionally from one pinned key'],
   ['version', 'Show the CLI version'],
 ];
 
@@ -47,7 +49,7 @@ export function parseArgs(tokens) {
     const token = tokens[i];
     if (!token.startsWith('--')) { positional.push(token); continue; }
     const [name, inline] = token.slice(2).split(/=(.*)/s, 2);
-    const takesValue = ['name', 'domain', 'state', 'profile', 'scope', 'read', 'write', 'limit', 'user', 'expect-did'].includes(name);
+    const takesValue = ['name', 'domain', 'state', 'profile', 'scope', 'read', 'write', 'limit', 'user', 'expect-did', 'expect-ml-dsa-87'].includes(name);
     const value = takesValue ? (inline ?? tokens[(i += 1)]) : true;
     if (takesValue && (value === undefined || value === '')) throw new Error(`--${name} needs a value`);
     if (name === 'read' || name === 'write' || name === 'user') (flags[name] ??= []).push(value);
@@ -172,6 +174,8 @@ async function service(positional, flags) {
       if (!status.supported) return ok(c.dim('The ATP service is available on Linux only for now.'), status);
       const text = [
         `${status.declared ? c.green('●') : c.dim('○')} service ${status.declared ? 'declared' : 'not installed'} ${c.dim(status.declaration)}`,
+        ...(status.auditKey ? [`  audit key pinned by the administrator: ${status.auditKey.alg} ${status.auditKey.fingerprint} ${c.dim('(check a trail against it: atp audit verify --expect-ml-dsa-87 <fingerprint>)')}`] : []),
+        ...(status.declarationProblem ? [c.red(`  ${status.declarationProblem}`)] : []),
         ...status.enrolled.map((u) => `  ${u.listening ? c.green('●') : c.red('○')} ${u.name ?? u.uid} ${c.dim(u.socket)}${u.listening ? '' : c.red('  not listening: tool calls for this account are blocked')}`),
       ].join('\n');
       return ok(text, status);
@@ -215,9 +219,11 @@ async function service(positional, flags) {
 
 async function audit(positional, flags) {
   if (positional[0] === 'verify') {
-    const result = await verifyAudit({ requirePq: Boolean(flags['require-pq']), expectDid: flags['expect-did'] ?? null });
+    const result = await verifyAudit({ requirePq: Boolean(flags['require-pq']), expectDid: flags['expect-did'] ?? null, requireMlDsa87: Boolean(flags['require-ml-dsa-87']), expectMlDsa87: flags['expect-ml-dsa-87'] ?? null });
+    // Shown only when the trail has such signatures, so output for everyone else is unchanged.
+    const pq87 = result.pq87Signed > 0 ? ` · ML-DSA-87: ${result.mlDsa87 === 'all' ? 'all records' : `${result.pq87Signed} of ${result.entries} records`}, key ${result.pq87Fingerprints.join(', ')}` : '';
     const text = result.ok
-      ? `${c.green('✓')} ${result.entries} entries (${result.decisions} decisions, ${result.outcomes} outcomes) · chain intact · ${result.signed} signed, ${result.unsigned} unsigned · post-quantum (ML-DSA-65): ${result.postQuantum === 'all' ? 'all records' : result.postQuantum === 'partial' ? `${result.pqSigned} of ${result.entries} records` : 'none'}${result.signerDids.length ? ` · signer ${result.signerDids.join(', ')}` : ''} · key custody: ${result.keyCustody}`
+      ? `${c.green('✓')} ${result.entries} entries (${result.decisions} decisions, ${result.outcomes} outcomes) · chain intact · ${result.signed} signed, ${result.unsigned} unsigned · post-quantum (ML-DSA-65): ${result.postQuantum === 'all' ? 'all records' : result.postQuantum === 'partial' ? `${result.pqSigned} of ${result.entries} records` : 'none'}${pq87}${result.signerDids.length ? ` · signer ${result.signerDids.join(', ')}` : ''} · key custody: ${result.keyCustody}`
       : [`${c.red('✗')} audit verification failed`, ...result.problems.map((p) => `  ${p}`)].join('\n');
     return { ok: result.ok, text, data: result };
   }
@@ -257,9 +263,22 @@ export async function runCommand(tokens, { cwd = process.cwd() } = {}) {
         if (positional[0] === 'show' || positional.length === 0) {
           const identity = describeIdentity();
           if (!identity) return ok(c.dim('No identity yet. Run: identity create'), { identity: null });
-          return ok(kv([['did', c.bold(identity.did)], ['created', identity.created], ['e1', identity.e1Fingerprint], ['pq1', identity.pq1Fingerprint], ['stored', `${identity.file} (${identity.fileMode}${identity.ownerOnly ? '' : c.red(' · readable by others!')})`]]), identity);
+          return ok(kv([['did', c.bold(identity.did)], ['created', identity.created], ['e1', identity.e1Fingerprint], ['pq1', identity.pq1Fingerprint], ...(identity.mlDsa87Fingerprint ? [['ml-dsa-87', `${identity.mlDsa87Fingerprint} ${c.dim('(fingerprint; pin it with: atp audit verify --expect-ml-dsa-87)')}`]] : []), ['signs', identity.signs], ['stored', `${identity.file} (${identity.fileMode}${identity.ownerOnly ? '' : c.red(' · readable by others!')})`]]), identity);
         }
-        return fail('usage: identity create | identity show');
+        if (positional[0] === 'add-key') {
+          if (positional[1] !== 'ml-dsa-87' || positional.length !== 2) return fail('usage: identity add-key ml-dsa-87');
+          const identity = await addMlDsa87Key();
+          return ok([
+            `${c.green('✓')} added an ML-DSA-87 key to ${c.bold(identity.did)}`,
+            kv([
+              ['fingerprint', identity.mlDsa87Fingerprint],
+              ['signs', `${identity.signs} (every audit record from now on)`],
+              ['identifier', 'unchanged; an Ed25519 and an ML-DSA-65 signature tie the new key to it'],
+              ['note', 'Keep the fingerprint somewhere the signing account cannot change, and check trails with: atp audit verify --expect-ml-dsa-87 <fingerprint>'],
+            ]),
+          ].join('\n'), identity);
+        }
+        return fail('usage: identity create | identity show | identity add-key ml-dsa-87');
       case 'profile':
         if (positional[0] === 'list' || positional.length === 0) {
           const active = loadSettings(cwd).profile;

@@ -17,7 +17,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BUILTIN_PROFILES } from 'atp-profiles';
 import { installClaude, managedSettingsFile, serviceHookCommand, uninstallClaude } from '../guard-claude.mjs';
-import { DECLARATION_VERSION, SERVICE_ACCOUNT, serviceLayout, socketFor } from './layout.mjs';
+import { DECLARATION_VERSION, SERVICE_ACCOUNT, parseAuditKey, readServiceDeclaration, serviceLayout, socketFor } from './layout.mjs';
 
 export class InstallError extends Error {}
 
@@ -103,10 +103,11 @@ export function tmpfilesText({ accounts, layout }) {
   return `# ATP service socket directories. Written by: atp service install\n${lines.join('\n')}\n`;
 }
 
-export function declarationText({ accounts, layout }) {
+/** `auditKey` is only ever one an administrator already put in the declaration; the installer does not create it. */
+export function declarationText({ accounts, layout, auditKey = null }) {
   const users = {};
   for (const account of accounts) users[account.uid] = { name: account.name, socket: socketFor(account.uid, layout.runDir) };
-  return `${JSON.stringify({ version: DECLARATION_VERSION, users }, null, 2)}\n`;
+  return `${JSON.stringify({ version: DECLARATION_VERSION, users, ...(auditKey ? { auditKey } : {}) }, null, 2)}\n`;
 }
 
 /**
@@ -158,6 +159,19 @@ export function applyInstall(plan, { start = true, log = () => {} } = {}) {
   const step = (text) => { done.push(text); log(text); };
   const must = (result, what) => { if (!result.ok) throw new InstallError(`${what} failed: ${(result.stderr || result.stdout).trim() || `exit ${result.status}`}`); };
 
+  // 0. Before anything is changed: an administrator's audit key pin in an existing declaration is
+  // carried over as it is. The installer never creates one, and refuses to drop a damaged one silently.
+  let previous = null;
+  let auditKey = null;
+  if (existsSync(layout.declaration)) {
+    try { previous = JSON.parse(readFileSync(layout.declaration, 'utf8')); } catch { /* unreadable: replaced in step 4 */ }
+    try {
+      auditKey = parseAuditKey(previous?.auditKey ?? undefined, layout.declaration);
+    } catch (error) {
+      throw new InstallError(`${error.message}. Correct or remove auditKey in that file, then run the installer again.`);
+    }
+  }
+
   // 1. Service account.
   let service = lookupAccount(SERVICE_ACCOUNT);
   if (!service) {
@@ -205,7 +219,7 @@ export function applyInstall(plan, { start = true, log = () => {} } = {}) {
   const merged = new Map();
   if (existsSync(layout.declaration)) {
     try {
-      for (const [id, entry] of Object.entries(JSON.parse(readFileSync(layout.declaration, 'utf8')).users ?? {})) {
+      for (const [id, entry] of Object.entries(previous?.users ?? {})) {
         const account = typeof entry?.name === 'string' ? lookupAccount(entry.name) : null;
         if (account && String(account.uid) === id) merged.set(account.uid, account);
       }
@@ -213,7 +227,7 @@ export function applyInstall(plan, { start = true, log = () => {} } = {}) {
   }
   for (const account of accounts) merged.set(account.uid, account);
   const enrolled = [...merged.values()].sort((a, b) => a.uid - b.uid);
-  writeFileSync(layout.declaration, declarationText({ accounts: enrolled, layout }), { mode: 0o644 });
+  writeFileSync(layout.declaration, declarationText({ accounts: enrolled, layout, auditKey }), { mode: 0o644 });
   chownSync(layout.declaration, 0, 0);
   chmodSync(layout.declaration, 0o644);
   step(`enrolled: ${enrolled.map((a) => a.name).join(', ')} (${layout.declaration})`);
@@ -292,8 +306,14 @@ export function serviceStatus({ os = process.platform } = {}) {
   if (!layout) return { supported: false };
   let enrolled = [];
   try { enrolled = Object.entries(JSON.parse(readFileSync(layout.declaration, 'utf8')).users ?? {}).map(([id, e]) => ({ uid: Number(id), name: e.name ?? null, socket: e.socket, listening: existsSync(e.socket) })); } catch { /* not declared */ }
+  // The pin is shown only from a declaration that passes the same checks the hook applies.
+  let auditKey = null;
+  let declarationProblem = null;
+  try { auditKey = readServiceDeclaration({ file: layout.declaration })?.auditKey ?? null; } catch (error) { declarationProblem = error.message; }
   return {
     supported: true,
+    auditKey,
+    declarationProblem,
     declared: existsSync(layout.declaration),
     declaration: layout.declaration,
     unit: existsSync(layout.unit) ? layout.unit : null,
