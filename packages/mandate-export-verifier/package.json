@@ -1,0 +1,33 @@
+{
+  "name": "@atpdeveloper/mandate-export-verifier",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "EXPERIMENTAL independent verifier for ATP mandate authority exports (atp.mandate-authority-export.v1). Reads one bundle and one pinned attestation key; no database, no network.",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "bin": {
+    "atp-verify-export": "dist/cli.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "clean": "rm -rf dist"
+  },
+  "dependencies": {
+    "@noble/hashes": "^2.2.0",
+    "@noble/post-quantum": "^0.6.1"
+  },
+  "devDependencies": {
+    "@types/node": "^18.0.0",
+    "typescript": "^5.0.0"
+  },
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/agent-trust-protocol/atp-core.git",
+    "directory": "packages/mandate-export-verifier"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

@@ -164,8 +164,10 @@ Every block writes `{"action":"block","message":"ATP: ..."}` and **exits with co
 | --- | --- | --- |
 | `read_file` | `filesystem` (read) | `path` |
 | `write_file` | `filesystem` (write) | `path` |
-| `patch` | `filesystem` (write) | `path` |
+| `patch` | `filesystem` (write) | `path`, and every target in a V4A `patch` body |
 | `terminal` | `shell` | — |
+
+`patch` can also carry a V4A body (`*** Begin Patch` … `*** End Patch`) whose `*** Add File:`, `*** Update File:`, `*** Delete File:` and `*** Move File: a -> b` headers name their own files. The hook scopes **every** header target (both ends of a move) against the write roots, in addition to `path` when present, and blocks the call if any target is out of scope. Headers are collected from every line of the body, including lines outside the Begin/End markers. A body that names no file, has a header without a usable target, or contains control characters or Unicode whitespace on which Python and JavaScript parsing disagree is blocked. Paths starting with `~` are blocked for all file tools, because Hermes expands them with a home directory the hook cannot see. A custom filesystem write tool can declare its V4A argument with `"patchArg"`.
 
 Every tool reaches this hook. To permit another tool, map it explicitly after
 reviewing its capabilities. Do not map a general interpreter to a harmless

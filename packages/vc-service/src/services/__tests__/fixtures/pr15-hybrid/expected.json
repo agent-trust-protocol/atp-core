@@ -1,0 +1,366 @@
+{
+  "clock": "2026-12-03T00:00:00.000Z",
+  "issuerDid": "did:atp:authority.example:issuers:trust:e1_HfNOxEsxmV6NREdI6cWJyhZoySV2o5wx8MgMY7FHITk:pq1_wS8LThlU7gcUDKA9GlFujZvid1SGNm-gP3d7nHQINjc",
+  "results": [
+    {
+      "id": "P1",
+      "group": "positive",
+      "title": "Valid Trust Credential with valid status list",
+      "expected": "ACCEPT",
+      "actual": "ACCEPT",
+      "detail": "",
+      "verdict": "pass",
+      "sample": "samples/P1.json"
+    },
+    {
+      "id": "P2",
+      "group": "positive",
+      "title": "Valid status-list credential verified on its own",
+      "expected": "ACCEPT",
+      "actual": "ACCEPT",
+      "detail": "",
+      "verdict": "pass",
+      "sample": "samples/P2.json"
+    },
+    {
+      "id": "B1",
+      "group": "brief",
+      "title": "Missing ML-DSA-65 signature (attachment deleted, Ed25519 proof left as issued)",
+      "expected": "MISSING_HYBRID_SIGNATURE",
+      "actual": "MISSING_HYBRID_SIGNATURE",
+      "detail": "MISSING_HYBRID_SIGNATURE",
+      "verdict": "pass",
+      "sample": "samples/B1.json"
+    },
+    {
+      "id": "B1b",
+      "group": "brief",
+      "title": "Classical-only credential: no ML-DSA attachment, fresh valid Ed25519 proof",
+      "expected": "MISSING_HYBRID_SIGNATURE",
+      "actual": "MISSING_HYBRID_SIGNATURE",
+      "detail": "MISSING_HYBRID_SIGNATURE",
+      "verdict": "pass",
+      "sample": "samples/B1b.json"
+    },
+    {
+      "id": "B1c",
+      "group": "brief",
+      "title": "Missing Ed25519 Data Integrity proof (ML-DSA attachment present)",
+      "expected": "MISSING_DATA_INTEGRITY_PROOF",
+      "actual": "MISSING_DATA_INTEGRITY_PROOF",
+      "detail": "MISSING_DATA_INTEGRITY_PROOF",
+      "verdict": "pass",
+      "sample": "samples/B1c.json"
+    },
+    {
+      "id": "B2",
+      "group": "brief",
+      "title": "Changed content (trustLevel verified -> enterprise), nothing re-signed",
+      "expected": "BOTH_SIGNATURES_INVALID",
+      "actual": "BOTH_SIGNATURES_INVALID",
+      "detail": "BOTH_SIGNATURES_INVALID",
+      "verdict": "pass",
+      "sample": "samples/B2.json"
+    },
+    {
+      "id": "B3a",
+      "group": "brief",
+      "title": "Unauthorized key: Ed25519 key no longer in issuer assertionMethod",
+      "expected": "ED25519_KEY_NOT_IN_ASSERTION_METHOD",
+      "actual": "ED25519_KEY_NOT_IN_ASSERTION_METHOD",
+      "detail": "ED25519_KEY_NOT_IN_ASSERTION_METHOD",
+      "verdict": "pass",
+      "sample": "samples/B3a.json"
+    },
+    {
+      "id": "B3b",
+      "group": "brief",
+      "title": "Unauthorized key: ML-DSA-65 key no longer in issuer assertionMethod",
+      "expected": "MLDSA_KEY_NOT_IN_ASSERTION_METHOD",
+      "actual": "MLDSA_KEY_NOT_IN_ASSERTION_METHOD",
+      "detail": "MLDSA_KEY_NOT_IN_ASSERTION_METHOD",
+      "verdict": "pass",
+      "sample": "samples/B3b.json"
+    },
+    {
+      "id": "B3c",
+      "group": "brief",
+      "title": "Unauthorized key: credential names issuer A but both signatures come from another DID's keys",
+      "expected": "ED25519_KEY_NOT_ISSUERS",
+      "actual": "ED25519_KEY_NOT_ISSUERS",
+      "detail": "ED25519_KEY_NOT_ISSUERS: did:atp:evil.example:issuers:trust:e1__79lChbClWMTXwqBIX-g3FsvdEgpm-LvmDtbBZsj8aA:pq1_PZiXDDeQY1Jy4b7GI3Y1MIUhj0exOoJy_hYnlOmnKDE#e1__79lChbClWMTXwqBIX-g3FsvdEgpm-LvmDtbBZsj8aA",
+      "verdict": "pass",
+      "sample": "samples/B3c.json"
+    },
+    {
+      "id": "B3d",
+      "group": "brief",
+      "title": "Unauthorized key: rogue key pair injected into issuer DID Document under the issuer's own id",
+      "expected": "ED25519_KEY_NOT_BOUND_TO_DID",
+      "actual": "ED25519_KEY_NOT_BOUND_TO_DID",
+      "detail": "ED25519_KEY_NOT_BOUND_TO_DID",
+      "verdict": "pass",
+      "sample": "samples/B3d.json"
+    },
+    {
+      "id": "B3e",
+      "group": "brief",
+      "title": "Unauthorized key: genuine Ed25519 key, rogue ML-DSA-65 key injected into DID Document",
+      "expected": "MLDSA_KEY_NOT_BOUND_TO_DID",
+      "actual": "MLDSA_KEY_NOT_BOUND_TO_DID",
+      "detail": "MLDSA_KEY_NOT_BOUND_TO_DID",
+      "verdict": "pass",
+      "sample": "samples/B3e.json"
+    },
+    {
+      "id": "B4",
+      "group": "brief",
+      "title": "Wrong order: Ed25519 proof created before the ML-DSA-65 signature was attached",
+      "expected": "ED25519_SIGNATURE_INVALID",
+      "actual": "ED25519_SIGNATURE_INVALID",
+      "detail": "ED25519_SIGNATURE_INVALID",
+      "verdict": "pass",
+      "sample": "samples/B4.json"
+    },
+    {
+      "id": "B5",
+      "group": "brief",
+      "title": "Content changed and re-signed with Ed25519; original ML-DSA-65 signature retained",
+      "expected": "MLDSA_SIGNATURE_INVALID",
+      "actual": "MLDSA_SIGNATURE_INVALID",
+      "detail": "MLDSA_SIGNATURE_INVALID",
+      "verdict": "pass",
+      "sample": "samples/B5.json"
+    },
+    {
+      "id": "B5r",
+      "group": "brief",
+      "title": "Mirror of B5: content changed and re-signed with ML-DSA-65; original Ed25519 proof retained",
+      "expected": "ED25519_SIGNATURE_INVALID",
+      "actual": "ED25519_SIGNATURE_INVALID",
+      "detail": "ED25519_SIGNATURE_INVALID",
+      "verdict": "pass",
+      "sample": "samples/B5r.json"
+    },
+    {
+      "id": "H1",
+      "group": "header",
+      "title": "Header alg says ML-DSA-44",
+      "expected": "JWS_WRONG_ALG",
+      "actual": "JWS_WRONG_ALG",
+      "detail": "JWS_WRONG_ALG: ML-DSA-44",
+      "verdict": "pass",
+      "sample": "samples/H1.json"
+    },
+    {
+      "id": "H2",
+      "group": "header",
+      "title": "Attached, base64url-encoded payload (b64 true)",
+      "expected": "JWS_PAYLOAD_ATTACHED",
+      "actual": "JWS_PAYLOAD_ATTACHED",
+      "detail": "JWS_PAYLOAD_ATTACHED",
+      "verdict": "pass",
+      "sample": "samples/H2.json"
+    },
+    {
+      "id": "H2b",
+      "group": "header",
+      "title": "Detached but b64 and crit omitted from header",
+      "expected": "JWS_HEADER_MEMBERS",
+      "actual": "JWS_HEADER_MEMBERS",
+      "detail": "JWS_HEADER_MEMBERS: alg,kid,typ",
+      "verdict": "pass",
+      "sample": "samples/H2b.json"
+    },
+    {
+      "id": "H3",
+      "group": "header",
+      "title": "Header carries a jwk parameter (attacker key)",
+      "expected": "JWS_HEADER_HAS_JWK",
+      "actual": "JWS_HEADER_HAS_JWK",
+      "detail": "JWS_HEADER_HAS_JWK",
+      "verdict": "pass",
+      "sample": "samples/H3.json"
+    },
+    {
+      "id": "H4",
+      "group": "header",
+      "title": "Status-list typ used on a Trust Credential (validly signed)",
+      "expected": "JWS_WRONG_TYP",
+      "actual": "JWS_WRONG_TYP",
+      "detail": "JWS_WRONG_TYP: application/atp-status-list-credential+jws",
+      "verdict": "pass",
+      "sample": "samples/H4.json"
+    },
+    {
+      "id": "H5",
+      "group": "header",
+      "title": "Unrecognized critical parameter",
+      "expected": "JWS_HEADER_MEMBERS",
+      "actual": "JWS_HEADER_MEMBERS",
+      "detail": "JWS_HEADER_MEMBERS: alg,atp-x,b64,crit,kid,typ",
+      "verdict": "pass",
+      "sample": "samples/H5.json"
+    },
+    {
+      "id": "H6",
+      "group": "header",
+      "title": "Extra non-critical header member",
+      "expected": "JWS_HEADER_MEMBERS",
+      "actual": "JWS_HEADER_MEMBERS",
+      "detail": "JWS_HEADER_MEMBERS: alg,b64,crit,kid,typ,x5u",
+      "verdict": "pass",
+      "sample": "samples/H6.json"
+    },
+    {
+      "id": "S1",
+      "group": "substitution",
+      "title": "ML-DSA signature from credential A grafted onto credential B (same issuer), Ed25519 re-signed",
+      "expected": "MLDSA_SIGNATURE_INVALID",
+      "actual": "MLDSA_SIGNATURE_INVALID",
+      "detail": "MLDSA_SIGNATURE_INVALID",
+      "verdict": "pass",
+      "sample": "samples/S1.json"
+    },
+    {
+      "id": "S2",
+      "group": "substitution",
+      "title": "JWS kid points at the issuer's Ed25519 method",
+      "expected": "MLDSA_KEY_FORMAT",
+      "actual": "MLDSA_KEY_FORMAT",
+      "detail": "MLDSA_KEY_FORMAT",
+      "verdict": "pass",
+      "sample": "samples/S2.json"
+    },
+    {
+      "id": "D1",
+      "group": "issuer",
+      "title": "Root-type did:atp issuer without fingerprints",
+      "expected": "ISSUER_ROOT_TYPE_OR_NO_FINGERPRINTS",
+      "actual": "ISSUER_ROOT_TYPE_OR_NO_FINGERPRINTS",
+      "detail": "ISSUER_ROOT_TYPE_OR_NO_FINGERPRINTS",
+      "verdict": "pass",
+      "sample": "samples/D1.json"
+    },
+    {
+      "id": "D2",
+      "group": "issuer",
+      "title": "Hybrid-valid credential from an issuer not authorized to issue AtpTrustCredential (TRQP stand-in)",
+      "expected": "ISSUER_NOT_AUTHORIZED_TRQP",
+      "actual": "ISSUER_NOT_AUTHORIZED_TRQP",
+      "detail": "ISSUER_NOT_AUTHORIZED_TRQP",
+      "verdict": "pass",
+      "sample": "samples/D2.json"
+    },
+    {
+      "id": "D3",
+      "group": "issuer",
+      "title": "Expired credential",
+      "expected": "EXPIRED",
+      "actual": "EXPIRED",
+      "detail": "EXPIRED",
+      "verdict": "pass",
+      "sample": "samples/D3.json"
+    },
+    {
+      "id": "T1",
+      "group": "status",
+      "title": "Status list is hybrid-valid but issued by a different issuer",
+      "expected": "STATUS_LIST_ISSUER_MISMATCH",
+      "actual": "STATUS_LIST_ISSUER_MISMATCH",
+      "detail": "STATUS_LIST_ISSUER_MISMATCH",
+      "verdict": "pass",
+      "sample": "samples/T1.json"
+    },
+    {
+      "id": "T2",
+      "group": "status",
+      "title": "Classical-only status list (a generic Bitstring processor would accept it)",
+      "expected": "STATUS_LIST_INVALID",
+      "actual": "STATUS_LIST_INVALID",
+      "detail": "STATUS_LIST_INVALID: MISSING_HYBRID_SIGNATURE",
+      "verdict": "pass",
+      "sample": "samples/T2.json"
+    },
+    {
+      "id": "T3",
+      "group": "status",
+      "title": "Revoked credential; list edited to clear the bit, nothing re-signed",
+      "expected": "STATUS_LIST_INVALID",
+      "actual": "STATUS_LIST_INVALID",
+      "detail": "STATUS_LIST_INVALID: BOTH_SIGNATURES_INVALID",
+      "verdict": "pass",
+      "sample": "samples/T3.json"
+    },
+    {
+      "id": "T4",
+      "group": "status",
+      "title": "Revoked credential with a valid current list",
+      "expected": "REVOKED",
+      "actual": "REVOKED",
+      "detail": "REVOKED",
+      "verdict": "pass",
+      "sample": "samples/T4.json"
+    },
+    {
+      "id": "T5",
+      "group": "status",
+      "title": "Status list cannot be fetched",
+      "expected": "STATUS_LIST_UNAVAILABLE",
+      "actual": "STATUS_LIST_UNAVAILABLE",
+      "detail": "STATUS_LIST_UNAVAILABLE",
+      "verdict": "pass",
+      "sample": "samples/T5.json"
+    },
+    {
+      "id": "T6",
+      "group": "status",
+      "title": "Un-revoke attempt: bit cleared and list re-signed with Ed25519; original ML-DSA-65 signature retained",
+      "expected": "STATUS_LIST_INVALID",
+      "actual": "STATUS_LIST_INVALID",
+      "detail": "STATUS_LIST_INVALID: MLDSA_SIGNATURE_INVALID",
+      "verdict": "pass",
+      "sample": "samples/T6.json"
+    },
+    {
+      "id": "G1",
+      "group": "gap-probe",
+      "title": "Replay: credential was revoked, but an older genuine list (bit clear) is served instead",
+      "expected": "REJECT (draft has no freshness rule)",
+      "actual": "ACCEPT",
+      "detail": "",
+      "verdict": "observed",
+      "sample": "samples/G1.json"
+    },
+    {
+      "id": "G2",
+      "group": "gap-probe",
+      "title": "Ed25519 assumed broken: proof metadata (created) rewritten and Ed25519 re-signed; content and ML-DSA untouched",
+      "expected": "ACCEPT (draft documents this as classical-only)",
+      "actual": "ACCEPT",
+      "detail": "",
+      "verdict": "observed",
+      "sample": "samples/G2.json"
+    },
+    {
+      "id": "G3",
+      "group": "gap-probe",
+      "title": "proof supplied as a one-element array (proof set)",
+      "expected": "undefined in draft",
+      "actual": "PROOF_NOT_SINGLE_OBJECT",
+      "detail": "PROOF_NOT_SINGLE_OBJECT",
+      "verdict": "observed",
+      "sample": "samples/G3.json"
+    },
+    {
+      "id": "G4",
+      "group": "gap-probe",
+      "title": "Duplicate member name in the JSON text (trustLevel appears twice); signed over the last value",
+      "expected": "REJECT (draft has no duplicate-name rule)",
+      "actual": "ACCEPT",
+      "detail": "",
+      "verdict": "observed",
+      "sample": "samples/G4.json"
+    }
+  ]
+}

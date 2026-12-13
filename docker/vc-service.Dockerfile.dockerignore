@@ -1,0 +1,18 @@
+# Build-context rules for docker/vc-service.Dockerfile only (BuildKit reads
+# <Dockerfile>.dockerignore in preference to the root .dockerignore, which
+# excludes packages/vc-service and so cannot be used for this image).
+#
+# Exclude everything, then let back in exactly what the image builds from.
+*
+!tsconfig.base.json
+!tsconfig.json
+!packages/did-atp
+!packages/shared
+!packages/vc-service
+
+# Never send local installs, build output, or environment files.
+**/node_modules
+**/dist
+**/*.tsbuildinfo
+**/.env*
+**/*.log

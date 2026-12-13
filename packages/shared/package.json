@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "description": "Shared types and utilities for Agent Trust Protocol",
-  "main": "src/index.ts",
+  "main": "dist/index.js",
   "types": "src/index.ts",
   "scripts": {
     "build": "tsc --skipLibCheck || true",

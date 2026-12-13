@@ -21,36 +21,68 @@ export function settingsLayers(cwd = process.cwd()) {
   ];
 }
 
-export function loadSettings(cwd = process.cwd()) {
-  const merged = { ...DEFAULTS, tools: { ...DEFAULTS.tools } };
-  const sources = [];
-  for (const layer of settingsLayers(cwd)) {
-    let value;
-    try {
-      value = readJson(layer.file);
-    } catch (error) {
-      throw new SettingsError(`${layer.file}: ${error.message}`);
-    }
-    if (value === undefined) continue;
-    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new SettingsError(`${layer.file}: must be a JSON object`);
-    sources.push(layer.file);
-    if (value.profile !== undefined) merged.profile = value.profile;
-    if (value.state !== undefined) merged.state = value.state;
-    if (value.tools !== undefined) {
-      if (!value.tools || typeof value.tools !== 'object' || Array.isArray(value.tools)) throw new SettingsError(`${layer.file}: tools must be an object`);
-      Object.assign(merged.tools, value.tools);
-    }
+function readLayer(file) {
+  let value;
+  try {
+    value = readJson(file);
+  } catch (error) {
+    throw new SettingsError(`${file}: ${error.message}`);
   }
-  if (typeof merged.profile !== 'string' || !Object.hasOwn(BUILTIN_PROFILES, merged.profile)) {
-    throw new SettingsError(`unknown profile "${merged.profile}" (built-in: ${Object.keys(BUILTIN_PROFILES).join(', ')})`);
+  if (value === undefined) return undefined;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new SettingsError(`${file}: must be a JSON object`);
+  if (value.tools !== undefined && (!value.tools || typeof value.tools !== 'object' || Array.isArray(value.tools))) {
+    throw new SettingsError(`${file}: tools must be an object`);
   }
-  if (!STATES.has(merged.state)) throw new SettingsError(`state must be one of ${[...STATES].join(', ')}`);
-  for (const [tool, category] of Object.entries(merged.tools)) {
+  return value;
+}
+
+function apply(base, value) {
+  const next = { ...base, tools: { ...base.tools } };
+  if (value.profile !== undefined) next.profile = value.profile;
+  if (value.state !== undefined) next.state = value.state;
+  if (value.tools !== undefined) Object.assign(next.tools, value.tools);
+  return next;
+}
+
+function validate(settings, label) {
+  if (typeof settings.profile !== 'string' || !Object.hasOwn(BUILTIN_PROFILES, settings.profile)) {
+    throw new SettingsError(`${label}: unknown profile "${settings.profile}" (built-in: ${Object.keys(BUILTIN_PROFILES).join(', ')})`);
+  }
+  if (!STATES.has(settings.state)) throw new SettingsError(`${label}: state must be one of ${[...STATES].join(', ')}`);
+  for (const [tool, category] of Object.entries(settings.tools)) {
     if (category !== null && (typeof category !== 'string' || category === '')) {
-      throw new SettingsError(`tools.${tool} must be an ATP category string or null`);
+      throw new SettingsError(`${label}: tools.${tool} must be an ATP category string or null`);
     }
   }
-  return { ...merged, sources };
+}
+
+/**
+ * Load ATP settings. The user layer (~/.atp/settings.json, or ATP_HOME) is the
+ * trusted policy and is returned at the top level. A project layer
+ * (<cwd>/.atp/settings.json) comes from the working tree, which an agent or a
+ * cloned repository controls, so it is returned separately as `project` (the
+ * user layer with the project's keys applied). Callers must use the stricter
+ * of the two decisions: a project layer can tighten the trusted policy, never
+ * loosen it. Any unreadable or invalid layer throws, so callers fail closed.
+ */
+export function loadSettings(cwd = process.cwd()) {
+  const [userLayer, projectLayer] = settingsLayers(cwd);
+  const sources = [];
+  let trusted = { ...DEFAULTS, tools: { ...DEFAULTS.tools } };
+  const userValue = readLayer(userLayer.file);
+  if (userValue !== undefined) {
+    sources.push(userLayer.file);
+    trusted = apply(trusted, userValue);
+  }
+  validate(trusted, userValue === undefined ? 'defaults' : userLayer.file);
+  let project = null;
+  const projectValue = readLayer(projectLayer.file);
+  if (projectValue !== undefined) {
+    sources.push(projectLayer.file);
+    project = { ...apply(trusted, projectValue), file: projectLayer.file };
+    validate(project, projectLayer.file);
+  }
+  return { ...trusted, project, sources };
 }
 
 /** Set the profile in the user settings layer (~/.atp/settings.json), preserving other keys. */

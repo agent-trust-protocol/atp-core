@@ -1,9 +1,44 @@
-// Read-only local diagnostics. Never executes tools, installs hooks or contacts a registry.
+// Read-only local diagnostics. Never installs hooks or contacts a registry; the only
+// program it runs is `claude --version`, to check that onFailure "block" is supported.
 import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
 import { readFileSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { loadSettings } from './settings.mjs';
-import { claudeStatus, hookCommand } from './guard-claude.mjs';
+import { CLAUDE_EVENTS, claudeStatus, commandExecutables, hookCommand } from './guard-claude.mjs';
+
+/** First Claude Code version whose command hooks honour onFailure "block". */
+export const MIN_CLAUDE_CODE = [2, 1, 295];
+
+function claudeCodeVersion() {
+  try {
+    const result = spawnSync('claude', ['--version'], { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] });
+    const match = /(\d+)\.(\d+)\.(\d+)/.exec(result.stdout ?? '');
+    return match ? match.slice(1, 4).map(Number) : null;
+  } catch {
+    return null;
+  }
+}
+const atLeast = (v, min) => v[0] !== min[0] ? v[0] > min[0] : v[1] !== min[1] ? v[1] > min[1] : v[2] >= min[2];
+
+/** Problems with one scope's ATP hook registration, or [] when it is current. */
+function claudeProblems(status) {
+  const problems = [];
+  for (const [event, role] of Object.entries(CLAUDE_EVENTS)) {
+    const entries = status.events[event];
+    if (!entries.length) { problems.push(`no ${event} hook`); continue; }
+    for (const entry of entries) {
+      if (!entry.matchesAll) problems.push(`${event} matcher "${entry.matcher}" does not match every tool`);
+      for (const hook of entry.hooks) {
+        if (role === 'block' && hook.onFailure !== 'block') problems.push(`${event} hook lacks onFailure "block"`);
+        const missing = commandExecutables(hook.command).filter((file) => !existsSync(file));
+        if (missing.length) problems.push(`${event} hook executable missing: ${missing.join(', ')}`);
+        else if (hook.command !== hookCommand()) problems.push(`${event} command differs from this CLI`);
+      }
+    }
+  }
+  return [...new Set(problems)];
+}
 import { paths } from './home.mjs';
 import { loadConfig } from 'atp-hermes-hook';
 function packageVersion(name) {
@@ -34,15 +69,28 @@ export function doctor({ cwd = process.cwd() } = {}) {
   try { const s = loadSettings(cwd); add('settings', 'pass', `Profile ${s.profile}; state ${s.state}`); }
   catch { add('settings', 'fail', 'ATP settings are invalid or unreadable.', 'Check user and project .atp/settings.json using atp profile list.'); }
   let installed = false;
-  for (const scope of ['user', 'project', 'local']) {
+  let claudeInstalled = false;
+  for (const scope of ['user', 'project', 'local', 'managed']) {
     try {
       const s = claudeStatus(scope, cwd);
+      if (s.disableAllHooks && scope !== 'managed') {
+        add('claude-disable-all-hooks', 'fail', `Claude ${scope} settings set disableAllHooks, which turns off ATP hooks that are not managed.`, `Remove disableAllHooks from ${s.file}, or install ATP in managed settings (atp guard install claude-code --scope managed).`);
+      }
       if (s.installed) {
         installed = true;
-        const current = s.commands.every(c => c === hookCommand());
-        add(`claude-${scope}`, current ? 'warn' : 'fail', current ? `Claude ${scope}: ATP command registered; matcher and live execution unverified.` : `Claude ${scope}: registered command differs from this CLI.`, `Run atp guard install claude-code --scope ${scope}, restart Claude Code, then test an allowed and blocked action.`);
+        claudeInstalled = true;
+        const problems = claudeProblems(s);
+        add(`claude-${scope}`, problems.length ? 'fail' : 'warn',
+          problems.length ? `Claude ${scope}: ${problems.join('; ')}.` : `Claude ${scope}: ATP hooks registered for every tool with onFailure block; live execution unverified.`,
+          `Run atp guard install claude-code --scope ${scope}, restart Claude Code, then test an allowed and a blocked action.`);
       }
     } catch { add(`claude-${scope}`, 'fail', `Claude ${scope} settings are invalid or unreadable.`, 'Repair the settings JSON before installing a guard.'); }
+  }
+  if (claudeInstalled) {
+    const version = claudeCodeVersion();
+    if (!version) add('claude-version', 'warn', 'Claude Code version unknown (claude --version unavailable); onFailure "block" needs 2.1.295 or later.', 'Check the version Claude Code reports.');
+    else if (!atLeast(version, MIN_CLAUDE_CODE)) add('claude-version', 'fail', `Claude Code ${version.join('.')} ignores onFailure "block": a missing, failing or timed-out ATP hook lets the tool call run.`, 'Upgrade Claude Code to 2.1.295 or later.');
+    else add('claude-version', 'pass', `Claude Code ${version.join('.')} supports onFailure "block".`);
   }
   if (existsSync(paths.hermesConfig())) {
     installed = true;
@@ -54,5 +102,5 @@ export function doctor({ cwd = process.cwd() } = {}) {
   if (!installed) add('guards', 'warn', 'No CLI-managed guard found. A standalone Hermes installation may exist separately.', 'For Hermes, follow the atp-hermes-hook setup walkthrough; for Claude, run atp guard install claude-code.');
   add('live-enforcement', 'unverified', 'No live tool call was performed. Configuration checks do not prove protection.', 'In a disposable test profile, confirm one allowed read and blocked terminal, write and alternate execution calls.');
   const ok = !checks.some(c => c.status === 'fail');
-  return { ok, data: { checks, liveEnforcement: 'unverified', readOnly: true }, text: ['ATP doctor — local checks', ...checks.map(c => `${c.status.toUpperCase()}  ${c.message}${c.next ? `\n  Next: ${c.next}` : ''}`), 'No files changed. No network requests.'].join('\n') };
+  return { ok, data: { checks, liveEnforcement: 'unverified', readOnly: true }, text: ['ATP doctor — local checks', ...checks.map(c => `${c.status.toUpperCase()}  ${c.message}${c.next ? `\n  Next: ${c.next}` : ''}`), 'No files changed. No network requests. Ran only claude --version.'].join('\n') };
 }

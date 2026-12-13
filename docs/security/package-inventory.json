@@ -56,6 +56,14 @@
     "nodeClaim": "not declared"
   },
   {
+    "directory": "packages/mandate-export-verifier",
+    "name": "@atpdeveloper/mandate-export-verifier",
+    "kind": "private library/CLI (experimental verifier; unpublished)",
+    "independentInstall": true,
+    "lockfile": "packages/mandate-export-verifier/package-lock.json",
+    "nodeClaim": ">=18.0.0"
+  },
+  {
     "directory": "packages/monitoring-service",
     "name": "@atp/monitoring-service",
     "kind": "private service/internal",

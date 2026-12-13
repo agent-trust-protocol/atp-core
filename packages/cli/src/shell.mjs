@@ -82,7 +82,7 @@ export async function runShell({ input = process.stdin, output = process.stdout,
       continue;
     }
     const tokens = tokenize(line.slice(1));
-    if (tokens[0] === 'init' || (tokens[0] === 'guard' && tokens[1] === 'hook')) {
+    if (tokens[0] === 'init' || tokens[0] === 'watch' || (tokens[0] === 'guard' && tokens[1] === 'hook')) {
       output.write(`${c.dim('Run that one from your terminal: atp ' + tokens.join(' '))}\n\n`);
       rl.prompt();
       continue;
