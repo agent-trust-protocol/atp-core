@@ -159,6 +159,7 @@ export async function startService({ socket, sockets, socketMode = 0o660, log = 
         conn.setEncoding('utf8');
         conn.setTimeout(CONNECTION_TIMEOUT_MS, () => conn.destroy());
         conn.on('error', () => {});
+        const gone = () => conn.destroyed || conn.readableEnded;
         const answer = (response) => conn.end(`${JSON.stringify(response)}\n`);
         conn.on('data', (chunk) => {
           if (done) return;
@@ -174,7 +175,23 @@ export async function startService({ socket, sockets, socketMode = 0o660, log = 
             answer({ protocol: SERVICE_PROTOCOL, error: 'request is not JSON' });
             return;
           }
-          queue = queue.then(() => handleRequest(request, serviceHome, (error) => log(`atpd: internal error: ${error.message}`), requester)).then(answer, () => conn.destroy());
+          // A hook that has already given up (it timed out and blocked the tool call) must not
+          // leave behind a decision it never received. Let pending socket events run, then check.
+          queue = queue
+            .then(() => new Promise((resolve) => setImmediate(resolve)))
+            .then(() => (gone() ? null : handleRequest(request, serviceHome, (error) => log(`atpd: internal error: ${error.message}`), requester)))
+            .then(async (response) => {
+              if (response === null) return;
+              if (gone() && request?.method === 'claude.decide' && response.result) {
+                // Decided and recorded, but the hook left before the answer could be sent: it blocked the call.
+                const payload = request.params?.payload ?? {};
+                const text = (value) => (typeof value === 'string' ? value : undefined);
+                await recordDecision({ kind: 'undelivered', runtime: 'claude-code', tool: text(payload.tool_name), toolUseId: text(payload.tool_use_id), sessionId: text(payload.session_id), note: 'the hook disconnected before this decision was delivered; the tool call was blocked', custody: 'service', ...requester }).catch(() => {});
+                return;
+              }
+              answer(response);
+            })
+            .catch(() => conn.destroy());
         });
       });
       await new Promise((resolve, reject) => { server.once('error', reject); server.listen(path, resolve); });

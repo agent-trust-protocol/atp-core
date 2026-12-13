@@ -57,7 +57,8 @@ async function world({ serviceSettings = { profile: 'safe-default' }, identity =
     for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
     rmSync(root, { recursive: true, force: true });
   };
-  return { root, serviceHome, userHome, claudeDir, proj, socket, hook, audit, start, stop, cleanup };
+  const signal = (name) => child.kill(name);
+  return { root, serviceHome, userHome, claudeDir, proj, socket, hook, audit, start, stop, cleanup, signal };
 }
 
 const pre = (w, tool, tool_input, extra = {}) => ({ hook_event_name: 'PreToolUse', tool_name: tool, tool_input, cwd: w.proj, session_id: 's', tool_use_id: `t-${tool}`, ...extra });
@@ -195,5 +196,21 @@ test('E2C-SHIELD-118: a decision the service cannot record is not given', { skip
     const r = await w.hook(call);
     assert.equal(r.code, 2);
     assert.match(r.err, /service unavailable \(service refused: internal error\)/);
+  } finally { await w.cleanup(); }
+});
+
+test('E2C-SHIELD-119: a decision the hook never received is not left in the trail as if it had been', { skip: !posix }, async () => {
+  const w = await world({ serviceSettings: { profile: 'dev-mode' } });
+  try {
+    const payload = pre(w, 'Read', { file_path: join(w.proj, 'a.txt') });
+    const context = { cwd: w.proj, home: w.root, atpHome: w.userHome, claudeConfigDir: w.claudeDir, realPaths: { [w.userHome]: w.userHome, [w.claudeDir]: w.claudeDir, [join(w.proj, 'a.txt')]: join(w.proj, 'a.txt') } };
+    w.signal('SIGSTOP');                                              // the service is frozen
+    await assert.rejects(callService({ socket: w.socket }, 'claude.decide', { payload, context }, { timeoutMs: 200 }), /timed out/);
+    w.signal('SIGCONT');                                              // it wakes up with the abandoned request waiting
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    const kinds = w.audit().map((e) => e.kind);
+    assert.ok(!kinds.includes('decision') || kinds.includes('undelivered'), `the trail must not show a bare decision for a call the hook blocked: ${kinds}`);
+    // The service still works afterwards.
+    assert.equal((await callService({ socket: w.socket }, 'claude.decide', { payload, context })).result.exitCode, 0);
   } finally { await w.cleanup(); }
 });
