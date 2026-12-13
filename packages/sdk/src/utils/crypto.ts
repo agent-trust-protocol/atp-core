@@ -1,6 +1,6 @@
 import * as ed25519 from '@noble/ed25519';
 import { sha256, sha512 } from '@noble/hashes/sha2.js';
-import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js';
+import { ml_dsa65, ml_dsa87 } from '@noble/post-quantum/ml-dsa.js';
 import { randomBytes as cryptoRandomBytes, createCipheriv, createDecipheriv } from 'crypto';
 import { x25519 } from '@noble/curves/ed25519';
 import { hkdf } from '@noble/hashes/hkdf.js';
@@ -48,6 +48,10 @@ export interface MlDsa65Jwk {
 export const ED25519_PUBLIC_KEY_BYTES = 32;
 export const ML_DSA_65_PUBLIC_KEY_BYTES = 1952;
 export const ML_DSA_65_SIGNATURE_BYTES = 3309;
+/** ML-DSA-87 (FIPS 204, category 5): a selectable parameter set. The did:atp v2 identifier stays ML-DSA-65. */
+export const ML_DSA_87_PUBLIC_KEY_BYTES = 2592;
+export const ML_DSA_87_SECRET_KEY_BYTES = 4896;
+export const ML_DSA_87_SIGNATURE_BYTES = 4627;
 
 export class CryptoUtils {
   /**
@@ -249,6 +253,54 @@ export class CryptoUtils {
     try {
       const message = typeof data === 'string' ? new TextEncoder().encode(data) : data;
       return ml_dsa65.verify(signature, message, publicKey);
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Generate an ML-DSA-87 key pair (FIPS 204, category 5).
+   *
+   * ML-DSA-87 is offered for deployments that must follow a profile naming it.
+   * It is not part of the did:atp v2 hybrid key pair, which stays ML-DSA-65.
+   */
+  static generateMlDsa87KeyPair(): KeyPairBytes {
+    const seed = new Uint8Array(cryptoRandomBytes(32));
+    const keyPair = ml_dsa87.keygen(seed);
+    if (keyPair.publicKey.length !== ML_DSA_87_PUBLIC_KEY_BYTES) {
+      throw new Error(`Invalid ML-DSA-87 public key length: expected 2592 bytes, got ${keyPair.publicKey.length}`);
+    }
+    return { publicKey: keyPair.publicKey, secretKey: keyPair.secretKey };
+  }
+
+  /**
+   * Sign data with an ML-DSA-87 secret key (FIPS 204 final; 4627-byte signature, empty context).
+   * Throws when the key is not an ML-DSA-87 secret key, so a key of another
+   * parameter set is never used by mistake.
+   */
+  static signMlDsa87(data: Uint8Array | string, secretKey: Uint8Array): Uint8Array {
+    if (secretKey.length !== ML_DSA_87_SECRET_KEY_BYTES) {
+      throw new Error(`Invalid ML-DSA-87 secret key length: expected 4896 bytes, got ${secretKey.length}`);
+    }
+    const message = typeof data === 'string' ? new TextEncoder().encode(data) : data;
+    return ml_dsa87.sign(message, secretKey);
+  }
+
+  /**
+   * Verify an ML-DSA-87 signature. Returns false for a key or signature of any
+   * other size, including ML-DSA-65 material.
+   */
+  static verifyMlDsa87(
+    data: Uint8Array | string,
+    signature: Uint8Array,
+    publicKey: Uint8Array
+  ): boolean {
+    if (publicKey.length !== ML_DSA_87_PUBLIC_KEY_BYTES || signature.length !== ML_DSA_87_SIGNATURE_BYTES) {
+      return false;
+    }
+    try {
+      const message = typeof data === 'string' ? new TextEncoder().encode(data) : data;
+      return ml_dsa87.verify(signature, message, publicKey);
     } catch {
       return false;
     }

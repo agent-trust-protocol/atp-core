@@ -36,17 +36,21 @@
 // "outcome" records what the runtime later reported (PostToolUse /
 // PostToolUseFailure), linked by toolUseId. Entries without a kind predate
 // this split and are decisions.
-import { appendFileSync, closeSync, existsSync, openSync, readFileSync, statSync, unlinkSync } from 'node:fs';
+import { appendFileSync, closeSync, existsSync, openSync, readFileSync, readSync, statSync, unlinkSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { ensureHome, paths } from './home.mjs';
-import { HYBRID_SIG_ALG, didNamesKeys, identitySigAlg, signWithIdentity, verifyIdentitySignature, verifyPqSignature } from './identity.mjs';
+import { HYBRID_SIG_ALG, didNamesClassicalKey, didNamesKeys, identitySigAlg, signWithIdentity, verifyIdentitySignature, verifyPqSignature } from './identity.mjs';
 
 const GENESIS = 'genesis';
 
+// Must agree with JSON.stringify about what is stored: a key whose value is
+// undefined is not written to the file, so it must not be hashed either, and
+// an undefined array element is stored as null. Otherwise a record could be
+// written whose stored form no longer matches its own hash.
 function canonical(value) {
-  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
+  if (Array.isArray(value)) return `[${value.map((v) => (v === undefined ? 'null' : canonical(v))).join(',')}]`;
   if (value && typeof value === 'object') {
-    return `{${Object.keys(value).sort().map((k) => `${JSON.stringify(k)}:${canonical(value[k])}`).join(',')}}`;
+    return `{${Object.keys(value).filter((k) => value[k] !== undefined).sort().map((k) => `${JSON.stringify(k)}:${canonical(value[k])}`).join(',')}}`;
   }
   return JSON.stringify(value);
 }
@@ -100,10 +104,31 @@ export function readEntries() {
   });
 }
 
+// The hash of the last readable record. A torn or unreadable line (a write cut
+// short by a full disk, say) is skipped rather than treated as an empty trail,
+// so the next record still chains to real history and never restarts at genesis.
 function lastHash() {
   const entries = readEntries();
-  const last = entries[entries.length - 1];
-  return last && !last.__invalid ? last.hash : GENESIS;
+  for (let i = entries.length - 1; i >= 0; i -= 1) {
+    if (!entries[i].__invalid && typeof entries[i].hash === 'string') return entries[i].hash;
+  }
+  return GENESIS;
+}
+
+/** True when the trail exists, is not empty and does not end with a newline: the last write was cut short. */
+function endsMidLine() {
+  const file = paths.audit();
+  if (!existsSync(file)) return false;
+  const size = statSync(file).size;
+  if (size === 0) return false;
+  const fd = openSync(file, 'r');
+  try {
+    const last = Buffer.alloc(1);
+    readSync(fd, last, 0, 1, size - 1);
+    return last[0] !== 0x0a;
+  } finally {
+    closeSync(fd);
+  }
 }
 
 /**
@@ -127,7 +152,8 @@ export async function recordDecision(record) {
         entry.pqSig = signature.pqSig;
       }
     }
-    appendFileSync(paths.audit(), `${JSON.stringify(entry)}\n`, { mode: 0o600 });
+    // Close a torn line first so this record is never glued onto it.
+    appendFileSync(paths.audit(), `${endsMidLine() ? '\n' : ''}${JSON.stringify(entry)}\n`, { mode: 0o600 });
     return entry;
   });
 }
@@ -149,8 +175,9 @@ export async function verifyAudit({ requirePq = false, expectDid = null } = {}) 
   const signerDids = new Set();
   for (const [index, entry] of entries.entries()) {
     const line = index + 1;
-    if (entry.__invalid) { problems.push(`line ${line}: not valid JSON`); prev = null; continue; }
-    if (prev !== null && entry.prev !== prev) problems.push(`line ${line}: chain broken (prev does not match line ${line - 1})`);
+    // An unreadable line is reported and skipped; the next record must still chain to the last readable one.
+    if (entry.__invalid) { problems.push(`line ${line}: not valid JSON`); continue; }
+    if (entry.prev !== prev) problems.push(`line ${line}: chain broken (prev does not match the last readable record)`);
     if (entryHash(entry) !== entry.hash) problems.push(`line ${line}: content does not match its hash`);
     let classicalOk = false;
     if (entry.sig) {
@@ -158,7 +185,9 @@ export async function verifyAudit({ requirePq = false, expectDid = null } = {}) 
       if (classicalOk) signed += 1;
       else problems.push(`line ${line}: invalid signature`);
       if (entry.did) signerDids.add(entry.did);
-      if (expectDid && entry.did !== expectDid) problems.push(`line ${line}: signed by ${entry.did ?? 'an unnamed signer'}, expected ${expectDid}`);
+      if (expectDid && entry.did !== expectDid) problems.push(`line ${line}: signed by ${entry.did ?? 'an unnamed signer'}, expected ${expectDid}`);      if (entry.did && didNamesClassicalKey(entry.did, entry.signer) === false) problems.push(`line ${line}: the Ed25519 signing key is not the one its DID names`);
+    } else if (expectDid) {
+      problems.push(`line ${line}: unsigned, expected a record signed by ${expectDid}`);
     }
     const hybrid = entry.sigAlg === HYBRID_SIG_ALG || entry.pqSig !== undefined || entry.pqSigner !== undefined;
     if (hybrid) {
