@@ -5,6 +5,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Fixed (premortem of 2026-12-13, not released)
+- **ATP CLI: decision records say what was asked.** Each decision carries
+  `inputHash`, a SHA-256 over the canonical JSON of the tool input. The input
+  itself is not stored.
+- **ATP service: no decisions without a signing key.** The service refuses to
+  start without an identity and refuses to write an unsigned record; `atp audit
+  verify` rejects an unsigned record that claims the service wrote it and no
+  longer reports service custody from unsigned records.
+- **`atp audit verify` reads the trail as a stream**, so a trail larger than a
+  single string can hold no longer makes verification fail. Tests:
+  E2C-SHIELD-160 to 163.
+
 ### Added
 - **`atp-sdk` 6.1.0: ML-DSA-87 signing, verification and key generation.**
   `CryptoUtils.generateMlDsa87KeyPair`, `signMlDsa87`, `verifyMlDsa87` (FIPS 204,

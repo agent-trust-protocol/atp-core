@@ -15,6 +15,7 @@ import { AuditAppendError, recordDecision, verifyAudit } from '../src/audit.mjs'
 import { runClaudeHook } from '../src/hook.mjs';
 import { callService, hookContext } from '../src/service/client.mjs';
 import { DEFAULT_RATE_LIMIT, startService } from '../src/service/server.mjs';
+import { createIdentity } from '../src/identity.mjs';
 
 const BIN = fileURLToPath(new URL('../bin/atp.mjs', import.meta.url));
 const posix = process.platform !== 'win32';
@@ -207,6 +208,7 @@ async function limitedSockets(rateLimit, fn) {
   const logged = [];
   try {
     await withEnv({ ATP_HOME: serviceHome, CLAUDE_CONFIG_DIR: join(root, 'claude') }, async () => {
+      await createIdentity({}); // the service refuses to start without a signing identity
       const service = await startService({ sockets: [{ path: a, uid: 4101 }, { path: b, uid: 4102 }], socketMode: 0o600, log: (line) => logged.push(line), ...(rateLimit === undefined ? {} : { rateLimit }) });
       let n = 0;
       const payload = () => { n += 1; return { hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: { file_path: join(proj, `f${n}`) }, cwd: proj, tool_use_id: `t${n}`, session_id: 's' }; };

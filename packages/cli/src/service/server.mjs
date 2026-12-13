@@ -17,6 +17,7 @@
 // Either way, a process running as an enrolled account can still send the
 // service requests of its own making; the record says which account, not
 // that Claude Code sent it.
+import { loadIdentity } from '../identity.mjs';
 import { createConnection, createServer } from 'node:net';
 import { chmodSync, existsSync, lstatSync, realpathSync, unlinkSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
@@ -180,6 +181,8 @@ export async function startService({ socket, sockets, socketMode = 0o660, rateLi
     if (endpoint.uid !== null && !Number.isInteger(endpoint.uid)) throw new Error('socket uid must be an account id');
   }
   const serviceHome = realpathSync(atpHome());
+  // A service without a key would decide and write records nobody can check. Refuse to run instead.
+  if (!loadIdentity()) throw new Error('the ATP service has no signing identity in its home; create one as the service account before starting it');
   // One request at a time across every socket: decisions append to one hash chain, and order is part of the record.
   let queue = Promise.resolve();
   const servers = [];

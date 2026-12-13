@@ -5,7 +5,7 @@
 //    PostToolUse and PostToolUseFailure events)
 // They read one JSON event on stdin and must never fail open.
 import { readFileSync } from 'node:fs';
-import { recordDecision } from './audit.mjs';
+import { recordDecision, digestOf } from './audit.mjs';
 import { decideClaude } from './guard-claude.mjs';
 import { callService, hookContext } from './service/client.mjs';
 import { readServiceConfig } from './service/layout.mjs';
@@ -56,6 +56,8 @@ export function claudeDecisionRecord(payload, settings, result) {
     source: 'claude-code',
     event: payload.hook_event_name,
     tool: payload.tool_name ?? null,
+    // What was asked, as a hash: the input itself may hold secrets or file contents and is not stored.
+    inputHash: payload.tool_input !== undefined && payload.tool_input !== null ? digestOf(payload.tool_input) : null,
     category: result.category,
     decision: result.decision,
     enforcement: result.enforcement,

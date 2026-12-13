@@ -56,6 +56,15 @@ function canonical(value) {
   return JSON.stringify(value);
 }
 
+/**
+ * "sha256:<hex>" over the canonical JSON of a value. Used to tie a decision
+ * record to the exact tool input it was about without storing the input, which
+ * may hold secrets or file contents. Anyone holding the input can recompute it.
+ */
+export function digestOf(value) {
+  return `sha256:${createHash('sha256').update(canonical(value)).digest('hex')}`;
+}
+
 /** SHA-256 over the record itself; signature metadata (did, signer, sig) and the hash are excluded. */
 export function entryHash(entry) {
   const { hash, sig, signer, did, pqSig, pqSigner, ...body } = entry;
@@ -92,6 +101,54 @@ async function withLock(fn) {
     try { unlinkSync(lock); } catch { /* already gone */ }
   }
 }
+
+const READ_BLOCK = 1024 * 1024;
+let verifyMaxBuffered = 0;
+
+/**
+ * Yield the trail one record at a time without ever holding the whole file:
+ * `{ line, entry }`, where an unreadable line gives `entry.__invalid`. A trail
+ * can outgrow what a single string can hold, so verification must not read it
+ * in one piece.
+ */
+function* eachEntry(blockBytes = READ_BLOCK) {
+  const file = paths.audit();
+  verifyMaxBuffered = 0;
+  if (!existsSync(file)) return;
+  const fd = openSync(file, 'r');
+  try {
+    const block = Buffer.alloc(Math.max(1, blockBytes));
+    let pending = [];
+    let pendingBytes = 0;
+    let line = 0;
+    const emit = (buffer) => {
+      const text = buffer.toString('utf8');
+      if (!text) return null;
+      line += 1;
+      try { return { line, entry: JSON.parse(text) }; } catch { return { line, entry: { __invalid: true, line } }; }
+    };
+    for (;;) {
+      const read = readSync(fd, block, 0, block.length, null);
+      if (read === 0) break;
+      let start = 0;
+      for (let i = 0; i < read; i += 1) {
+        if (block[i] !== 0x0a) continue;
+        pending.push(Buffer.from(block.subarray(start, i)));
+        const item = emit(Buffer.concat(pending));
+        pending = []; pendingBytes = 0; start = i + 1;
+        if (item) yield item;
+      }
+      if (start < read) { pending.push(Buffer.from(block.subarray(start, read))); pendingBytes += read - start; }
+      if (pendingBytes > verifyMaxBuffered) verifyMaxBuffered = pendingBytes;
+    }
+    if (pending.length) { const item = emit(Buffer.concat(pending)); if (item) yield item; }
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** Test hook: the most bytes of unfinished line held at once during the last streamed read. */
+export function maxBufferedForVerify() { return verifyMaxBuffered; }
 
 export function readEntries() {
   const file = paths.audit();
@@ -275,6 +332,8 @@ export async function recordDecision(record, testIo = undefined) {
     if (sigAlg === HYBRID_SIG_ALG) entry.sigAlg = sigAlg;
     entry.hash = entryHash(entry);
     const signature = await signWithIdentity(entry.hash);
+    // The service never writes a record it cannot sign: an unsigned record in its trail would prove nothing.
+    if (record.custody === 'service' && !signature) throw new Error('the ATP service has no signing identity; refusing to write an unsigned record');
     if (signature) {
       if (sigAlg === HYBRID_SIG_ALG && !signature.pqSig) throw new Error('the identity changed while signing; the record was not written');
       entry.did = signature.did;
@@ -296,19 +355,24 @@ export async function recordDecision(record, testIo = undefined) {
  * requirePq: fail unless every record carries a valid ML-DSA-65 signature.
  * expectDid: fail unless every signed record was signed by this DID.
  */
-export async function verifyAudit({ requirePq = false, expectDid = null } = {}) {
-  const entries = readEntries();
+export async function verifyAudit({ requirePq = false, expectDid = null, blockBytes } = {}) {
   const problems = [];
+  let total = 0;
+  let invalid = 0;
+  let allService = true;
   let prev = GENESIS;
   let signed = 0;
   let pqSigned = 0;
   let outcomes = 0;
   let hybridStarted = false;
   const signerDids = new Set();
-  for (const [index, entry] of entries.entries()) {
-    const line = index + 1;
+  for (const { line, entry } of eachEntry(blockBytes)) {
+    total += 1;
     // An unreadable line is reported and skipped; the next record must still chain to the last readable one.
-    if (entry.__invalid) { problems.push(`line ${line}: not valid JSON`); continue; }
+    if (entry.__invalid) { invalid += 1; allService = false; problems.push(`line ${line}: not valid JSON`); continue; }
+    // A record is only the service's if the service signed it: custody is a claim inside the record.
+    if (entry.custody !== 'service' || !entry.sig) allService = false;
+    if (entry.custody === 'service' && !entry.sig) problems.push(`line ${line}: unsigned, but claims the ATP service wrote it`);
     if (entry.prev !== prev) problems.push(`line ${line}: chain broken (prev does not match the last readable record)`);
     if (entryHash(entry) !== entry.hash) problems.push(`line ${line}: content does not match its hash`);
     let classicalOk = false;
@@ -338,16 +402,16 @@ export async function verifyAudit({ requirePq = false, expectDid = null } = {}) 
   }
   return {
     ok: problems.length === 0,
-    entries: entries.length,
-    decisions: entries.length - outcomes - entries.filter((e) => e.__invalid).length,
+    entries: total,
+    decisions: total - outcomes - invalid,
     outcomes,
     signed,
-    unsigned: entries.length - signed,
+    unsigned: total - signed,
     pqSigned,
-    postQuantum: entries.length > 0 && pqSigned === entries.length ? 'all' : pqSigned > 0 ? 'partial' : 'none',
+    postQuantum: total > 0 && pqSigned === total ? 'all' : pqSigned > 0 ? 'partial' : 'none',
     signerDids: [...signerDids],
-    // 'service' only when every entry was written by the ATP service from its own account.
-    keyCustody: entries.length > 0 && entries.every((e) => !e.__invalid && e.custody === 'service') ? 'service' : 'same-user',
+    // 'service' only when every entry was written and signed by the ATP service from its own account.
+    keyCustody: total > 0 && allService ? 'service' : 'same-user',
     problems,
   };
 }
