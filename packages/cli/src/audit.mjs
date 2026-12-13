@@ -434,6 +434,7 @@ export async function verifyAudit({ requirePq = false, expectDid = null, require
     // Fields the checks below read as text must be text. A record that says otherwise is reported and skipped,
     // so one malformed line can never stop the rest of the trail being checked.
     const wrongType = ['hash', 'prev', 'sig', 'signer', 'pqSig', 'pqSigner', 'did', 'sigAlg'].find((k) => entry[k] !== undefined && typeof entry[k] !== 'string');
+    if (entry.sig !== undefined && entry.signer === undefined) { invalid += 1; allService = false; problems.push(`line ${line}: malformed record (a signature with no signer)`); continue; }
     if (wrongType) { invalid += 1; allService = false; problems.push(`line ${line}: malformed record (${wrongType} is not text)`); continue; }
     // A record is only the service's if the service signed it: custody is a claim inside the record.
     if (entry.custody !== 'service' || !entry.sig) allService = false;
