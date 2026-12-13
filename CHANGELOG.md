@@ -13,6 +13,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   ML-DSA-65 material is never accepted as ML-DSA-87 or the reverse.
 
 ### Fixed
+- **ATP CLI (Shield service hardening, not released): an audit record is whole or absent, and the service socket is rate limited.**
+  A record is appended with one write on an append descriptor; a write that
+  fails or stores only part of the line (full disk, file-size limit) is cut
+  back out so the trail is exactly what it was, the caller gets an
+  `AuditAppendError`, and the decision is not given. A stored record is
+  flushed (fsync) before the answer leaves. If the cut itself fails, the
+  earlier torn-line handling still applies. Each service socket (one per
+  enrolled account) has its own token bucket (default burst 60, refill 20 per
+  second; `startService({ rateLimit })`). A request over the limit gets the
+  error answer `rate limited`, so the hook blocks; it is not decided and not
+  recorded one for one. Instead at most one `kind: "rate-limited"` record per
+  account per window (default 60 s) carries the number refused. Tests:
+  E2C-SHIELD-141 to 149.
 - **ATP CLI audit trail: three findings from an independent agent review (not released).**
   A record with an undefined field no longer breaks verification of the whole
   trail (the hash now agrees with what is stored). A classical-only record whose

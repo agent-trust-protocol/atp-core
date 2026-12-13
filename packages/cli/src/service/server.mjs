@@ -30,6 +30,43 @@ import { SERVICE_PROTOCOL } from './client.mjs';
 export const MAX_REQUEST_BYTES = 1024 * 1024;
 export const CONNECTION_TIMEOUT_MS = 5000;
 
+/**
+ * Request rate limit, kept separately for each socket (so, when installed,
+ * for each enrolled account). A token bucket: `burst` requests may arrive at
+ * once, and the allowance comes back at `refillPerSecond`. The defaults are
+ * loose on purpose: Claude Code can fire many tool calls in quick succession,
+ * and each one is a decision request followed by an outcome report.
+ * `windowMs` is how often, at most, a limited socket adds one record to the
+ * audit trail saying how many requests were refused.
+ */
+export const DEFAULT_RATE_LIMIT = Object.freeze({ burst: 60, refillPerSecond: 20, windowMs: 60_000 });
+export const RATE_LIMITED_ERROR = 'rate limited';
+
+function rateLimitOptions(given) {
+  if (given !== undefined && !isObject(given)) throw new Error('rateLimit must be an object');
+  const options = { ...DEFAULT_RATE_LIMIT, ...given };
+  if (!Number.isInteger(options.burst) || options.burst < 1) throw new Error('rateLimit.burst must be a whole number of at least 1');
+  if (!Number.isFinite(options.refillPerSecond) || options.refillPerSecond <= 0) throw new Error('rateLimit.refillPerSecond must be a number above 0');
+  if (!Number.isFinite(options.windowMs) || options.windowMs < 1) throw new Error('rateLimit.windowMs must be at least 1');
+  return { burst: options.burst, refillPerSecond: options.refillPerSecond, windowMs: options.windowMs };
+}
+
+/** One socket's allowance. `take()` is true when the request may proceed. The clock only moves forwards. */
+function tokenBucket({ burst, refillPerSecond }) {
+  let tokens = burst;
+  let last = performance.now();
+  return {
+    take() {
+      const now = performance.now();
+      tokens = Math.min(burst, tokens + ((now - last) / 1000) * refillPerSecond);
+      last = now;
+      if (tokens < 1) return false;
+      tokens -= 1;
+      return true;
+    },
+  };
+}
+
 class RequestError extends Error {}
 
 const isObject = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -130,9 +167,12 @@ function probe(socket) {
  *     account. The directory each lives in is readable only by that account,
  *     so the socket a request arrives on says who sent it.
  *   - `socket` (foreground/development): one socket, requester unverified.
+ *   - `rateLimit: { burst, refillPerSecond, windowMs }`: the request limit
+ *     each socket gets for itself (see DEFAULT_RATE_LIMIT).
  * Resolves with { close, sockets } once every socket is listening.
  */
-export async function startService({ socket, sockets, socketMode = 0o660, log = (line) => process.stderr.write(`${line}\n`) } = {}) {
+export async function startService({ socket, sockets, socketMode = 0o660, rateLimit, log = (line) => process.stderr.write(`${line}\n`) } = {}) {
+  const limit = rateLimitOptions(rateLimit);
   const endpoints = sockets ?? [{ path: socket, uid: null }];
   if (!Array.isArray(endpoints) || endpoints.length === 0) throw new Error('no sockets to listen on');
   for (const endpoint of endpoints) {
@@ -143,7 +183,13 @@ export async function startService({ socket, sockets, socketMode = 0o660, log = 
   // One request at a time across every socket: decisions append to one hash chain, and order is part of the record.
   let queue = Promise.resolve();
   const servers = [];
-  const closeAll = () => Promise.all(servers.map(({ server, path }) => new Promise((resolve) => server.close(() => { try { unlinkSync(path); } catch { /* gone */ } resolve(); }))));
+  const limiters = [];
+  const closeAll = async () => {
+    // Refusals not yet reported go into the trail before the service stops.
+    for (const limiter of limiters) limiter.flush();
+    await queue;
+    await Promise.all(servers.map(({ server, path }) => new Promise((resolve) => server.close(() => { try { unlinkSync(path); } catch { /* gone */ } resolve(); }))));
+  };
   try {
     for (const endpoint of endpoints) {
       const { path } = endpoint;
@@ -153,6 +199,32 @@ export async function startService({ socket, sockets, socketMode = 0o660, log = 
         if (await probe(path)) throw new Error(`a service is already listening on ${path}`);
         unlinkSync(path);
       }
+      // This socket's own allowance and its own count of refusals: one account being limited
+      // changes nothing for a request that arrives on another account's socket.
+      const bucket = tokenBucket(limit);
+      const limiter = {
+        refused: 0,
+        timer: null,
+        // The first refusal opens a window; when it ends, one record says how many requests were refused in it.
+        refuse() {
+          this.refused += 1;
+          if (this.timer) return;
+          log(`atpd: rate limit reached on ${path}${endpoint.uid === null ? '' : ` (uid ${endpoint.uid})`}; refusing requests`);
+          this.timer = setTimeout(() => this.flush(), limit.windowMs);
+          this.timer.unref();
+        },
+        flush() {
+          if (this.timer) clearTimeout(this.timer);
+          this.timer = null;
+          const count = this.refused;
+          this.refused = 0;
+          if (count === 0) return;
+          queue = queue
+            .then(() => recordDecision({ kind: 'rate-limited', count, windowMs: limit.windowMs, burst: limit.burst, refillPerSecond: limit.refillPerSecond, note: 'requests over the rate limit were refused without a decision; the hook blocks a refused call', custody: 'service', ...requester }))
+            .catch((error) => log(`atpd: could not record ${count} rate-limited request(s): ${error.message}`));
+        },
+      };
+      limiters.push(limiter);
       const server = createServer((conn) => {
         let buffer = '';
         let done = false;
@@ -166,8 +238,15 @@ export async function startService({ socket, sockets, socketMode = 0o660, log = 
           conn.write(`${JSON.stringify(response)}\n`, (error) => { conn.end(); resolve(!error); });
         });
         const answer = (response) => conn.end(`${JSON.stringify(response)}\n`);
+        let charged = false;
         conn.on('data', (chunk) => {
           if (done) return;
+          // Every request costs one token, taken when its first bytes arrive: before anything is
+          // buffered, parsed, decided, signed or written. A refusal is not queued behind decisions.
+          if (!charged) {
+            charged = true;
+            if (!bucket.take()) { done = true; limiter.refuse(); answer({ protocol: SERVICE_PROTOCOL, error: RATE_LIMITED_ERROR }); return; }
+          }
           buffer += chunk;
           if (buffer.length > MAX_REQUEST_BYTES) { done = true; answer({ protocol: SERVICE_PROTOCOL, error: 'request too large' }); return; }
           const end = buffer.indexOf('\n');

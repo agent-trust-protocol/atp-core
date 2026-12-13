@@ -36,7 +36,8 @@
 // "outcome" records what the runtime later reported (PostToolUse /
 // PostToolUseFailure), linked by toolUseId. Entries without a kind predate
 // this split and are decisions.
-import { appendFileSync, closeSync, existsSync, openSync, readFileSync, readSync, statSync, unlinkSync } from 'node:fs';
+import { closeSync, existsSync, fstatSync, fsyncSync, ftruncateSync, openSync, readFileSync, readSync, statSync, unlinkSync, writeSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { createHash } from 'node:crypto';
 import { ensureHome, paths } from './home.mjs';
 import { HYBRID_SIG_ALG, didNamesClassicalKey, didNamesKeys, identitySigAlg, signWithIdentity, verifyIdentitySignature, verifyPqSignature } from './identity.mjs';
@@ -168,27 +169,106 @@ function bounded(value, depth = 0) {
   return value;
 }
 
-/** True when the trail exists, is not empty and does not end with a newline: the last write was cut short. */
-function endsMidLine() {
-  const file = paths.audit();
-  if (!existsSync(file)) return false;
-  const size = statSync(file).size;
-  if (size === 0) return false;
-  const fd = openSync(file, 'r');
+/** A failed append. `rolledBack` says whether the trail is back to the length it had before. */
+export class AuditAppendError extends Error {
+  constructor(message, { cause, rolledBack }) {
+    super(message, { cause });
+    this.name = 'AuditAppendError';
+    this.rolledBack = rolledBack;
+  }
+}
+
+/**
+ * Take back whatever a failed append left behind: cut the file to the length
+ * it had before, but only if everything after that point is bytes of the line
+ * this process was writing. If something else is there (another writer took
+ * over a stale lock and appended), nothing is cut, because cutting would
+ * remove a record that is not ours. Returns true when the file is back to
+ * `before` bytes.
+ */
+function rollBack(fd, before, line, truncate) {
   try {
-    const last = Buffer.alloc(1);
-    readSync(fd, last, 0, 1, size - 1);
-    return last[0] !== 0x0a;
+    const extra = fstatSync(fd).size - before;
+    if (extra === 0) return true;
+    if (extra < 0 || extra > line.length) return false;
+    const found = Buffer.alloc(extra);
+    let got = 0;
+    while (got < extra) {
+      const n = readSync(fd, found, got, extra - got, before + got);
+      if (n === 0) return false;
+      got += n;
+    }
+    if (!found.equals(line.subarray(0, extra))) return false;
+    truncate(fd, before);
+    return fstatSync(fd).size === before;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Append one record line so that it is in the trail whole or not at all, as
+ * far as one process can arrange that on a POSIX filesystem:
+ *   - the line goes out in a single write() on a descriptor opened for append;
+ *   - a write that fails, or stores fewer bytes than the line has (a full
+ *     disk, a file-size limit), is undone by cutting the file back to its
+ *     previous length, and the error is thrown to the caller;
+ *   - a line that was stored is flushed to the device (fsync) before this
+ *     returns; if the flush fails the line is taken back the same way.
+ * If the cut itself fails, the torn line stays; the next append closes it and
+ * verification reports it (the behaviour before this function existed).
+ * Must be called with the audit lock held. `io` replaces write, truncate and
+ * fsync in tests only.
+ */
+function appendWhole(file, text, io = {}) {
+  const write = io.write ?? writeSync;
+  const truncate = io.truncate ?? ftruncateSync;
+  const sync = io.fsync ?? fsyncSync;
+  const created = !existsSync(file);
+  const fd = openSync(file, 'a+', 0o600);
+  try {
+    const before = fstatSync(fd).size;
+    // Close a torn line first so this record is never glued onto it.
+    let torn = false;
+    if (before > 0) {
+      const last = Buffer.alloc(1);
+      readSync(fd, last, 0, 1, before - 1);
+      torn = last[0] !== 0x0a;
+    }
+    const line = Buffer.from(`${torn ? '\n' : ''}${text}\n`, 'utf8');
+    let stage = 'write';
+    try {
+      const written = write(fd, line, 0, line.length);
+      if (written !== line.length) throw new Error(`short write: ${written} of ${line.length} bytes were stored`);
+      stage = 'flush';
+      sync(fd);
+    } catch (cause) {
+      const rolledBack = rollBack(fd, before, line, truncate);
+      throw new AuditAppendError(
+        `audit ${stage} failed (${cause.code ?? cause.message}); ${rolledBack ? 'the record was not written' : 'the record could not be removed and the trail may end in a partial or unflushed line'}`,
+        { cause, rolledBack },
+      );
+    }
   } finally {
     closeSync(fd);
+  }
+  if (created) {
+    // A new file is only durable once its directory entry is; not every filesystem lets a directory be flushed.
+    try {
+      const dir = openSync(dirname(file), 'r');
+      try { fsyncSync(dir); } finally { closeSync(dir); }
+    } catch { /* best effort */ }
   }
 }
 
 /**
  * Append a decision record under the lock, signing its hash with the local
- * identity when one exists. Returns the stored entry.
+ * identity when one exists. Returns the stored entry. Rejects, leaving the
+ * trail as it was, when the record could not be stored whole (see
+ * appendWhole). `testIo` is for tests only: stand-ins for write, truncate
+ * and fsync.
  */
-export async function recordDecision(record) {
+export async function recordDecision(record, testIo = undefined) {
   return withLock(async () => {
     const entry = { v: 1, ts: new Date().toISOString(), ...bounded(record), prev: lastHash() };
     const sigAlg = identitySigAlg();
@@ -205,8 +285,7 @@ export async function recordDecision(record) {
         entry.pqSig = signature.pqSig;
       }
     }
-    // Close a torn line first so this record is never glued onto it.
-    appendFileSync(paths.audit(), `${endsMidLine() ? '\n' : ''}${JSON.stringify(entry)}\n`, { mode: 0o600 });
+    appendWhole(paths.audit(), JSON.stringify(entry), testIo);
     return entry;
   });
 }
