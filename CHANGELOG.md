@@ -5,6 +5,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added
+- **`atp-sdk`: ML-DSA-87 signing, verification and key generation (not released).**
+  `CryptoUtils.generateMlDsa87KeyPair`, `signMlDsa87`, `verifyMlDsa87` (FIPS 204,
+  category 5; 2592-byte public key, 4627-byte signature, empty context).
+  Additive only: the did:atp v2 identifier and the hybrid key pair stay ML-DSA-65.
+  ML-DSA-65 material is never accepted as ML-DSA-87 or the reverse.
+
 ### Changed
 - **ATP CLI: the audit trail is signed with Ed25519 and ML-DSA-65 (not released).**
   Each record written under an identity that holds an ML-DSA-65 key now carries
