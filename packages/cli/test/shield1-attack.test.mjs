@@ -129,12 +129,14 @@ test('E2C-SHIELD-177: a malformed line is reported as one problem and never stop
       const broken = JSON.stringify({ ...JSON.parse(three), tool: 'Bash' });
       const deep = `${'['.repeat(5000)}${']'.repeat(5000)}`;
       const odd = JSON.stringify({ ...JSON.parse(two), sig: 7, signer: { a: 1 } });
-      writeFileSync(h.file, `null\n7\n"text"\n[]\n${deep}\n${one}\n${odd}\n${broken}\n`);
+      const { signer: _dropped, ...noSigner } = JSON.parse(two);
+      writeFileSync(h.file, `null\n7\n"text"\n[]\n${deep}\n${one}\n${odd}\n${broken}\n${JSON.stringify(noSigner)}\n`);
       const verify = await verifyAudit();
       for (const line of [1, 2, 3, 4, 5]) assert.ok(verify.problems.some((p) => p.startsWith(`line ${line}:`)), `line ${line} is reported`);
       assert.ok(verify.problems.some((p) => p.startsWith('line 7:')), 'a record with a signature of the wrong type is a problem, not a crash');
       assert.ok(verify.problems.some((p) => p.startsWith('line 8:') && p.includes('hash')), 'the edit after the junk is still found');
-      assert.equal(verify.entries, 8);
+      assert.ok(verify.problems.some((p) => p.startsWith('line 9:') && p.includes('no signer')), 'a signature with no signer is a problem, not a crash');
+      assert.equal(verify.entries, 9);
     });
   } finally { h.cleanup(); }
 });
