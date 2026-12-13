@@ -13,6 +13,7 @@ import { atpE1Fingerprint, buildAtpV2Did } from '@atpdeveloper/did-atp';
 import {
   ATP_CONTEXT_TERM,
   buildStatusListCredential,
+  buildTrustCredentialStatus,
   experimentalMlDsa87IssuerVerificationMethods,
   experimentalMlDsa87Pq1Fingerprint,
   hybridIssuerVerificationMethods,
@@ -32,6 +33,7 @@ import {
 type Json = Record<string, any>;
 const NOW = new Date('2026-12-03T00:00:00Z');
 const LIST_URL = 'https://issuer87.atp-core.example/status/1';
+const SUSPENSION_URL = 'https://issuer87.atp-core.example/status/1-suspension';
 const seed = (label: string) => sha256(new TextEncoder().encode(`SYNTHETIC atp-core ${label}`));
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
 const BOTH = ['ML-DSA-65', 'ML-DSA-87'] as const;
@@ -43,7 +45,10 @@ const unsecuredVc = (did: string): Json => ({
   validFrom: '2026-12-01T00:00:00Z',
   validUntil: '2027-03-01T00:00:00Z',
   credentialSubject: { id: 'did:atp:agents.example:billing', trustLevel: 'verified', trustScore: 4, evaluatedAt: '2026-12-01T00:00:00Z' },
-  credentialStatus: { id: `${LIST_URL}#9`, type: 'BitstringStatusListEntry', statusPurpose: 'revocation', statusListIndex: '9', statusListCredential: LIST_URL },
+  credentialStatus: buildTrustCredentialStatus({
+    revocation: { statusListCredential: LIST_URL, statusListIndex: 9 },
+    suspension: { statusListCredential: SUSPENSION_URL, statusListIndex: 9 },
+  }),
 });
 
 describe('EXPERIMENTAL ML-DSA-87 hybrid profile (pre-standard, opt-in)', () => {
@@ -52,6 +57,7 @@ describe('EXPERIMENTAL ML-DSA-87 hybrid profile (pre-standard, opt-in)', () => {
   let didDocument87: Json;
   let vc87: Json;
   let list87: Json;
+  let suspensionList87: Json;
   let keys65: HybridIssuerKeys;
   let didDocument65: Json;
   let vc65: Json;
@@ -60,7 +66,7 @@ describe('EXPERIMENTAL ML-DSA-87 hybrid profile (pre-standard, opt-in)', () => {
   const ctxFor = (accepted?: readonly ('ML-DSA-65' | 'ML-DSA-87')[]): HybridTrustVerifyContext => ({
     now: NOW,
     resolveDid: (d) => (d === did87 ? didDocument87 : d === keys65.did ? didDocument65 : undefined),
-    fetchStatusList: (u) => (u === LIST_URL ? list87 : undefined),
+    fetchStatusList: (u) => (u === LIST_URL ? list87 : u === SUSPENSION_URL ? suspensionList87 : undefined),
     isAuthorizedIssuer: (d) => d === did87 || d === keys65.did,
     ...(accepted ? { experimentalPqAlgorithms: accepted } : {}),
   });
@@ -83,6 +89,9 @@ describe('EXPERIMENTAL ML-DSA-87 hybrid profile (pre-standard, opt-in)', () => {
     vc87 = await signHybridCredential(unsecuredVc(did87), 'AtpTrustCredential', signer87, { created: '2026-12-01T12:00:00Z' });
     list87 = await signHybridCredential(
       buildStatusListCredential({ id: LIST_URL, issuer: did87, validFrom: '2026-12-02T23:30:00Z', validUntil: '2026-12-03T23:30:00Z' }),
+      'BitstringStatusListCredential', signer87, { created: '2026-12-02T23:30:00Z' });
+    suspensionList87 = await signHybridCredential(
+      buildStatusListCredential({ id: SUSPENSION_URL, issuer: did87, statusPurpose: 'suspension', validFrom: '2026-12-02T23:30:00Z', validUntil: '2026-12-03T23:30:00Z' }),
       'BitstringStatusListCredential', signer87, { created: '2026-12-02T23:30:00Z' });
 
     const edSecret65 = seed('ed25519 for ml-dsa-65 issuer');

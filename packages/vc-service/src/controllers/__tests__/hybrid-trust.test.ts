@@ -73,6 +73,9 @@ describe('hybrid trust endpoints', () => {
       expect(list.body.type).toContain('BitstringStatusListCredential');
       const issuer = await call('GET', '/issuer', undefined, null);
       expect(issuer.body.assertionMethod).toHaveLength(2);
+      const suspension = await call('GET', '/status/1-suspension', undefined, null);
+      expect(suspension.status).toBe(200);
+      expect(suspension.body.credentialSubject.statusPurpose).toBe('suspension');
       expect((await call('GET', '/status/other', undefined, null)).status).toBe(404);
     });
   });
@@ -84,7 +87,11 @@ describe('hybrid trust endpoints', () => {
       const c = body.data.credential;
       expect(c.proof.cryptosuite).toBe('eddsa-jcs-2022');
       expect(typeof c[HYBRID_SIGNATURE_PROPERTY]).toBe('string');
-      expect(c.credentialStatus.statusListCredential).toBe(`${base}/status/1`);
+      expect(c.credentialStatus.map((e: Json) => [e.statusPurpose, e.statusListCredential])).toEqual([
+        ['revocation', `${base}/status/1`],
+        ['suspension', `${base}/status/1-suspension`],
+      ]);
+      expect(body.data.suspensionListCredential).toBe(`${base}/status/1-suspension`);
       expect(body.data.statusListIndex).toBeGreaterThanOrEqual(0);
       expect(body.data.statusListIndex).toBeLessThan(131072);
       expect(c.id).toBe(body.data.credentialId);

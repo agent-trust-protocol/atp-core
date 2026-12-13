@@ -25,6 +25,7 @@ import {
   ATP_CONTEXT_TERM,
   VC_V2_CONTEXT,
   buildStatusListCredential,
+  buildTrustCredentialStatus,
   signHybridCredential,
   verifyHybridTrustCredential,
   parseJsonRejectingDuplicates,
@@ -114,6 +115,11 @@ export interface IssueTrustCredentialRequest {
   issuer: HybridIssuerKeys | HybridIssuerSigner;
   /** Where this credential's revocation bit lives. Required: verification checks status. */
   status: { statusListCredential: string; statusListIndex: number };
+  /**
+   * Where this credential's suspension bit lives. Required: the draft requires one revocation
+   * and one suspension entry, and verification checks both. Must be a different list from `status`.
+   */
+  suspension: { statusListCredential: string; statusListIndex: number };
   /** Validity window in seconds; defaults to {@link DEFAULT_TRUST_CREDENTIAL_TTL_SECONDS}. */
   expiresInSeconds?: number;
   /** Credential id; defaults to a random urn:uuid. */
@@ -125,6 +131,9 @@ export interface IssueStatusListRequest {
   id: string;
   /** Must be the same issuer DID as the trust credentials that reference the list. */
   issuer: HybridIssuerKeys | HybridIssuerSigner;
+  /** `revocation` (default) or `suspension`. A list carries one purpose. */
+  statusPurpose?: 'revocation' | 'suspension';
+  /** Indexes whose bit is set. For a suspension list these are the suspended credentials. */
   revokedIndexes?: number[];
   /** Lifetime in seconds; defaults to {@link DEFAULT_STATUS_LIST_TTL_SECONDS}. Republish before it lapses. */
   validForSeconds?: number;
@@ -186,6 +195,9 @@ export class TrustCredentialService {
     if (!req.status?.statusListCredential || !Number.isSafeInteger(req.status.statusListIndex) || req.status.statusListIndex < 0) {
       throw new Error('status.statusListCredential and a non-negative status.statusListIndex are required');
     }
+    if (!req.suspension?.statusListCredential || !Number.isSafeInteger(req.suspension.statusListIndex) || req.suspension.statusListIndex < 0) {
+      throw new Error('suspension.statusListCredential and a non-negative suspension.statusListIndex are required');
+    }
     if (req.trustScore !== undefined && !Number.isFinite(req.trustScore)) throw new Error('trustScore must be a finite number');
 
     const now = this.now();
@@ -202,13 +214,7 @@ export class TrustCredentialService {
       validFrom: now.toISOString(),
       validUntil: new Date(now.getTime() + ttlSeconds * 1000).toISOString(),
       credentialSubject: subject,
-      credentialStatus: {
-        id: `${req.status.statusListCredential}#${req.status.statusListIndex}`,
-        type: 'BitstringStatusListEntry',
-        statusPurpose: 'revocation',
-        statusListIndex: String(req.status.statusListIndex),
-        statusListCredential: req.status.statusListCredential,
-      },
+      credentialStatus: buildTrustCredentialStatus({ revocation: req.status, suspension: req.suspension }),
     };
     await this.ensureSchema();
     return signHybridCredential(unsecured, 'AtpTrustCredential', req.issuer, { created: now.toISOString() });
@@ -224,6 +230,7 @@ export class TrustCredentialService {
       issuer: req.issuer.did,
       validFrom: now.toISOString(),
       validUntil: new Date(now.getTime() + ttl * 1000).toISOString(),
+      statusPurpose: req.statusPurpose,
       revokedIndexes: req.revokedIndexes,
       sizeInBits: req.sizeInBits,
     });

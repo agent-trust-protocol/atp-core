@@ -23,6 +23,14 @@
  *
  * Choices the draft does not pin yet are marked "PROFILE GAP".
  *
+ * Status (Trust Credential section of the same draft): `credentialStatus` is an
+ * array with exactly one `revocation` and exactly one `suspension`
+ * BitstringStatusListEntry. A verifier resolves and checks both lists. A set
+ * revocation bit makes the credential invalid (`REVOKED`). A set suspension bit
+ * means the trust level must not be used for a decision; this module reports
+ * that as not valid with `CREDENTIAL_SUSPENDED`, so a caller that only reads
+ * `valid` stays safe.
+ *
  * EXPERIMENTAL, PRE-STANDARD: ML-DSA-87. The draft names ML-DSA-65 only, and
  * a path-type did:atp's pq1_ binding is defined over an ML-DSA-65 key. For NSA
  * CNSA 2.0 (Level V) evaluation this module can also sign and verify with
@@ -78,7 +86,7 @@ type Json = Record<string, unknown>;
 
 /** Stable, machine-readable reasons. Do not rename: fixtures compare on these. */
 export type HybridRejectCode =
-  | 'NOT_AN_OBJECT' | 'DUPLICATE_MEMBER_NAME' | 'MALFORMED_JSON' | 'WRONG_DOCUMENT_TYPE'
+  | 'NOT_AN_OBJECT' | 'DUPLICATE_MEMBER_NAME' | 'MALFORMED_JSON' | 'WRONG_DOCUMENT_TYPE' | 'CONTEXT_ATP_PREFIX_MISSING'
   | 'ISSUER_NOT_STRING' | 'ISSUER_NOT_DID_ATP' | 'ISSUER_ROOT_TYPE_OR_NO_FINGERPRINTS' | 'ISSUER_DID_UNRESOLVED'
   | 'MISSING_HYBRID_SIGNATURE' | 'MISSING_DATA_INTEGRITY_PROOF' | 'HYBRID_SIGNATURE_NOT_A_STRING' | 'PROOF_NOT_SINGLE_OBJECT'
   | 'JWS_NOT_COMPACT' | 'JWS_PAYLOAD_ATTACHED' | 'JWS_MALFORMED' | 'JWS_HEADER_HAS_JWK' | 'JWS_HEADER_MEMBERS'
@@ -92,9 +100,12 @@ export type HybridRejectCode =
   | 'KEY_OR_SIGNATURE_ENCODING' | 'KEY_LENGTH' | 'ED25519_SIGNATURE_LENGTH' | 'MLDSA_SIGNATURE_LENGTH'
   | 'BOTH_SIGNATURES_INVALID' | 'MLDSA_SIGNATURE_INVALID' | 'ED25519_SIGNATURE_INVALID'
   | 'NOT_YET_VALID' | 'EXPIRED' | 'NO_EXPIRY' | 'ISSUER_NOT_AUTHORIZED_TRQP'
-  | 'STATUS_ENTRY_MISSING' | 'STATUS_ENTRY_UNSUPPORTED' | 'STATUS_INDEX_INVALID' | 'STATUS_LIST_UNAVAILABLE'
+  | 'SUBJECT_ID_MISSING' | 'TRUST_LEVEL_MISSING'
+  | 'STATUS_ENTRY_MISSING' | 'STATUS_ENTRIES_NOT_ARRAY' | 'STATUS_ENTRY_SET_INVALID'
+  | 'STATUS_ENTRY_UNSUPPORTED' | 'STATUS_INDEX_INVALID' | 'STATUS_LIST_UNAVAILABLE'
   | 'STATUS_LIST_INVALID' | 'STATUS_LIST_ISSUER_MISMATCH' | 'STATUS_LIST_ID_MISMATCH' | 'STATUS_LIST_PURPOSE_MISMATCH'
   | 'STATUS_LIST_ENCODING' | 'STATUS_LIST_NO_EXPIRY' | 'STATUS_LIST_TOO_OLD' | 'STATUS_INDEX_OUT_OF_RANGE' | 'REVOKED'
+  | 'CREDENTIAL_SUSPENDED'
   | 'VERIFIER_EXCEPTION';
 
 export interface HybridVerificationResult {
@@ -438,17 +449,53 @@ export async function signHybridDidDocument(
   return secureHybridDocument(unsecured, 'AtpDidDocument', 'authentication', signer, options.created);
 }
 
-/** Build an unsecured BitstringStatusListCredential (index 0 is the leftmost bit). */
+export type TrustStatusPurpose = 'revocation' | 'suspension';
+export interface TrustStatusLocation {
+  statusListCredential: string;
+  statusListIndex: number;
+}
+
+/**
+ * The `credentialStatus` value the draft requires on a Trust Credential: an array with
+ * exactly one `revocation` entry and exactly one `suspension` entry. The two entries
+ * must name different lists, because a list carries one purpose.
+ */
+export function buildTrustCredentialStatus(input: { revocation: TrustStatusLocation; suspension: TrustStatusLocation }): Json[] {
+  const entry = (purpose: TrustStatusPurpose, at: TrustStatusLocation): Json => {
+    if (!at?.statusListCredential || !Number.isSafeInteger(at.statusListIndex) || at.statusListIndex < 0) {
+      throw new Error(`${purpose} status needs statusListCredential and a non-negative statusListIndex`);
+    }
+    return {
+      id: `${at.statusListCredential}#${at.statusListIndex}`,
+      type: 'BitstringStatusListEntry',
+      statusPurpose: purpose,
+      statusListIndex: String(at.statusListIndex),
+      statusListCredential: at.statusListCredential,
+    };
+  };
+  if (input.revocation?.statusListCredential === input.suspension?.statusListCredential) {
+    throw new Error('revocation and suspension must use different status lists');
+  }
+  return [entry('revocation', input.revocation), entry('suspension', input.suspension)];
+}
+
+/**
+ * Build an unsecured BitstringStatusListCredential (index 0 is the leftmost bit).
+ * `statusPurpose` defaults to `revocation`. `setIndexes` are the indexes whose bit is
+ * set; `revokedIndexes` is the older name for the same thing and is still accepted.
+ */
 export function buildStatusListCredential(input: {
   id: string;
   issuer: string;
   validFrom: string;
   validUntil?: string;
+  statusPurpose?: TrustStatusPurpose;
+  setIndexes?: number[];
   revokedIndexes?: number[];
   sizeInBits?: number;
 }): Json {
   const bits = new Uint8Array(Math.ceil((input.sizeInBits ?? 131072) / 8));
-  for (const i of input.revokedIndexes ?? []) {
+  for (const i of input.setIndexes ?? input.revokedIndexes ?? []) {
     if (!Number.isInteger(i) || i < 0 || i >= bits.length * 8) throw new Error(`status index ${i} out of range`);
     bits[i >> 3] |= 1 << (7 - (i & 7));
   }
@@ -461,7 +508,7 @@ export function buildStatusListCredential(input: {
     credentialSubject: {
       id: `${input.id}#list`,
       type: 'BitstringStatusList',
-      statusPurpose: 'revocation',
+      statusPurpose: input.statusPurpose ?? 'revocation',
       encodedList: `u${b64u(gzipSync(bits))}`,
     },
   };
@@ -610,6 +657,14 @@ async function verifyHybridOrThrow(doc: unknown, kind: HybridDocumentKind, ctx: 
   if (typeof jws !== 'string') return fail('HYBRID_SIGNATURE_NOT_A_STRING');
   // PROFILE GAP: proof sets/chains are not addressed by the draft; exactly one proof object is accepted.
   if (!isObject(proof)) return fail('PROOF_NOT_SINGLE_OBJECT');
+  // "The ATP context MUST map the atp prefix to https://w3id.org/atp#." The issuer side has always
+  // enforced this; a verifier has to as well, or `atp:hybridSignature` names nothing. Checked after
+  // the two mechanisms are known to be present, so a legacy single-signature document is still
+  // reported as missing its hybrid signature.
+  if (!isDidDocument) {
+    const context = doc['@context'];
+    if (!Array.isArray(context) || !context.some((c) => isObject(c) && c.atp === ATP_CONTEXT_TERM.atp)) fail('CONTEXT_ATP_PREFIX_MISSING');
+  }
 
   // JWS shape: compact, detached (RFC 7515 App. F), unencoded payload (RFC 7797).
   const parts = jws.split('.');
@@ -762,9 +817,53 @@ export async function verifyHybridDidDocument(
   }
 }
 
+/** Fetch, verify and read one status list entry. Fails closed on anything missing or wrong. */
+async function statusBitIsSet(
+  entry: { purpose: TrustStatusPurpose; index: number; url: string },
+  issuer: string,
+  ctx: HybridTrustVerifyContext
+): Promise<boolean> {
+  let list = await ctx.fetchStatusList(entry.url);
+  if (list === undefined || list === null) return fail('STATUS_LIST_UNAVAILABLE', entry.purpose);
+  let listIssuer: string;
+  try {
+    if (typeof list === 'string') list = parseJsonRejectingDuplicates(list);
+    listIssuer = (await verifyHybridOrThrow(list, 'BitstringStatusListCredential', ctx)).issuer;
+  } catch (e) {
+    if (e instanceof Reject) return fail('STATUS_LIST_INVALID', e.code);
+    throw e;
+  }
+  const listDoc = list as Json;
+  // Status-publication authority: same issuer DID as the credential, no delegation in this profile.
+  if (listIssuer !== issuer) fail('STATUS_LIST_ISSUER_MISMATCH');
+  if (listDoc.id !== entry.url) fail('STATUS_LIST_ID_MISMATCH');
+  if (ctx.requireStatusListExpiry && !listDoc.validUntil) fail('STATUS_LIST_NO_EXPIRY');
+  if (ctx.maxStatusListAgeSeconds !== undefined) {
+    const issuedAt = Date.parse(String(listDoc.validFrom));
+    if (!(ctx.now.getTime() - issuedAt <= ctx.maxStatusListAgeSeconds * 1000)) fail('STATUS_LIST_TOO_OLD');
+  }
+  const subject = listDoc.credentialSubject;
+  // PROFILE GAP: Bitstring Status List allows a list to carry several purposes. One bit cannot mean
+  // both revoked and suspended, so a list here must carry exactly the entry's purpose.
+  if (!isObject(subject) || subject.type !== 'BitstringStatusList' || subject.statusPurpose !== entry.purpose) {
+    return fail('STATUS_LIST_PURPOSE_MISMATCH');
+  }
+  if (typeof subject.encodedList !== 'string' || !subject.encodedList.startsWith('u')) return fail('STATUS_LIST_ENCODING');
+  let bits: Uint8Array;
+  try {
+    // Decompress only after both signatures verified, and with a hard size cap.
+    bits = gunzipSync(b64uDecode(subject.encodedList.slice(1)), { maxOutputLength: MAX_STATUS_LIST_BYTES });
+  } catch {
+    return fail('STATUS_LIST_ENCODING');
+  }
+  if (entry.index >= bits.length * 8) fail('STATUS_INDEX_OUT_OF_RANGE');
+  return ((bits[entry.index >> 3] >> (7 - (entry.index & 7))) & 1) === 1;
+}
+
 /**
- * Full presented-credential check: hybrid securing, TRQP issuer authorization,
- * expiry, and revocation through a hybrid-secured status list from the SAME issuer.
+ * Full presented-credential check: hybrid securing, TRQP issuer authorization, expiry, the
+ * required claims, and both status entries (revocation and suspension), each through a
+ * hybrid-secured status list from the SAME issuer.
  * Accepts an object or JSON text (text is parsed with duplicate-name rejection).
  */
 export async function verifyHybridTrustCredential(input: unknown, ctx: HybridTrustVerifyContext): Promise<HybridVerificationResult> {
@@ -781,46 +880,40 @@ export async function verifyHybridTrustCredential(input: unknown, ctx: HybridTru
     if (!authorized) fail('ISSUER_NOT_AUTHORIZED_TRQP');
     if (!credential.validUntil) fail('NO_EXPIRY');
 
-    const status = credential.credentialStatus;
-    if (!isObject(status)) return fail('STATUS_ENTRY_MISSING');
-    if (status.type !== 'BitstringStatusListEntry' || status.statusPurpose !== 'revocation') fail('STATUS_ENTRY_UNSUPPORTED');
-    const index = typeof status.statusListIndex === 'string' && /^\d+$/.test(status.statusListIndex) ? Number(status.statusListIndex) : NaN;
-    if (!Number.isSafeInteger(index)) fail('STATUS_INDEX_INVALID');
-    if (typeof status.statusListCredential !== 'string') return fail('STATUS_ENTRY_UNSUPPORTED');
+    // Schema facts the draft requires of the credential itself.
+    const subject = credential.credentialSubject;
+    if (!isObject(subject) || typeof subject.id !== 'string' || subject.id.length === 0) return fail('SUBJECT_ID_MISSING');
+    if (typeof subject.trustLevel !== 'string' || subject.trustLevel.length === 0) return fail('TRUST_LEVEL_MISSING');
 
-    let list = await ctx.fetchStatusList(status.statusListCredential);
-    if (list === undefined || list === null) return fail('STATUS_LIST_UNAVAILABLE');
-    let listIssuer: string;
-    try {
-      if (typeof list === 'string') list = parseJsonRejectingDuplicates(list);
-      listIssuer = (await verifyHybridOrThrow(list, 'BitstringStatusListCredential', ctx)).issuer;
-    } catch (e) {
-      if (e instanceof Reject) return fail('STATUS_LIST_INVALID', e.code);
-      throw e;
+    // credentialStatus MUST be an array with exactly one revocation and exactly one suspension entry.
+    const status = credential.credentialStatus;
+    if (status === undefined || status === null) return fail('STATUS_ENTRY_MISSING');
+    if (!Array.isArray(status)) return fail('STATUS_ENTRIES_NOT_ARRAY');
+    // PROFILE GAP: the draft does not say whether entries with other purposes may sit beside the two
+    // required ones. This verifier accepts exactly two entries and nothing else.
+    if (status.length !== 2 || !status.every(isObject)) return fail('STATUS_ENTRY_SET_INVALID');
+    const entries = status as Json[];
+    const revocation = entries.filter((e) => e.statusPurpose === 'revocation');
+    const suspension = entries.filter((e) => e.statusPurpose === 'suspension');
+    if (revocation.length !== 1 || suspension.length !== 1) return fail('STATUS_ENTRY_SET_INVALID', 'need exactly one revocation and one suspension entry');
+
+    // Validate both entries before fetching anything, then check both lists. Both are required:
+    // an unavailable or invalid list of either purpose fails the credential.
+    const checked = [revocation[0], suspension[0]].map((entry) => {
+      if (entry.type !== 'BitstringStatusListEntry') fail('STATUS_ENTRY_UNSUPPORTED');
+      const index = typeof entry.statusListIndex === 'string' && /^\d+$/.test(entry.statusListIndex) ? Number(entry.statusListIndex) : NaN;
+      if (!Number.isSafeInteger(index)) fail('STATUS_INDEX_INVALID');
+      if (typeof entry.statusListCredential !== 'string') return fail('STATUS_ENTRY_UNSUPPORTED');
+      return { purpose: entry.statusPurpose as TrustStatusPurpose, index, url: entry.statusListCredential };
+    });
+    const bitSet: Record<TrustStatusPurpose, boolean> = { revocation: false, suspension: false };
+    for (const entry of checked) {
+      bitSet[entry.purpose] = await statusBitIsSet(entry, issuer, ctx);
     }
-    const listDoc = list as Json;
-    // Status-publication authority: same issuer DID as the credential, no delegation in this profile.
-    if (listIssuer !== issuer) fail('STATUS_LIST_ISSUER_MISMATCH');
-    if (listDoc.id !== status.statusListCredential) fail('STATUS_LIST_ID_MISMATCH');
-    if (ctx.requireStatusListExpiry && !listDoc.validUntil) fail('STATUS_LIST_NO_EXPIRY');
-    if (ctx.maxStatusListAgeSeconds !== undefined) {
-      const issuedAt = Date.parse(String(listDoc.validFrom));
-      if (!(ctx.now.getTime() - issuedAt <= ctx.maxStatusListAgeSeconds * 1000)) fail('STATUS_LIST_TOO_OLD');
-    }
-    const subject = listDoc.credentialSubject;
-    if (!isObject(subject) || subject.type !== 'BitstringStatusList' || subject.statusPurpose !== status.statusPurpose) {
-      return fail('STATUS_LIST_PURPOSE_MISMATCH');
-    }
-    if (typeof subject.encodedList !== 'string' || !subject.encodedList.startsWith('u')) return fail('STATUS_LIST_ENCODING');
-    let bits: Uint8Array;
-    try {
-      // Decompress only after both signatures verified, and with a hard size cap.
-      bits = gunzipSync(b64uDecode(subject.encodedList.slice(1)), { maxOutputLength: MAX_STATUS_LIST_BYTES });
-    } catch {
-      return fail('STATUS_LIST_ENCODING');
-    }
-    if (index >= bits.length * 8) fail('STATUS_INDEX_OUT_OF_RANGE');
-    if ((bits[index >> 3] >> (7 - (index & 7))) & 1) fail('REVOKED');
+    // Revocation is permanent and wins over suspension.
+    if (bitSet.revocation) fail('REVOKED');
+    // The draft: the relying party MUST NOT map the trust level into a policy decision.
+    if (bitSet.suspension) fail('CREDENTIAL_SUSPENDED');
     return { valid: true, code: 'ACCEPT', issuer };
   } catch (e) {
     return toResult(e);

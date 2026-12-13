@@ -81,6 +81,29 @@ new versions, start a new issuer with them, authorize the new DID in the trust
 registry, reissue credentials from fresh trust evaluations, and keep the old
 DID Document and status list published until the old credentials expire.
 
+## Status: revocation and suspension
+
+Every credential carries two status entries, as the draft requires: one
+`revocation` entry and one `suspension` entry. Each points at its own signed
+list:
+
+| List | Address | Meaning of a set bit |
+| --- | --- | --- |
+| Revocation | `/vc/trust/status/<name>` | The credential is invalid, permanently. |
+| Suspension | `/vc/trust/status/<name>-suspension` | The trust level must not be used until the bit is cleared. |
+
+A verifier fetches and checks both lists. If either is missing or fails its
+signature checks, verification fails. A revoked credential returns `REVOKED`. A
+suspended one returns not valid with `CREDENTIAL_SUSPENDED`.
+
+This service cannot suspend a credential yet. It publishes the suspension list
+with every bit clear, and there is no suspend endpoint. Revocation works as
+before.
+
+Credentials issued before this change carry a single revocation entry. They no
+longer verify (`STATUS_ENTRIES_NOT_ARRAY`). Reissue them from a fresh trust
+evaluation or from the issuer's records.
+
 ## Publishing the issuer DID Document
 
 `did:atp:<domain>:<path>:e1_…:pq1_…` resolves to
