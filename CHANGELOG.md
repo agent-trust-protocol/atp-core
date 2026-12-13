@@ -23,10 +23,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
     every MUST in the draft section needs a rejecting case or a written reason.
 
 ### Added
-- **`@atpdeveloper/atp-cli`: ATP service mode for the Claude Code guard (Linux, not yet released).**
-  - `sudo atp service install --profile <id> --user <name>` runs policy decisions, signing and the audit trail under a separate service account. The guarded account's hooks ask the service over a per-account local socket and block when it cannot answer.
+- **`@atpdeveloper/atp-cli`: experimental ATP service mode for the Claude Code guard (Linux, not yet released, not independently reviewed).**
+  - `sudo atp service install --experimental --profile <id> --user <name>` runs policy decisions, signing and the audit trail under a separate service account. The guarded account's hooks ask the service over a per-account local socket and block when it cannot answer.
   - Hooks are installed in Claude Code managed settings, and the hook and service run an administrator-owned copy of the CLI.
   - `atp service uninstall` removes the service and keeps its audit trail. `atp service status` shows who is enrolled.
+  - The installer refuses to run without `--experimental`. The CLI README lists what service mode is claimed to do, the evidence for each claim, and what it does not do.
   - Without a service installed, the guard behaves as in 0.2.1. macOS and Windows are not supported yet.
 
 ### Security

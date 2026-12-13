@@ -29,9 +29,9 @@ export const COMMANDS = [
   ['guard install hermes [--read dir] [--write dir] [--escalate]', 'Configure ATP for Hermes Agent and print the hook to add'],
   ['guard uninstall claude-code [--scope ...]', 'Remove the ATP hook from Claude Code settings'],
   ['guard status', 'Show where ATP guards are installed'],
-  ['service install --profile <id> --user <name> [--user ...] [--dry-run]', 'Linux, as administrator: run ATP decisions, signing and audit under a separate account'],
-  ['service uninstall', 'Linux, as administrator: remove the ATP service (keeps its audit trail)'],
-  ['service status', 'Show whether the ATP service is installed and who is enrolled'],
+  ['service install --experimental --profile <id> --user <name> [--user ...] [--dry-run]', 'EXPERIMENTAL, Linux, as administrator: run ATP decisions, signing and audit under a separate account. Not independently reviewed.'],
+  ['service uninstall', 'Linux, as administrator: remove the experimental ATP service (keeps its audit trail)'],
+  ['service status', 'Show whether the experimental ATP service is installed and who is enrolled'],
   ['audit [--limit n]', 'Show recent guard decisions'],
   ['audit verify', 'Verify the audit chain and signatures'],
   ['version', 'Show the CLI version'],
@@ -177,6 +177,14 @@ async function service(positional, flags) {
       return ok(text, status);
     }
     if (action === 'install') {
+      // Service mode has not had an independent security review. It must be asked for by name.
+      if (!flags.experimental) {
+        return fail([
+          'ATP service mode is experimental and has not been independently reviewed.',
+          'Do not rely on it to protect production systems yet. What it does and does not cover is in the README ("ATP service mode").',
+          'To install it anyway, add --experimental.',
+        ].join('\n'), { experimental: true });
+      }
       let existingProfile;
       try { existingProfile = (await import('./home.mjs')).readJson('/var/lib/atp/settings.json')?.profile; } catch { /* unreadable: require --profile */ }
       const plan = planInstall({ users: flags.user ?? [], profile: flags.profile, existingProfile });
@@ -189,7 +197,7 @@ async function service(positional, flags) {
       }
       const result = applyInstall(plan);
       return ok([
-        `${c.green('✓')} ATP service installed`,
+        `${c.green('✓')} ATP service installed ${c.yellow('(experimental: not independently reviewed)')}`,
         ...result.done.map((line) => `  ${line}`),
         result.started ? c.dim('Restart Claude Code for the managed hooks to load.') : c.yellow('The service is not running. Until it is, every guarded tool call for enrolled accounts is blocked.'),
       ].join('\n'), result);
@@ -202,7 +210,7 @@ async function service(positional, flags) {
     if (error instanceof InstallError) return fail(error.message);
     throw error;
   }
-  return fail('usage: service install --profile <id> --user <name> [--dry-run] · service uninstall · service status');
+  return fail('usage: service install --experimental --profile <id> --user <name> [--dry-run] · service uninstall · service status');
 }
 
 async function audit(positional, flags) {

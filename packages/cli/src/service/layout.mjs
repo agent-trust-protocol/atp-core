@@ -97,6 +97,6 @@ export function readServiceConfig({ file = serviceConfigFile(), trustedUid = 0, 
   const declaration = readDeclaration(file, trustedUid);
   if (declaration === null) return null;
   const mine = declaration.users.find((user) => user.uid === uid);
-  if (!mine) throw new ServiceConfigError('this account is not enrolled with the ATP service; ask an administrator to run: sudo atp service install --user <name>');
+  if (!mine) throw new ServiceConfigError('this account is not enrolled with the ATP service; ask an administrator to run: sudo atp service install --experimental --user <name>');
   return { socket: mine.socket, file };
 }

@@ -5,6 +5,8 @@ import assert from 'node:assert/strict';
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { hookCommand, isServiceHookCommand, serviceHookCommand } from '../src/guard-claude.mjs';
 import { declarationText, planInstall, tmpfilesText, unitText, untrustedAncestor } from '../src/service/install.mjs';
@@ -86,4 +88,20 @@ test('E2C-SHIELD-125: code a non-administrator can change is not accepted as the
     chmodSync(file, 0o755);
     assert.equal(untrustedAncestor(file, me + 1), file);       // owned by someone other than the administrator
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('E2C-SHIELD-126: service mode is not offered as a finished feature: install refuses without --experimental', () => {
+  const bin = fileURLToPath(new URL('../bin/atp.mjs', import.meta.url));
+  const run = (...args) => spawnSync(process.execPath, [bin, 'service', 'install', ...args], { encoding: 'utf8', env: { ...process.env, NO_COLOR: '1' } });
+  const refused = run('--profile', 'safe-default', '--user', 'root');
+  assert.notEqual(refused.status, 0);
+  assert.match(refused.stdout + refused.stderr, /experimental and has not been independently reviewed/);
+  assert.match(refused.stdout + refused.stderr, /--experimental/);
+  // With the flag, the ordinary preconditions are what stop it (never an actual install in a test).
+  const gated = run('--experimental', '--profile', 'no-such-profile', '--user', 'root');
+  assert.notEqual(gated.status, 0);
+  assert.doesNotMatch(gated.stdout + gated.stderr, /has not been independently reviewed\.\n/);
+  assert.match(gated.stdout + gated.stderr, /Cannot install the ATP service|Linux only/);
+  const help = spawnSync(process.execPath, [bin, 'help'], { encoding: 'utf8', env: { ...process.env, NO_COLOR: '1' } });
+  assert.match(help.stdout, /EXPERIMENTAL/);
 });
