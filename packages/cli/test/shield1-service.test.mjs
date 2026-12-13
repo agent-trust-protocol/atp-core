@@ -76,6 +76,8 @@ test('E2C-SHIELD-110: the service decides under its own policy and keeps the sig
     assert.equal(entries[0].custody, 'service');
     assert.equal(entries[0].requester, 'unverified');
     assert.ok(entries[0].sig, 'the service signs with its own key');
+    assert.equal(entries[0].sigAlg, 'Ed25519+ML-DSA-65');
+    assert.ok(entries[0].pqSig && entries[0].pqSigner, 'and with its ML-DSA-65 key');
     // Nothing is decided, signed or recorded in the guarded user's home.
     assert.ok(!existsSync(join(w.userHome, 'audit.jsonl')));
     assert.ok(!existsSync(join(w.userHome, 'identity.json')));

@@ -33,7 +33,7 @@ export const COMMANDS = [
   ['service uninstall', 'Linux, as administrator: remove the experimental ATP service (keeps its audit trail)'],
   ['service status', 'Show whether the experimental ATP service is installed and who is enrolled'],
   ['audit [--limit n]', 'Show recent guard decisions'],
-  ['audit verify', 'Verify the audit chain and signatures'],
+  ['audit verify [--require-pq] [--expect-did <did>]', 'Verify the audit chain and its Ed25519 and ML-DSA-65 signatures'],
   ['version', 'Show the CLI version'],
 ];
 
@@ -47,7 +47,7 @@ export function parseArgs(tokens) {
     const token = tokens[i];
     if (!token.startsWith('--')) { positional.push(token); continue; }
     const [name, inline] = token.slice(2).split(/=(.*)/s, 2);
-    const takesValue = ['name', 'domain', 'state', 'profile', 'scope', 'read', 'write', 'limit', 'user'].includes(name);
+    const takesValue = ['name', 'domain', 'state', 'profile', 'scope', 'read', 'write', 'limit', 'user', 'expect-did'].includes(name);
     const value = takesValue ? (inline ?? tokens[(i += 1)]) : true;
     if (takesValue && (value === undefined || value === '')) throw new Error(`--${name} needs a value`);
     if (name === 'read' || name === 'write' || name === 'user') (flags[name] ??= []).push(value);
@@ -215,9 +215,9 @@ async function service(positional, flags) {
 
 async function audit(positional, flags) {
   if (positional[0] === 'verify') {
-    const result = await verifyAudit();
+    const result = await verifyAudit({ requirePq: Boolean(flags['require-pq']), expectDid: flags['expect-did'] ?? null });
     const text = result.ok
-      ? `${c.green('✓')} ${result.entries} entries (${result.decisions} decisions, ${result.outcomes} outcomes) · chain intact · ${result.signed} signed, ${result.unsigned} unsigned · key custody: ${result.keyCustody}`
+      ? `${c.green('✓')} ${result.entries} entries (${result.decisions} decisions, ${result.outcomes} outcomes) · chain intact · ${result.signed} signed, ${result.unsigned} unsigned · post-quantum (ML-DSA-65): ${result.postQuantum === 'all' ? 'all records' : result.postQuantum === 'partial' ? `${result.pqSigned} of ${result.entries} records` : 'none'}${result.signerDids.length ? ` · signer ${result.signerDids.join(', ')}` : ''} · key custody: ${result.keyCustody}`
       : [`${c.red('✗')} audit verification failed`, ...result.problems.map((p) => `  ${p}`)].join('\n');
     return { ok: result.ok, text, data: result };
   }

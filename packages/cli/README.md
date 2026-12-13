@@ -136,7 +136,16 @@ atp audit            # recent decisions
 atp audit verify     # check the whole chain and every signature
 ```
 
-Every guard decision is appended to `~/.atp/audit.jsonl`. Each entry records the previous entry's hash. When an identity exists, each entry's hash is also signed with its Ed25519 key, and `audit verify` reports how many entries are signed.
+Every guard decision is appended to `~/.atp/audit.jsonl`. Each entry records the previous entry's hash. When an identity exists, each entry's hash is signed twice: with the identity's Ed25519 key and with its ML-DSA-65 key (FIPS 204, post-quantum). `audit verify` reports how many entries are signed and how many carry the post-quantum signature.
+
+Both signatures are needed for an entry to verify, both keys must be the ones the signing `did:atp` names, and an Ed25519-only entry after hybrid signing has started is reported as a downgrade. Entries written by version 0.2.1 and earlier are Ed25519 only. They still verify and are reported as not post-quantum signed.
+
+```bash
+atp audit verify --require-pq              # fail unless every entry has a valid ML-DSA-65 signature
+atp audit verify --expect-did <did:atp:…>  # fail unless every signed entry was signed by this identity
+```
+
+The post-quantum check is only as strong as your knowledge of who should have signed. `audit verify` prints the signing identifier; compare it with the one `atp identity` showed when the identity was created, or pass it with `--expect-did`. A hybrid entry is about 7.7 KB, most of it the ML-DSA-65 signature and public key.
 
 There are two kinds of entry:
 - **`decision`**: ATP's authorization decision, made before the call. `enforcement` says what happened to it: `deferred_to_runtime` (ATP allowed it; Claude Code's own permissions still decide), `ask_user`, `deny` or `blocked`. A decision is not evidence that the tool ran.
@@ -145,6 +154,7 @@ There are two kinds of entry:
 What this proves, precisely:
 - **Unsigned entries** only detect accidental corruption. Anyone who can write the file can recompute the hashes.
 - **Signed entries** also detect edits by anyone without the identity's secret key.
+- **Hybrid-signed entries** keep that property against someone who can break Ed25519 but not ML-DSA-65, provided the reader checks the signing identifier. They do not change who holds the keys.
 - **Neither** prevents deleting the file or cutting off its most recent entries.
 - **Key custody is same-user** (`audit verify` reports `keyCustody: "same-user"`). The key file belongs to the OS user the agent runs as. ATP denies Claude Code's file tools access to it, but an allowed or approved shell command can read it. A signature therefore shows that someone holding this user's key wrote the entry, not that the guarded agent could not have. Isolating the key from the agent needs a signer running as a different OS identity, which this package does not provide.
 

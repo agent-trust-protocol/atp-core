@@ -6,6 +6,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Unreleased]
 
 ### Changed
+- **ATP CLI: the audit trail is signed with Ed25519 and ML-DSA-65 (not released).**
+  Each record written under an identity that holds an ML-DSA-65 key now carries
+  two signatures over the same hash, and a `sigAlg` field inside the hashed
+  record naming them. `atp audit verify` requires both, requires both keys to be
+  the ones the signing DID names, reports `pqSigned`, `postQuantum` and
+  `signerDids`, and treats an Ed25519-only record after a hybrid one as a
+  downgrade. New flags: `--require-pq`, `--expect-did`. Trails from 0.2.1 and
+  earlier still verify and are reported as not post-quantum signed. A hybrid
+  record is about 7.7 KB. Tests: E2C-SHIELD-130 to 136.
 - **Hybrid Trust Credentials carry two status entries (vc-service; not released).**
   `credentialStatus` is now an array with one `revocation` and one `suspension`
   entry, as the Trust Credential section of w3c-cg/atp PR #15 requires. The
