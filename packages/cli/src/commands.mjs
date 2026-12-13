@@ -215,6 +215,9 @@ async function service(positional, flags) {
 
 async function audit(positional, flags) {
   if (positional[0] === 'verify') {
+    // A check that was mistyped must not pass as if it had been made.
+    const known = new Set(['require-pq', 'expect-did', 'json']);
+    for (const name of Object.keys(flags)) if (!known.has(name)) throw new Error(`audit verify: unknown flag --${name}`);
     const result = await verifyAudit({ requirePq: Boolean(flags['require-pq']), expectDid: flags['expect-did'] ?? null });
     const text = result.ok
       ? `${c.green('✓')} ${result.entries} entries (${result.decisions} decisions, ${result.outcomes} outcomes) · chain intact · ${result.signed} signed, ${result.unsigned} unsigned · post-quantum (ML-DSA-65): ${result.postQuantum === 'all' ? 'all records' : result.postQuantum === 'partial' ? `${result.pqSigned} of ${result.entries} records` : 'none'}${result.signerDids.length ? ` · signer ${result.signerDids.join(', ')}` : ''} · key custody: ${result.keyCustody}`

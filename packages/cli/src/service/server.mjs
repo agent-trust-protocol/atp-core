@@ -30,6 +30,13 @@ import { SERVICE_PROTOCOL } from './client.mjs';
 
 export const MAX_REQUEST_BYTES = 1024 * 1024;
 export const CONNECTION_TIMEOUT_MS = 5000;
+/**
+ * At most this many connections may be open on one socket (so, when installed,
+ * from one enrolled account) at a time. With the request size limit this bounds
+ * the memory one account can make the service hold, and it stops one account
+ * using up the service's file descriptors.
+ */
+export const MAX_CONNECTIONS_PER_SOCKET = 32;
 
 /**
  * Request rate limit, kept separately for each socket (so, when installed,
@@ -173,7 +180,7 @@ function probe(socket) {
  * Resolves with { close, sockets } once every socket is listening.
  */
 // `clock` is for tests only: it lets the rate limit be exercised without depending on how fast the machine is.
-export async function startService({ socket, sockets, socketMode = 0o660, rateLimit, clock, log = (line) => process.stderr.write(`${line}\n`) } = {}) {
+export async function startService({ socket, sockets, socketMode = 0o660, rateLimit, clock, requestDeadlineMs = CONNECTION_TIMEOUT_MS, log = (line) => process.stderr.write(`${line}\n`) } = {}) {
   const limit = rateLimitOptions(rateLimit);
   const endpoints = sockets ?? [{ path: socket, uid: null }];
   if (!Array.isArray(endpoints) || endpoints.length === 0) throw new Error('no sockets to listen on');
@@ -184,6 +191,7 @@ export async function startService({ socket, sockets, socketMode = 0o660, rateLi
   const serviceHome = realpathSync(atpHome());
   // A service without a key would decide and write records nobody can check. Refuse to run instead.
   if (!loadIdentity()) throw new Error('the ATP service has no signing identity in its home; create one as the service account before starting it');
+  if (!loadIdentity().mlDsa65?.secretKey) throw new Error('the ATP service identity has no ML-DSA-65 key; the service signs every record with Ed25519 and ML-DSA-65 and will not run with less');
   // One request at a time across every socket: decisions append to one hash chain, and order is part of the record.
   let queue = Promise.resolve();
   const servers = [];
@@ -229,12 +237,20 @@ export async function startService({ socket, sockets, socketMode = 0o660, rateLi
         },
       };
       limiters.push(limiter);
+      let openConnections = 0;
       const server = createServer((conn) => {
         let buffer = '';
         let done = false;
+        conn.on('error', () => {});
+        // One account may not park connections: past the cap a new one is closed at once.
+        if (openConnections >= MAX_CONNECTIONS_PER_SOCKET) { limiter.refuse(); conn.destroy(); return; }
+        openConnections += 1;
+        // The whole request line must arrive by a fixed deadline. An idle timeout alone is not
+        // enough: a caller sending one byte now and then would never trip it.
+        const deadline = setTimeout(() => { if (!done) conn.destroy(); }, requestDeadlineMs);
+        conn.on('close', () => { openConnections -= 1; clearTimeout(deadline); });
         conn.setEncoding('utf8');
         conn.setTimeout(CONNECTION_TIMEOUT_MS, () => conn.destroy());
-        conn.on('error', () => {});
         const gone = () => conn.destroyed || conn.readableEnded;
         // Resolves true once the answer has been handed to the socket, false if the other end has gone.
         const deliver = (response) => new Promise((resolve) => {
