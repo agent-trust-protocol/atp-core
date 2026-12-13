@@ -134,7 +134,15 @@ function* eachEntry(blockBytes = READ_BLOCK) {
       const text = buffer.toString('utf8');
       if (!text) return null;
       line += 1;
-      try { return { line, entry: JSON.parse(text) }; } catch { return { line, entry: { __invalid: true, line } }; }
+      try {
+        const entry = JSON.parse(text);
+        // A record is an object. Anything else on a line is not a record.
+        if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return { line, entry: { __invalid: true, line } };
+        // The writer stores exactly JSON.stringify(record). A line that parses to the same record
+        // but is not that text (a shadowed duplicate key, added whitespace) is not what was written.
+        if (JSON.stringify(entry) !== text) return { line, entry: { __invalid: true, __reason: 'not in the stored form the writer produces', line } };
+        return { line, entry };
+      } catch { return { line, entry: { __invalid: true, line } }; }
     };
     for (;;) {
       const read = readSync(fd, block, 0, block.length, null);
@@ -226,14 +234,33 @@ export function bytesReadForLastHash() { return lastHashBytesRead; }
  */
 export const MAX_FIELD_CHARS = 512;
 
-function bounded(value, depth = 0) {
+/**
+ * The whole of a record, signatures aside, may hold at most this many
+ * characters of caller-influenced text. A per-string limit alone is not a
+ * bound: many short strings in a wide, deep structure add up.
+ */
+export const MAX_RECORD_CHARS = 8192;
+
+function bounded(value, depth = 0, budget = { left: MAX_RECORD_CHARS }) {
   if (typeof value === 'string') {
-    return value.length > MAX_FIELD_CHARS ? `${value.slice(0, MAX_FIELD_CHARS)}…[truncated ${value.length - MAX_FIELD_CHARS} chars]` : value;
+    const cut = value.length > MAX_FIELD_CHARS ? `${value.slice(0, MAX_FIELD_CHARS)}…[truncated ${value.length - MAX_FIELD_CHARS} chars]` : value;
+    if (cut.length > budget.left) { budget.left = 0; return '[truncated: record too large]'; }
+    budget.left -= cut.length;
+    return cut;
   }
   if (depth > 6) return '[truncated: too deep]';
-  if (Array.isArray(value)) return value.slice(0, 64).map((v) => bounded(v, depth + 1));
+  if (Array.isArray(value)) {
+    const out = [];
+    for (const item of value.slice(0, 64)) { if (budget.left <= 0) { out.push('[truncated: record too large]'); break; } budget.left -= 1; out.push(bounded(item, depth + 1, budget)); }
+    return out;
+  }
   if (value && typeof value === 'object') {
-    return Object.fromEntries(Object.entries(value).slice(0, 64).map(([k, v]) => [bounded(k), bounded(v, depth + 1)]));
+    const out = {};
+    for (const [key, item] of Object.entries(value).slice(0, 64)) {
+      if (budget.left <= 0) { out['[truncated]'] = 'record too large'; break; }
+      out[bounded(key, depth + 1, budget)] = bounded(item, depth + 1, budget);
+    }
+    return out;
   }
   return value;
 }
@@ -399,7 +426,11 @@ export async function verifyAudit({ requirePq = false, expectDid = null, require
   for (const { line, entry } of eachEntry(blockBytes)) {
     total += 1;
     // An unreadable line is reported and skipped; the next record must still chain to the last readable one.
-    if (entry.__invalid) { invalid += 1; allService = false; problems.push(`line ${line}: not valid JSON`); continue; }
+    if (entry.__invalid) { invalid += 1; allService = false; problems.push(`line ${line}: ${entry.__reason ?? 'not valid JSON'}`); continue; }
+    // Fields the checks below read as text must be text. A record that says otherwise is reported and skipped,
+    // so one malformed line can never stop the rest of the trail being checked.
+    const wrongType = ['hash', 'prev', 'sig', 'signer', 'pqSig', 'pqSigner', 'did', 'sigAlg'].find((k) => entry[k] !== undefined && typeof entry[k] !== 'string');
+    if (wrongType) { invalid += 1; allService = false; problems.push(`line ${line}: malformed record (${wrongType} is not text)`); continue; }
     // A record is only the service's if the service signed it: custody is a claim inside the record.
     if (entry.custody !== 'service' || !entry.sig) allService = false;
     if (entry.custody === 'service' && !entry.sig) problems.push(`line ${line}: unsigned, but claims the ATP service wrote it`);

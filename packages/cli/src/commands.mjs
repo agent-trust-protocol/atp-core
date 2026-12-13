@@ -219,6 +219,9 @@ async function service(positional, flags) {
 
 async function audit(positional, flags) {
   if (positional[0] === 'verify') {
+    // A check that was mistyped must not pass as if it had been made.
+    const known = new Set(['require-pq', 'expect-did', 'require-ml-dsa-87', 'expect-ml-dsa-87', 'json']);
+    for (const name of Object.keys(flags)) if (!known.has(name)) throw new Error(`audit verify: unknown flag --${name}`);
     const result = await verifyAudit({ requirePq: Boolean(flags['require-pq']), expectDid: flags['expect-did'] ?? null, requireMlDsa87: Boolean(flags['require-ml-dsa-87']), expectMlDsa87: flags['expect-ml-dsa-87'] ?? null });
     // Shown only when the trail has such signatures, so output for everyone else is unchanged.
     const pq87 = result.pq87Signed > 0 ? ` · ML-DSA-87: ${result.mlDsa87 === 'all' ? 'all records' : `${result.pq87Signed} of ${result.entries} records`}, key ${result.pq87Fingerprints.join(', ')}` : '';

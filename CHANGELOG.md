@@ -5,6 +5,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Fixed (attacker check of 2026-12-13, not released)
+- **ATP service: one account can no longer park connections.** At most 32
+  connections per socket, and the whole request line must arrive by a fixed
+  deadline, so dripping bytes does not hold a connection open.
+- **Audit records are bounded as a whole**, not only per string, and only
+  strings are stored for the tool and event names.
+- **`atp audit verify`**: a stored line must be exactly what the writer
+  produces (shadowed duplicate keys and added whitespace are refused); a
+  malformed line is one reported problem and never stops the rest of the trail
+  being checked; an unknown flag is an error. The service will not start with
+  an identity that lacks an ML-DSA-65 key. Tests: E2C-SHIELD-174 to 179.
+
 ### Fixed (premortem of 2026-12-13, not released)
 - **ATP CLI: decision records say what was asked.** Each decision carries
   `inputHash`, a SHA-256 over the canonical JSON of the tool input. The input
