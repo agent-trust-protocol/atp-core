@@ -15,7 +15,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   longer reports service custody from unsigned records.
 - **`atp audit verify` reads the trail as a stream**, so a trail larger than a
   single string can hold no longer makes verification fail. Tests:
-  E2C-SHIELD-160 to 163.
+  E2C-SHIELD-170 to 173.
 
 ### Added
 - **`atp-sdk` 6.1.0: ML-DSA-87 signing, verification and key generation.**

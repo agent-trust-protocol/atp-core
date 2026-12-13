@@ -1,5 +1,5 @@
 // Tests for problems the premortem of 2026-12-13 found by running the code
-// (E2C-SHIELD-160..163): records that did not say what was asked, a service
+// (E2C-SHIELD-170..173): records that did not say what was asked, a service
 // that decided without a signing key, and verification that could not read a
 // large trail.
 import assert from 'node:assert/strict';
@@ -32,7 +32,7 @@ function home() {
   return { root, serviceHome, proj, trail: () => readFileSync(join(serviceHome, 'audit.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)), cleanup: () => rmSync(root, { recursive: true, force: true }) };
 }
 
-test('E2C-SHIELD-160: a decision record carries a hash of the exact tool input, so it says what was asked', { skip: !posix }, async () => {
+test('E2C-SHIELD-170: a decision record carries a hash of the exact tool input, so it says what was asked', { skip: !posix }, async () => {
   const h = home();
   try {
     await withEnv({ ATP_HOME: h.serviceHome, CLAUDE_CONFIG_DIR: join(h.root, 'claude') }, async () => {
@@ -60,7 +60,7 @@ test('E2C-SHIELD-160: a decision record carries a hash of the exact tool input, 
   } finally { h.cleanup(); }
 });
 
-test('E2C-SHIELD-161: the service does not start, and does not decide, without a signing identity', { skip: !posix }, async () => {
+test('E2C-SHIELD-171: the service does not start, and does not decide, without a signing identity', { skip: !posix }, async () => {
   const h = home();
   try {
     await withEnv({ ATP_HOME: h.serviceHome, CLAUDE_CONFIG_DIR: join(h.root, 'claude') }, async () => {
@@ -82,7 +82,7 @@ test('E2C-SHIELD-161: the service does not start, and does not decide, without a
   } finally { h.cleanup(); }
 });
 
-test('E2C-SHIELD-162: verification rejects an unsigned record that claims the service wrote it', async () => {
+test('E2C-SHIELD-172: verification rejects an unsigned record that claims the service wrote it', async () => {
   const h = home();
   try {
     await withEnv({ ATP_HOME: h.serviceHome }, async () => {
@@ -100,7 +100,7 @@ test('E2C-SHIELD-162: verification rejects an unsigned record that claims the se
   } finally { h.cleanup(); }
 });
 
-test('E2C-SHIELD-163: verification reads the trail as a stream and handles one larger than a single string can hold in pieces', async () => {
+test('E2C-SHIELD-173: verification reads the trail as a stream and handles one larger than a single string can hold in pieces', async () => {
   const h = home();
   try {
     await withEnv({ ATP_HOME: h.serviceHome }, async () => {
