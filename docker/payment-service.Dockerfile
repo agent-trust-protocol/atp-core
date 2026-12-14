@@ -7,7 +7,7 @@
 # package — no root manifests or packages/shared are needed.
 
 # Build stage
-FROM node:20-alpine AS builder
+FROM node:24-alpine AS builder
 WORKDIR /app
 
 COPY packages/payment-service/package.json ./
@@ -18,7 +18,7 @@ COPY packages/payment-service/src ./src
 RUN npm run build
 
 # Production stage
-FROM node:20-alpine AS production
+FROM node:24-alpine AS production
 WORKDIR /app
 
 COPY packages/payment-service/package.json ./
