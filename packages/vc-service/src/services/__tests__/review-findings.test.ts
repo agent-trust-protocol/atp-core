@@ -2,7 +2,7 @@
 import * as ed25519 from '@noble/ed25519';
 import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js';
 import { buildAtpV2Did } from '@atp/shared';
-import { VC_V2_CONTEXT, ATP_CONTEXT_TERM, hybridIssuerVerificationMethods, localHybridSigner, signHybridCredential } from '../hybrid-credential.js';
+import { VC_V2_CONTEXT, ATP_CONTEXT_TERM, hybridIssuerVerificationMethods, localHybridSigner, signHybridCredential, buildTrustCredentialStatus } from '../hybrid-credential.js';
 import { TrustCredentialService } from '../trust-credential.js';
 import { createDidAtpResolver, createStatusListFetcher } from '../did-atp-resolver.js';
 import { createTrqpIssuerAuthorizer } from '../trqp-authorizer.js';
@@ -10,6 +10,7 @@ import { PgHybridTrustStore } from '../hybrid-trust-store.js';
 
 type Json = Record<string, any>;
 const LIST = 'https://issuer.test.example/status/1';
+const SUSPENSION_LIST = 'https://issuer.test.example/status/1-suspension';
 
 async function setup() {
   const edSk = new Uint8Array(32).fill(0x71);
@@ -20,9 +21,10 @@ async function setup() {
   const signer = localHybridSigner({ did, ed25519SecretKey: edSk, mlDsa65SecretKey: pq.secretKey, ed25519VerificationMethod: m.ed25519VerificationMethod, mlDsa65VerificationMethod: m.mlDsa65VerificationMethod });
   const issuing = new TrustCredentialService(null);
   const list = await issuing.issueStatusList({ id: LIST, issuer: signer, validForSeconds: 3600 });
+  const suspensionList = await issuing.issueStatusList({ id: SUSPENSION_LIST, issuer: signer, statusPurpose: 'suspension', validForSeconds: 3600 });
   const service = new TrustCredentialService(null, {
     resolveDid: () => ({ id: did, verificationMethod: m.verificationMethod, assertionMethod: m.assertionMethod }),
-    fetchStatusList: () => list,
+    fetchStatusList: (url) => (url === LIST ? list : url === SUSPENSION_LIST ? suspensionList : undefined),
     isAuthorizedIssuer: () => true,
     notBeforeSkewSeconds: 60,
   });
@@ -35,7 +37,10 @@ async function setup() {
     validFrom: new Date(Date.now() - 1000).toISOString(),
     validUntil: new Date(Date.now() + 3600_000).toISOString(),
     credentialSubject,
-    credentialStatus: { id: `${LIST}#3`, type: 'BitstringStatusListEntry', statusPurpose: 'revocation', statusListIndex: '3', statusListCredential: LIST },
+    credentialStatus: buildTrustCredentialStatus({
+      revocation: { statusListCredential: LIST, statusListIndex: 3 },
+      suspension: { statusListCredential: SUSPENSION_LIST, statusListIndex: 3 },
+    }),
   } as Json, 'AtpTrustCredential', signer);
   return { service, signedWith };
 }

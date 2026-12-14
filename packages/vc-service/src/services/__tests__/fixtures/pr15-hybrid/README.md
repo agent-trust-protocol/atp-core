@@ -35,10 +35,10 @@ which agreed on all 32 defined cases and raised the points below.
   of the draft requires `credentialStatus` to be an array with exactly one
   `revocation` entry and exactly one `suspension` entry. `P1` and every case
   derived from it carry a single `revocation` object. A verifier that applies
-  the draft text strictly would reject `P1`. The ATP Core verifier has the same
-  limitation: it reads one `revocation` entry and does not check suspension.
-  This is a known gap in both the fixtures and the implementation, not a
-  reading to copy.
+  the draft text strictly would reject `P1`, and the ATP Core verifier now does
+  (`STATUS_ENTRIES_NOT_ARRAY`). This set is kept unchanged as the record the
+  first independent run was pinned to. It is no longer a conformance set: use
+  `../pr15-hybrid-v2/`, which carries both entries.
 - **Expiry member name.** The fixtures use `validUntil`. The Trust Credential
   text at the pinned commit still says `expirationDate`; the correction is
   proposed in w3c-cg/atp pull request 11.
