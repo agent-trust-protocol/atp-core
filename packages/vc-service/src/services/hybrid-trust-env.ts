@@ -42,6 +42,7 @@ import {
 import { createGcpKmsHybridSigner, type AccessTokenSource, type FetchLike } from './gcp-kms-signer.js';
 import { createDidAtpResolver, createStatusListFetcher, type DidAtpResolverOptions } from './did-atp-resolver.js';
 import { createTrqpIssuerAuthorizer } from './trqp-authorizer.js';
+import { MIN_STATUS_LIST_TTL_SECONDS, MAX_STATUS_LIST_TTL_SECONDS } from './trust-credential.js';
 
 const hex32 = z.string().regex(/^[0-9a-fA-F]{64}$/, 'must be 32 bytes of hex');
 const flag = z.enum(['true', 'false']).optional();
@@ -65,6 +66,7 @@ const EnvSchema = z.object({
   TRQP_TIMEOUT_MS: z.coerce.number().int().positive().max(60_000).optional(),
   ATP_TRUST_REQUIRE_STATUS_LIST_EXPIRY: flag,
   ATP_TRUST_MAX_STATUS_LIST_AGE_SECONDS: z.coerce.number().int().positive().optional(),
+  ATP_TRUST_STATUS_LIST_TTL_SECONDS: z.coerce.number().int().min(MIN_STATUS_LIST_TTL_SECONDS).max(MAX_STATUS_LIST_TTL_SECONDS).optional(),
   ATP_TRUST_EXPERIMENTAL_PQ_ALGS: z
     .string()
     .refine((v) => {
@@ -93,6 +95,8 @@ export interface HybridTrustEnv {
   fetchExternalStatusList?: (url: string) => Promise<string | undefined>;
   requireStatusListExpiry: boolean;
   maxStatusListAgeSeconds: number | undefined;
+  /** Lifetime of the status lists this issuer signs. Undefined: DEFAULT_STATUS_LIST_TTL_SECONDS (10 minutes). */
+  statusListTtlSeconds?: number;
   /** Present only when ATP_TRUST_EXPERIMENTAL_PQ_ALGS is set. EXPERIMENTAL, PRE-STANDARD. */
   experimentalPqAlgorithms?: readonly HybridPqAlgorithm[];
 }
@@ -210,6 +214,7 @@ export async function loadHybridTrustEnv(source: Record<string, string | undefin
       : {}),
     requireStatusListExpiry: env.ATP_TRUST_REQUIRE_STATUS_LIST_EXPIRY === 'true',
     maxStatusListAgeSeconds: env.ATP_TRUST_MAX_STATUS_LIST_AGE_SECONDS,
+    ...(env.ATP_TRUST_STATUS_LIST_TTL_SECONDS !== undefined ? { statusListTtlSeconds: env.ATP_TRUST_STATUS_LIST_TTL_SECONDS } : {}),
     ...(experimentalPqAlgorithms ? { experimentalPqAlgorithms } : {}),
   };
 }

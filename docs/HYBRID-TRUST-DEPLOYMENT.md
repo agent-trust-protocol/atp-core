@@ -123,6 +123,27 @@ signed by the same issuer. The trust registry must authorize the issuer.
 
 Verified DID Documents are cached for five minutes. Status lists are never cached.
 
+## How quickly a revocation takes effect
+
+A verifier fetches both status lists at every verification, so a revocation
+applies from the next check. Nothing is pushed to verifiers, and a credential
+already accepted is not re-checked.
+
+A status list stays acceptable until its own `validUntil`. Someone who saved an
+earlier list, with the bit still clear, can present it until then. The lists
+this service signs are valid for 10 minutes and re-signed every 5, which bounds
+that window for credentials it issued.
+
+| Setting | Default | Effect |
+|---|---|---|
+| `ATP_TRUST_STATUS_LIST_TTL_SECONDS` | 600 | Lifetime of the lists this service signs (60 to 86400). |
+| `ATP_TRUST_MAX_STATUS_LIST_AGE_SECONDS` | off | When verifying, refuse any list signed longer ago than this, from any issuer. |
+| `ATP_TRUST_REQUIRE_STATUS_LIST_EXPIRY` | false | When verifying, refuse a list without `validUntil`. |
+
+The two verifier settings are off by default because the draft sets no
+freshness rule; turning them on can refuse credentials from issuers that
+re-sign less often.
+
 Set `ATP_TRUST_RESOLVE_EXTERNAL_ISSUERS=false` to verify only this service's
 own credentials.
 
