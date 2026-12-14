@@ -13,8 +13,23 @@ import {
   TrustLevelManager,
   PQCAlgorithm,
   verifySignatureCompat,
+  detectSignatureAlgorithm,
   resolveClassicalOnlyPolicy,
 } from '@atp/shared';
+
+/** Environment variable: whether pairwise registration requires the ML-DSA-65 proof. */
+export const PAIRWISE_PQ_PROOF_ENV = 'ATP_PAIRWISE_PQ_PROOF';
+
+/**
+ * `required` (default): registration needs a proof from each key. `optional`:
+ * the single-proof behaviour, for clients that have not been updated. Any
+ * other value is treated as `required`, so a typo cannot weaken registration.
+ */
+export function resolvePairwisePqProofMode(
+  env: Record<string, string | undefined> = process.env
+): 'required' | 'optional' {
+  return env[PAIRWISE_PQ_PROOF_ENV]?.trim().toLowerCase() === 'optional' ? 'optional' : 'required';
+}
 
 /** Raw binding public keys split out of a hybrid keypair. */
 type HybridBinding = { ed25519PublicKey: Uint8Array; mlDsa65PublicKey: Uint8Array } | null;
@@ -106,7 +121,10 @@ export class IdentityService {
     if (mlPub.length !== 1952) {
       throw new ValidationError('mlDsa65PublicKey must decode to 1952 bytes');
     }
-    const proof = this.decodeHex(request.proof, 'proof');
+    const proofs = [Buffer.from(this.decodeHex(request.proof, 'proof')).toString('hex')];
+    if (request.pqProof !== undefined) {
+      proofs.push(Buffer.from(this.decodeHex(request.pqProof, 'pqProof')).toString('hex'));
+    }
 
     // Shape the submitted public bytes into the QuantumSafeKeyPair encoding
     // the rest of the service understands. No private key material is ever
@@ -128,28 +146,50 @@ export class IdentityService {
       binding,
     });
 
-    // Verify the caller controls the private key(s) matching the submitted
-    // public keys by checking their signature over the recomputed DID.
-    //
-    // KNOWN GAP: this endpoint's contract is a single proof, and existing
-    // clients send an Ed25519 signature. That proves control of the Ed25519
-    // key only; possession of the submitted ML-DSA-65 key is not proven. The
-    // classical-only policy therefore falls back to `allow` here, so current
-    // clients keep working, while a deployment that sets
-    // ATP_CLASSICAL_ONLY_SIGNATURES=deny-when-pq-key (or deny) requires an
-    // ML-DSA-65 proof. Requiring proofs from both keys is a did:atp contract
-    // change and is tracked separately.
-    const verification = await verifySignatureCompat(
-      did,
-      Buffer.from(proof).toString('hex'),
-      {
-        ed25519PublicKeyHex: keyPair.publicKey,
-        mlDsa65PublicKeyHex: mlPub.length ? Buffer.from(mlPub).toString('hex') : undefined,
-      },
-      { classicalOnly: resolveClassicalOnlyPolicy(undefined, 'allow') }
-    );
-    if (!verification.valid) {
-      throw new ValidationError('proof does not verify against the submitted public keys');
+    // Proof of possession: one signature per key over the recomputed DID.
+    // Without the ML-DSA-65 proof, a registrant could bind a post-quantum key
+    // they do not hold, and the identity's post-quantum binding would rest on
+    // a classical signature alone. Each key is checked only with its own
+    // algorithm, and every proof that was sent must verify.
+    const edKeyHex = keyPair.publicKey;
+    const mlKeyHex = Buffer.from(mlPub).toString('hex');
+    const proven = { ed25519: false, 'ml-dsa-65': false };
+    for (const proofHex of proofs) {
+      const algorithm = detectSignatureAlgorithm(proofHex);
+      if (algorithm === null || proven[algorithm]) {
+        throw new ValidationError(
+          'each proof must be one Ed25519 or one ML-DSA-65 signature, at most one per key'
+        );
+      }
+      const result = await verifySignatureCompat(
+        did,
+        proofHex,
+        algorithm === 'ed25519' ? { ed25519PublicKeyHex: edKeyHex } : { mlDsa65PublicKeyHex: mlKeyHex },
+        // The Ed25519 key is being proven on its own here; the classical-only
+        // policy is applied to the pair below, not to this single check.
+        { algorithm, classicalOnly: 'allow' }
+      );
+      if (!result.valid) {
+        throw new ValidationError('proof does not verify against the submitted public keys');
+      }
+      proven[algorithm] = true;
+    }
+
+    if (resolvePairwisePqProofMode() === 'required') {
+      if (!proven.ed25519 || !proven['ml-dsa-65']) {
+        throw new ValidationError(
+          'registration needs two proofs over the DID: an Ed25519 signature and an ML-DSA-65 ' +
+            'signature (pqProof), one for each submitted key'
+        );
+      }
+    } else {
+      // Migration mode (ATP_PAIRWISE_PQ_PROOF=optional): one proof is enough,
+      // as before. Which single proof is acceptable follows the classical-only
+      // policy, which on this path defaults to accepting Ed25519.
+      const classicalOnly = resolveClassicalOnlyPolicy(undefined, 'allow');
+      if (!proven['ml-dsa-65'] && classicalOnly !== 'allow') {
+        throw new ValidationError('proof does not verify against the submitted public keys');
+      }
     }
 
     const now = new Date().toISOString();

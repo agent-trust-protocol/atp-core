@@ -51,6 +51,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
     every MUST in the draft section needs a rejecting case or a written reason.
 
 ### Security
+- **Pairwise DID registration requires proof of both keys (`identity-service`).**
+  `POST /identity/register-pairwise` now needs an Ed25519 signature and an ML-DSA-65 signature over the DID, the second in a new `pqProof` field. Before this, one Ed25519 proof was enough, so a registrant could bind an ML-DSA-65 key they did not hold. **Breaking for clients that send one proof:** set `ATP_PAIRWISE_PQ_PROOF=optional` to keep the single-proof behaviour while clients are updated. A proof that is sent must verify in either mode.
 - **Classical-only signatures are refused for identities that have a post-quantum key (`@atp/shared`, `rpc-gateway`).**
   - `verifySignatureCompat` no longer accepts an Ed25519 signature when the signer also has an ML-DSA-65 key. The result carries `refused: 'classical-only'`. Legacy identities with only an Ed25519 key still verify.
   - New `ATP_CLASSICAL_ONLY_SIGNATURES` setting: `deny-when-pq-key` (default), `deny`, or `allow` (the old behaviour, for migration). An unrecognised value is treated as `deny`.
