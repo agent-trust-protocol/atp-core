@@ -104,7 +104,7 @@ test('KILL-G09/G10/G12: Grep above ATP home, the managed-settings directory and 
       const settings = composeSettings({ file: 'trusted', value: { profile: 'dev-mode' } }, undefined);       // allows reads and writes
       const ctx = { home: root, atpHome, claudeConfigDir, protectedRoots: [], real: (p) => p };
       const decide = (tool_name, tool_input, cwd = proj) => decideClaude({ hook_event_name: 'PreToolUse', tool_name, tool_input, cwd }, settings, ctx);
-      const denied = (result, reason) => { assert.equal(result.decision, 'deny'); assert.match(result.reason, new RegExp(reason)); };
+      const denied = (result, reason) => { assert.equal(result.decision, 'deny'); assert.ok(result.reason.includes(reason), `${result.reason} should mention ${reason}`); };
       assert.equal(decide('Grep', { pattern: 'x', path: proj }).decision, 'allow', 'control');
       // G09: a recursive content search rooted above ATP home would read the signing key.
       denied(decide('Grep', { pattern: 'secretKey', path: join(root, 'state') }), 'protected_path_atp_home');

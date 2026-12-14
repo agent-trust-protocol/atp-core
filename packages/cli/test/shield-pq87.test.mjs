@@ -661,5 +661,13 @@ test('E2C-SHIELD-168: the downgrade and second-key rules follow the identity\'s 
     const verify = s.json(['audit', 'verify']);
     assert.equal(verify.ok, false, 'a two-signature record from the same keys is still a downgrade');
     assert.ok(hasProblem(verify, 3, 'downgrade'), String(verify.problems));
+    // The second-key rule too: a new ML-DSA-87 key, vouched for by the same two keys under the re-spelled DID.
+    const key = newKey87();
+    const statement = await makeStatement({ did: respelled.did, publicKey: key.publicKey, edSecret: id.ed25519.secretKey, pqSecret: id.mlDsa65.secretKey });
+    const third = await resign({ v: 1, ts: new Date().toISOString(), kind: 'decision', decision: 'allow', tool: 'Read', sigAlg: TRIPLE, pq87Stmt: statementHash(statement), keyStatement: statement, prev: entries[1].hash }, respelled, key.secretKey);
+    s.write([...entries, third]);
+    const second = s.json(['audit', 'verify']);
+    assert.equal(second.ok, false, 'a second ML-DSA-87 key from the same signer keys is still refused');
+    assert.ok(hasProblem(second, 3, 'second ML-DSA-87 key'), String(second.problems));
   } finally { s.cleanup(); }
 });
