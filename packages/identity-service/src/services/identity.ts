@@ -13,6 +13,7 @@ import {
   TrustLevelManager,
   PQCAlgorithm,
   verifySignatureCompat,
+  resolveClassicalOnlyPolicy,
 } from '@atp/shared';
 
 /** Raw binding public keys split out of a hybrid keypair. */
@@ -129,10 +130,24 @@ export class IdentityService {
 
     // Verify the caller controls the private key(s) matching the submitted
     // public keys by checking their signature over the recomputed DID.
-    const verification = await verifySignatureCompat(did, Buffer.from(proof).toString('hex'), {
-      ed25519PublicKeyHex: keyPair.publicKey,
-      mlDsa65PublicKeyHex: mlPub.length ? Buffer.from(mlPub).toString('hex') : undefined,
-    });
+    //
+    // KNOWN GAP: this endpoint's contract is a single proof, and existing
+    // clients send an Ed25519 signature. That proves control of the Ed25519
+    // key only; possession of the submitted ML-DSA-65 key is not proven. The
+    // classical-only policy therefore falls back to `allow` here, so current
+    // clients keep working, while a deployment that sets
+    // ATP_CLASSICAL_ONLY_SIGNATURES=deny-when-pq-key (or deny) requires an
+    // ML-DSA-65 proof. Requiring proofs from both keys is a did:atp contract
+    // change and is tracked separately.
+    const verification = await verifySignatureCompat(
+      did,
+      Buffer.from(proof).toString('hex'),
+      {
+        ed25519PublicKeyHex: keyPair.publicKey,
+        mlDsa65PublicKeyHex: mlPub.length ? Buffer.from(mlPub).toString('hex') : undefined,
+      },
+      { classicalOnly: resolveClassicalOnlyPolicy(undefined, 'allow') }
+    );
     if (!verification.valid) {
       throw new ValidationError('proof does not verify against the submitted public keys');
     }
