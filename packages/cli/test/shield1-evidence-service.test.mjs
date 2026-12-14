@@ -1,5 +1,5 @@
 // Proposed killing tests for mutation survivors (batch 1: client, layout, server).
-// Validated in a private copy under /tmp; NOT added to the worktree.
+// Proposed by the evidence check of 2026-12-13 and added after being re-run.
 import assert from 'node:assert/strict';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createConnection, createServer } from 'node:net';

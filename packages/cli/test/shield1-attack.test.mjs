@@ -162,6 +162,12 @@ test('E2C-SHIELD-179: audit verify refuses a flag it does not know, so a mistype
     const run = (...args) => spawnSync(process.execPath, [BIN, 'audit', 'verify', ...args], { env, encoding: 'utf8' });
     appendFileSync(h.file, '');
     assert.equal(run().status, 0);
+    // A flag typed without its dashes is an argument nobody asked for, not a check that passed.
+    for (const args of [['expect-did', 'did:atp:x'], ['-expect-did', 'did:atp:x'], ['require-pq']]) {
+      const result = run(...args);
+      assert.notEqual(result.status, 0, `${args.join(' ')} is refused`);
+      assert.match(`${result.stdout}${result.stderr}`, /unexpected argument/);
+    }
     for (const flag of ['--expect_did', '--require-mldsa87', '--requirepq', '--expect-did=']) {
       const result = run(flag, 'did:atp:x');
       assert.notEqual(result.status, 0, `${flag} is refused`);
