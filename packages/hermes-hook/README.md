@@ -4,7 +4,76 @@ A fail-closed [Hermes Agent](https://github.com/NousResearch/hermes-agent) `pre_
 
 Requires Node.js 20 or newer. Want to see the decisions before changing Hermes settings? Start with the [local walkthrough](https://github.com/agent-trust-protocol/atp-core/tree/main/examples/hermes-hook), which runs the hook without starting Hermes or calling a model.
 
-## Install
+## One-command setup (macOS/Linux)
+
+Requires Hermes on your PATH and Node.js 20 or newer. From any directory, run:
+
+```bash
+npx --yes atp-hermes-hook@0.2.1 setup
+```
+
+This creates an `atp-pilot` Hermes profile if needed, installs a fixed copy under
+`~/.hermes/agent-hooks/atp`, and creates a `safe-default` policy that allows reads
+only within a disposable test folder. Terminal, write and patch calls are blocked.
+Every tool call is intercepted; unmapped tools, including `execute_code`, are blocked.
+It runs standalone read/terminal/write and unmapped-tool decision checks, backs up the profile's
+`config.yaml`, and merges a fail-closed hook while preserving other hooks and
+settings. It does not install packages into your current directory.
+
+Hermes runs the persistent local copy, with no `npx` network fetch per tool call.
+Setup does not restart gateways, import OpenClaw data, configure a model/provider,
+or bypass Hermes' first-use consent. If the new profile needs a provider, run
+`hermes -p atp-pilot setup` and skip unrelated migrations and messaging setup.
+
+Verify Hermes' wiring next:
+
+```bash
+hermes -p atp-pilot hooks test pre_tool_call --for-tool terminal
+hermes -p atp-pilot chat
+```
+
+Review and approve the exact local hook when Hermes asks. Expect an ATP terminal
+block in the hook test. Complete the [live tool-call check](../../examples/hermes-hook/README.md#check-blocking-in-your-own-test-profile)
+using this installation's `test-files/atp-setup-fixture.txt` as the allowed file.
+Standalone checks do not prove live enforcement or signed mandate verification.
+
+To choose another profile and read scope:
+
+```bash
+npx --yes atp-hermes-hook@0.2.1 setup --hermes-profile my-test-profile --read /absolute/path/to/docs
+```
+
+`--read` may be repeated; it replaces the default test-folder read scope on first
+setup. No write scope is granted. Custom or existing policies receive terminal and
+write checks; the fixture read check runs only when the test folder is an explicit
+read root. Profiles configured by setup share this installation's policy file;
+use manual installation for different policies per profile. `--hermes-home` selects
+a custom Hermes root. Setup rejects malformed YAML, preserves existing ATP policies,
+and refuses to replace their read scope implicitly. Rerunning setup does not add
+duplicate copies of the same command. Existing manually configured ATP commands
+are preserved with other hooks; review them separately if migrating. Unmapped
+tools are blocked, so features such as code execution, browser automation and
+delegation are unavailable until explicitly mapped and reviewed. Use WSL on Windows.
+
+### Upgrade from 0.2.0 or a manual four-tool matcher
+
+The earlier `^(read_file|terminal|write_file|patch)$` matcher did not intercept
+`execute_code`. A live pilot reported a blocked terminal call followed by a
+successful Python subprocess through that alternate tool. The four-tool check
+therefore did not establish execution containment. Re-run setup at 0.2.1 to
+replace the installer's matcher with `.*`, or update your manual matcher below.
+Upgrading the package alone does not update profile YAML. Restart the affected
+CLI session (and deliberately restart any affected gateway) after configuration
+changes. Verify both `terminal` and `execute_code` are blocked through Hermes.
+
+To undo the YAML change, restore the exact backup path printed by setup. This
+restores the whole pre-setup file, so preserve later configuration edits first.
+Revoke consent with `hermes -p <profile> hooks revoke '<exact command>'` if needed.
+Running gateways require a deliberate restart to pick up changes; setup never
+restarts them. Package files and the ATP policy remain available for inspection
+after a failed or undone setup.
+
+## Manual install
 
 Install it locally (not through `npx`) so Hermes runs a fixed, reviewed copy without a network fetch on every tool call:
 
@@ -50,7 +119,7 @@ Then add the hook to your Hermes profile's `config.yaml`, using absolute paths:
 ```yaml
 hooks:
   pre_tool_call:
-    - matcher: "^(read_file|terminal|write_file|patch)$"
+    - matcher: ".*"
       command: "/home/me/.hermes/agent-hooks/atp/node_modules/.bin/atp-hermes-hook --config /home/me/.hermes/agent-hooks/atp/atp-hermes.json"
       timeout: 10
       fail_closed: true
@@ -59,6 +128,21 @@ hooks:
 Hermes asks for consent the first time it sees this hook. Review the installed code before you approve it. Hermes keys consent on the exact command string, not the script's contents, so re-review after upgrading. Keep `fail_closed: true`.
 
 Verify the hook in a test profile: [allow one test-file read and confirm that the terminal attempt is blocked](https://github.com/agent-trust-protocol/atp-core/blob/main/examples/hermes-hook/README.md#check-blocking-in-your-own-test-profile). If that helped you protect a tool action, [star ATP Core](https://github.com/agent-trust-protocol/atp-core) to follow the project. [Share your result or setup blocker](https://github.com/agent-trust-protocol/atp-core/blob/main/docs/launch/developer-pilot.md).
+
+## Did it work?
+
+[Worked](https://github.com/agent-trust-protocol/atp-core/issues/new?template=hermes-quick-feedback.yml&title=%5BFeedback%5D%20Hermes%20hook%3A%20Worked&outcome=Worked) · [Got stuck](https://github.com/agent-trust-protocol/atp-core/issues/new?template=hermes-quick-feedback.yml&title=%5BFeedback%5D%20Hermes%20hook%3A%20Got%20stuck&outcome=Got%20stuck) · [Just exploring](https://github.com/agent-trust-protocol/atp-core/issues/new?template=hermes-quick-feedback.yml&title=%5BFeedback%5D%20Hermes%20hook%3A%20Just%20exploring&outcome=Just%20exploring)
+
+Choose an answer to open a short GitHub form, optionally add one sentence, then
+click **Submit new issue**. GitHub sign-in is required; your submitted response
+and account name are public. Opening a link sends no feedback. Participation is
+optional and never required to install or use ATP. Please omit secrets, local
+paths and private data; report vulnerabilities through
+[SECURITY.md](https://github.com/agent-trust-protocol/atp-core/blob/main/SECURITY.md#reporting-a-vulnerability).
+
+Want to help test further? The [developer pilot](https://github.com/agent-trust-protocol/atp-core/blob/main/docs/launch/developer-pilot.md)
+has an optional detailed form. A quick “Worked” response is setup feedback, not
+proof of live enforcement or a verified independent activation.
 
 ## Feedback and support
 
@@ -80,10 +164,15 @@ Every block writes `{"action":"block","message":"ATP: ..."}` and **exits with co
 | --- | --- | --- |
 | `read_file` | `filesystem` (read) | `path` |
 | `write_file` | `filesystem` (write) | `path` |
-| `patch` | `filesystem` (write) | `path` |
+| `patch` | `filesystem` (write) | `path`, and every target in a V4A `patch` body |
 | `terminal` | `shell` | — |
 
-To cover more tools, map them and widen the Hermes `matcher` to match:
+`patch` can also carry a V4A body (`*** Begin Patch` … `*** End Patch`) whose `*** Add File:`, `*** Update File:`, `*** Delete File:` and `*** Move File: a -> b` headers name their own files. The hook scopes **every** header target (both ends of a move) against the write roots, in addition to `path` when present, and blocks the call if any target is out of scope. Headers are collected from every line of the body, including lines outside the Begin/End markers. A body that names no file, has a header without a usable target, or contains control characters or Unicode whitespace on which Python and JavaScript parsing disagree is blocked. Paths starting with `~` are blocked for all file tools, because Hermes expands them with a home directory the hook cannot see. A custom filesystem write tool can declare its V4A argument with `"patchArg"`.
+
+Every tool reaches this hook. To permit another tool, map it explicitly after
+reviewing its capabilities. Do not map a general interpreter to a harmless
+category: `execute_code` can run subprocesses and access files directly.
+For example, to evaluate a network tool and remove the terminal mapping:
 
 ```json
 {

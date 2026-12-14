@@ -1,8 +1,25 @@
 import { VerifiableCredential, CredentialIssuanceRequest, CredentialVerificationRequest, VerificationResult, CredentialSchema, Proof } from '../models/credential.js';
 import { CryptoUtils } from '../utils/crypto.js';
+import { jcsCanonicalize } from '../utils/jcs.js';
 import { verifySignatureCompat } from '@atp/shared';
 import { StorageService } from './storage.js';
 import { randomUUID } from 'crypto';
+
+/**
+ * Credential types that MUST be secured under the hybrid profile (Ed25519 AND
+ * ML-DSA-65, w3c-cg/atp PR #15). This service signs and verifies with a single
+ * classical key, so it refuses both to issue and to verify these types. They
+ * go through services/hybrid-credential.ts (see TrustCredentialService).
+ * This is the lowest shared chokepoint: no caller of this service can accept a
+ * classical-only trust credential or status list.
+ */
+export const HYBRID_ONLY_CREDENTIAL_TYPES: readonly string[] = ['AtpTrustCredential', 'BitstringStatusListCredential'];
+export const HYBRID_ONLY_ERROR =
+  'This credential type requires the hybrid profile (Ed25519 and ML-DSA-65); the single-signature path does not issue or verify it';
+
+export function requiresHybridProfile(types: unknown): boolean {
+  return Array.isArray(types) && types.some((t) => HYBRID_ONLY_CREDENTIAL_TYPES.includes(t as string));
+}
 
 export class CredentialService {
   constructor(private storage: StorageService) {}
@@ -11,6 +28,10 @@ export class CredentialService {
     const schema = await this.storage.getSchema(request.schemaId);
     if (!schema) {
       throw new Error(`Schema ${request.schemaId} not found`);
+    }
+
+    if (requiresHybridProfile([schema.name])) {
+      throw new Error(HYBRID_ONLY_ERROR);
     }
 
     this.validateClaims(request.claims, schema);
@@ -51,6 +72,12 @@ export class CredentialService {
       revocation: false,
       schema: false,
     };
+
+    // Fail closed before any signature work: a valid Ed25519 signature must
+    // never be enough for a hybrid-only type.
+    if (requiresHybridProfile(credential?.type)) {
+      return { valid: false, checks, error: HYBRID_ONLY_ERROR };
+    }
 
     try {
       checks.signature = await this.verifySignature(credential);
@@ -198,8 +225,18 @@ export class CredentialService {
     }
   }
 
+  /**
+   * Signing input: RFC 8785 JCS over the whole credential (minus `proof`).
+   *
+   * This previously used `JSON.stringify(credential, sortedTopLevelKeys)`. An
+   * array replacer is an allow-list applied at every depth, so nested claims
+   * (for example `credentialSubject.trustLevel`) were left out of the signing
+   * input and could be altered without invalidating the signature. Credentials
+   * signed over the old input no longer verify and must be reissued; there is
+   * deliberately no fallback to the old input, because it would keep the hole.
+   */
   private canonicalizeCredential(credential: Partial<VerifiableCredential>): string {
-    return JSON.stringify(credential, Object.keys(credential).sort());
+    return jcsCanonicalize(credential);
   }
 
   /**

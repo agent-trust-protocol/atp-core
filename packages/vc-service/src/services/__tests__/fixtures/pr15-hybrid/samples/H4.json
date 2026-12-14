@@ -1,0 +1,48 @@
+{
+  "credential": {
+    "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      {
+        "atp": "https://w3id.org/atp#"
+      }
+    ],
+    "id": "urn:uuid:11111111-1111-4111-8111-111111111111",
+    "type": [
+      "VerifiableCredential",
+      "AtpTrustCredential"
+    ],
+    "issuer": "did:atp:authority.example:issuers:trust:e1_HfNOxEsxmV6NREdI6cWJyhZoySV2o5wx8MgMY7FHITk:pq1_wS8LThlU7gcUDKA9GlFujZvid1SGNm-gP3d7nHQINjc",
+    "validFrom": "2026-12-01T00:00:00Z",
+    "validUntil": "2027-03-01T00:00:00Z",
+    "credentialSubject": {
+      "id": "did:atp:agents.example:billing:e1_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA:pq1_BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+      "trustLevel": "verified",
+      "trustScore": 4.2,
+      "evaluatedAt": "2026-12-01T00:00:00Z"
+    },
+    "credentialStatus": {
+      "id": "https://authority.example/status/1#42",
+      "type": "BitstringStatusListEntry",
+      "statusPurpose": "revocation",
+      "statusListIndex": "42",
+      "statusListCredential": "https://authority.example/status/1"
+    },
+    "atp:hybridSignature": "eyJhbGciOiJNTC1EU0EtNjUiLCJiNjQiOmZhbHNlLCJjcml0IjpbImI2NCJdLCJraWQiOiJkaWQ6YXRwOmF1dGhvcml0eS5leGFtcGxlOmlzc3VlcnM6dHJ1c3Q6ZTFfSGZOT3hFc3htVjZOUkVkSTZjV0p5aFpveVNWMm81d3g4TWdNWTdGSElUazpwcTFfd1M4TFRobFU3Z2NVREtBOUdsRnVqWnZpZDFTR05tLWdQM2Q3bkhRSU5qYyNwcTFfd1M4TFRobFU3Z2NVREtBOUdsRnVqWnZpZDFTR05tLWdQM2Q3bkhRSU5qYyIsInR5cCI6ImFwcGxpY2F0aW9uL2F0cC1zdGF0dXMtbGlzdC1jcmVkZW50aWFsK2p3cyJ9..yFdfWJ6uga3Ug2chnzXLWt-4l8kvFtQxIH3dtFqur4JqWc_Fc03udsIfhHkqRuJpXelCWwCy2xd2BQZ7Q4TWycC-gyRQ9U4eXwTUJPDZtM5vHmKwIk1P6-e7WnCdEjPH0Ym9Lon4qehwKBCmVaQGatKS0dJOg-3eq-C2Ewq8qlRr2dgDKXnfwqd8zXq_ZGHX39o5dEnbh4l_dZUkhtaJnPpVOCRB-lr_cA7FKcyaBhI55GR3nFzKIPEG3xrN4LXjhF88Wmdqq9oNti2St00YCrM6fWgn-q9kaozw8IK5Vt3Lz9ZB_v1Bn6H9QMgm-2BNhuPaWxYIZcwXbxBs9MQxt-b2Ce1NliMpKWIHw1THiTQB8a1MfDRMls8w9LCnSsb1QWgook4BTMkVsVS8Xkfxk4YqeOvoPBLWDm1jKBn7-qH4To3ebkEfmpQKpOcXyJLn0SGGTHSAqoJsx3Cv7CQJA_J-6U_JBX3bQaJ0rSTHJGqUkQI7u8q76uKOGGG7DENM7GXOmP-cvj5nH6gFby9OGfLBvZeI9llcDh1IWMeM454htBJ_UJJCFMB4U_XBrT6Mlw9jjE54C26ezdg7UXODZOJzbUxK2SlLEos5eqrXtrkJTBc1MDAUJZ6QJeoDeSOOOfOu83CQKoNezPSxQg9pEL0_PevSH64LC-s6MHl9N_tgJHNZDewvKDZKMw9qnN-PihZIlPCI_p6aFdLJLDePBkgtyD3X2xpmVmtq-9Qdqx6mTrnV4ukoZodbJvreVSY2_gFiDl0WPRifdf0JSZ_aihCmfILg_LAsdpwiPmtqm7ysxBZAA4hL5RPDcGyd5UlMZpv2_AtKHmK-xlbOtgfvXBP5iD5YaJqe_OY5JYbTUhwittpOqOSqQuHeJDDFdB6IciVoFNEeRPAfW8M4fHapARc7OsKOrUo5EwQC3i98fq0NYshE-_FOKWJ1hmKBwYotOnI11i9HCgvnvprIFnFsFBLdTVzVfKwYPnrTQrDuPcU3ebbCsS9Etskrr8eNMRsGUJGxz7T4BMsCwWdwPLSQZ2aIjPV5-_GeJy1UHl5W_0i3o_F91_XwZO_cVc-hpkQKyRMnylNRmxAftplA20ySEfXT78hSc2VPj5npc6bLGTFk_HCgIlM3at7VRKJYZpzxk9S2F-82Dl-tSIFTdxa4468hSU-EN7XtUpNoI6MTUw93tKzTAMXQ4ZDyPgZe1a5dE4VchEliIZa-4nt1fUPich-Vfb9nCDFWy9AnH961CJ73MMb3noRHnL6MAoXe02p71FGAbp79c9HVQfEWJsDEd7XRAt_kbMBRUBfCwZii2ToRh-CHVio7GpRr3_fowvhyfKbovpB2RV-BclP0KgY1EQ0loZjU8I3F6-ZfShi2ix0b7x-JvyYGxWJVxirBDRmObe8vnxixZtUHhnQFek-0LOzA5EFGheQyOucThSTPG7qnKL1S7vuL1X52PI1Hogaa86I66Cah3u7IazLSZuzB4QG6HtKwym__T0SBzWyEfqs-Rsrnv4kcBCcNPTkVP5MxYjj3omm8PK0ZLyZxFYRwNmpSov0It8PUvXDKdimSUissFHrvjNbyCqIIMrnbCxAknMtsLrWSoTD8OS0oGQ8ECg15vaGi9DM7CF77nnu5vyX98dEPMAJbJG2vf_FNKSFvP7fMqtdcwigup7h5NJPYMr4cIw0O97szlH7aBLFqojiJG6c7HUENkLTDFNDcyMAUJQA1T_K_wOvi9Q5x-1hV8pMbB33YKEThuciJEDJPmpARebm-KHcSEfpgydOXt5V1nnFK_V2BDKOjU8ncrISxzStDNuECzekEl6pFQiSV0TjsaNHUFJ-ukJp2LpFhHrA8sCIpHv4TPHencj-0k6oOCRIXgUESbkpQZdgP4AmyqCP8LZOJRpcFB3AwlYxpW05ofOjfPCW8X7MXyK0eu8DnLh-z6iV0B2LIDo_XwM_t_md4qQtVtnA9-ZKSUK547XQ8IkoTmfxUE5rQrnQ8-W50Vq4-JMllKj1Ot7CkhzhvC3BV0YEd27OK_XogyFAYwBC-w1QmI0CjgtesjRlIn5EZQtrwOeVixs4pHuQ9tAQ2ZSiAhAWj-_de9x5EQnVzyEhCtZ0UGwIqOGK1oUMDbyY_tKDS2V6_DQWS3OCDR524tmrrC_QeG4WG_10M9CpVBv0Ram-bWJe6EmxgQMJ7lz73nfKQb3bl91y2WFBEg3UHHlgaCllA0uYVcJhEMi4kkEgVO_P-7kSWTsFGylaO44MRqUDOlupO7POtqzp21KjDG5Fe7-6sdDRusYqRFlJRgYUNt0bUsylN_u-jMO_NDjC1MSu3ESJRyG3bj94VtIjczf0qLtaO1yCXjw0u-svaap97wVZgAOn1yx_5nPNQdW6bgPAVdi4tipBrsIuIzBk_33LhoHVJ80nQbn-dYgHxJyY1oDbiqmWVPkRmnW_jbL16HWFG81C4lAPuIHjoLCAwSCWcbvxZ-NE4auTCDrP74y-sABq88jjteWcOqSk3e0eyLZ-seg__GWZTOIh95k6JPkCRejDo3f_4hRDE9r1TnWwqvgOrh3-R-9dXhWsqhphocAPlQwD7cswzy0NtbCdIpBruSbL2hLrE2qDZm9h29eyY4HsEz76_M7r_huWIhtLyNK8XsXLDJyS2oJa9WFFkTY_dstpedg1xKQYrlw3RxtxsV3XrLk-ymvRXi-dNMjq0PpcFs2jGr-H32kjDi9eTzWpLU3qLdoW9VNisGl1crPi4qSF8t2tcEApQQQmh9InP581Om8iYdGtkY0093Nk_IXigLRo_CfJLKN9nPrBE9Tp489mnla9LHW39lvdimk8yKc7F_4wl_E8fnzfXqaMiT5emvOJ5_t7kL7K3Qsd_EOL7FAI0kldlZ6z4D1TqL_bEab1220dHhRRCRknu6pm2HkGBeSF48ouCG8fXZOfW6_5fgbXUIxM-MlkjLUw6Swgt_IripjWwHffjRfG1hc4e3VQzscG2dff_l0vcEcDRMu4-THg96z-srCxT3r4hbc_Rar9OT42E_u_uSVqfjevSd4E_Np2gzlX9QDyGKqMTv3WmBrvSPFN2Z-uOl5TtnElT_E4x-FQTKCT0SJwp1PtKlXzAn5-VSHT770mDBO7Dbp7_kWkOaunaCA4Cwc-KU4nzkhoUXlOHjrWlqPtLUbg8DutJMpKpcrIuuz3B8dSSAJKIPB3w3JGxN2UVkbR6p9Y34HeriDYDHXJ5B9dQxdajtSeiD6nCkQXdwZQFfHMVQt6kvG8WqwFsrBMyiwxlhKfppzyM6UDAgpZ-hg0wRrkkTIVpqs0aVuoBP8Y0WYrATKl5byFL6l3b9EItL4gKK3E4Hex9H1XqmEuYYnPBs2fGE9J-74iFPI_x-fUnRkn9yqX_XGbpz02d-0lIta2sIPK3vUrejRFqnywPYf13hYgfkXMIRwH0QSXLPUWlHYZnQGpTJGKV-HqBkRnDhB0T5NbWf-Mqgan1OwB8Ok2UA04k0pYhDHYP6zOWJWBY2NR8RRWlI5Gz_0z3sBNKLEXaJBTtf86iBeTPfxMxGup07IRJJE10-uSpOQowGnnb3RcYxLLoCtTIoVY3HZ9wFl9XO_Lg15j4zC2Hu67L95MJ3TFt6B0MddgcKtP9aKqu0ZA1_z4_qexsABagQEIseL0dG_VmYiUXVA7OylZ41IkpraIlVwNRUxxWg3FEZxznpSeRp-s-PKVra9L2zQfKeiMOuurooTyUEKwylZKKBaUJR4GipHgDQdMcPsZTHHlSQX924H6jCjUoXmo7UVNvM3f_C9KxlGG-pmSBTkvEntFWu7zLCn2iOQz5TQZi4mhBu5JcUOo6M8eefCUfWy6gA8pEQMugxJeD49zWuTrUQ_SkWxc8wylVQpbeyJRD6GlFpDdgMAr6fSqdSEX8OggmIFQuqhVGTKd3z3QytUJSCgQmb3suIwKEXzNfs1HPjOn1okD5bIg842lSZ6aa6XfA9DHVfqk6CtKaXvPq_pAGh3YGMdzRcqBhbiE_-2LW5Wya8ktiU_o1nsB5sdWY7-FzvBvZ2zUb_2i55nSxCyX2Plgh5IEU2Xc5tGlmrLbcfOJIZLFPeAlR0QUvL-Nx3N7pB_jSthQDaRefDvspmEHEgDimxmt9nKKIVWPVeHv6yCsT6AzTebt9LVuaEh6N4Qo1BzZR_LxsUvDcLR4VPn7qyOW-LYSzoC2uCkpL5gfPS2joVoY_uP066embVUyWR5YtCjZ7qpiwPim4XHfOJd4kHPetE-EJhqnFZzyGXBvNhC1p8ens08_DH63ivuErQCzstmZ79SMn_mQVz_zkPnG_LySNInehYDI0bqvmPF9iopc6gYjO-xFXorbbHYfF1uDp9wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAgJDhMa",
+    "proof": {
+      "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        {
+          "atp": "https://w3id.org/atp#"
+        }
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2026-12-01T12:00:00Z",
+      "verificationMethod": "did:atp:authority.example:issuers:trust:e1_HfNOxEsxmV6NREdI6cWJyhZoySV2o5wx8MgMY7FHITk:pq1_wS8LThlU7gcUDKA9GlFujZvid1SGNm-gP3d7nHQINjc#e1_HfNOxEsxmV6NREdI6cWJyhZoySV2o5wx8MgMY7FHITk",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "z56EagYrt931xMjephKh6XfenhUW6qGymjn3WqXKY1sJAAetkuLiRcrWSFvvNykS5wGc2p73hKFrbuSgtjKLJVA57"
+    }
+  },
+  "statusListServed": "(default good list)",
+  "didDocumentOverride": "(none)"
+}

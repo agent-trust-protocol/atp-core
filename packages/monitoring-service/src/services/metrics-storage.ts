@@ -2,25 +2,29 @@
  * ATP™ Monitoring Service - Metrics Storage
  */
 
-import sqlite3 from 'sqlite3';
+import Database from 'better-sqlite3';
 import { SystemMetrics, MetricsQuery } from '../types/metrics.js';
-import { promisify } from 'util';
+
+interface MetricsRow {
+  data: string;
+}
 
 export class MetricsStorage {
-  private db: sqlite3.Database;
-  private ready: Promise<void>;
+  // better-sqlite3 opens and runs synchronously. Opening and schema creation are
+  // deferred to a microtask so a failure surfaces as a rejection on the first
+  // call, as it did with the callback-based driver, rather than as a throw from
+  // the constructor.
+  private ready: Promise<Database.Database>;
 
   constructor(dbPath = 'monitoring.db') {
-    this.db = new sqlite3.Database(dbPath);
-    this.ready = this.initializeDatabase();
+    this.ready = Promise.resolve().then(() => this.initializeDatabase(dbPath));
   }
 
-  private async initializeDatabase() {
-    const run = promisify(this.db.run.bind(this.db));
-    
+  private initializeDatabase(dbPath: string): Database.Database {
+    const db = new Database(dbPath);
     try {
       // Create metrics table
-      await run(`
+      db.exec(`
         CREATE TABLE IF NOT EXISTS metrics (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           timestamp TEXT NOT NULL,
@@ -30,89 +34,73 @@ export class MetricsStorage {
       `);
 
       // Create index on timestamp for faster queries
-      await run(`
-        CREATE INDEX IF NOT EXISTS idx_metrics_timestamp 
+      db.exec(`
+        CREATE INDEX IF NOT EXISTS idx_metrics_timestamp
         ON metrics(timestamp)
       `);
-
-      console.log('✓ Monitoring database initialized');
     } catch (error) {
+      db.close();
       throw error;
     }
+
+    console.log('✓ Monitoring database initialized');
+    return db;
   }
 
   async storeMetrics(metrics: SystemMetrics): Promise<void> {
-    await this.ready;
-    return new Promise((resolve, reject) => {
-      this.db.run(
-        'INSERT INTO metrics (timestamp, data) VALUES (?, ?)',
-        [metrics.timestamp, JSON.stringify(metrics)],
-        (err) => {
-          if (err) {
-            console.error('Failed to store metrics:', err);
-            reject(err);
-          } else {
-            resolve();
-          }
-        }
-      );
-    });
+    const db = await this.ready;
+    try {
+      db.prepare('INSERT INTO metrics (timestamp, data) VALUES (?, ?)')
+        .run(metrics.timestamp, JSON.stringify(metrics));
+    } catch (err) {
+      console.error('Failed to store metrics:', err);
+      throw err;
+    }
   }
 
   async getMetricsHistory(query: MetricsQuery): Promise<SystemMetrics[]> {
-    await this.ready;
-    return new Promise((resolve, reject) => {
-      // Calculate time range
-      const now = new Date();
-      let startTime: Date;
-      
-      switch (query.timeRange) {
-        case 'hour':
-          startTime = new Date(now.getTime() - 60 * 60 * 1000);
-          break;
-        case 'day':
-          startTime = new Date(now.getTime() - 24 * 60 * 60 * 1000);
-          break;
-        case 'week':
-          startTime = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-          break;
-        case 'month':
-          startTime = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
-          break;
-        default:
-          startTime = new Date(now.getTime() - 24 * 60 * 60 * 1000); // Default to day
-      }
+    const db = await this.ready;
+    // Calculate time range
+    const now = new Date();
+    let startTime: Date;
 
-      this.db.all(
-        `
-        SELECT data FROM metrics 
-        WHERE timestamp >= ? 
-        ORDER BY timestamp DESC 
+    switch (query.timeRange) {
+      case 'hour':
+        startTime = new Date(now.getTime() - 60 * 60 * 1000);
+        break;
+      case 'day':
+        startTime = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+        break;
+      case 'week':
+        startTime = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+        break;
+      case 'month':
+        startTime = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+        break;
+      default:
+        startTime = new Date(now.getTime() - 24 * 60 * 60 * 1000); // Default to day
+    }
+
+    try {
+      const rows = db.prepare<[string, number], MetricsRow>(`
+        SELECT data FROM metrics
+        WHERE timestamp >= ?
+        ORDER BY timestamp DESC
         LIMIT ?
-        `,
-        [startTime.toISOString(), query.limit || 100],
-        (err, rows: any[]) => {
-          if (err) {
-            console.error('Failed to get metrics history:', err);
-            resolve([]);
-          } else {
-            const metrics = rows.map((row: any) => JSON.parse(row.data));
-            resolve(metrics);
-          }
-        }
-      );
-    });
+      `).all(startTime.toISOString(), query.limit || 100);
+      return rows.map((row): SystemMetrics => JSON.parse(row.data));
+    } catch (err) {
+      console.error('Failed to get metrics history:', err);
+      return [];
+    }
   }
 
   async getLatestMetrics(): Promise<SystemMetrics | null> {
-    await this.ready;
-    const get = promisify(this.db.get.bind(this.db));
-    
+    const db = await this.ready;
     try {
-      const row = await get(
+      const row = db.prepare<[], MetricsRow>(
         'SELECT data FROM metrics ORDER BY timestamp DESC LIMIT 1'
-      ) as any;
-      
+      ).get();
       return row ? JSON.parse(row.data) : null;
     } catch (error) {
       console.error('Failed to get latest metrics:', error);
@@ -121,35 +109,19 @@ export class MetricsStorage {
   }
 
   async cleanup(): Promise<void> {
-    await this.ready;
-    return new Promise((resolve) => {
-      // Keep only last 30 days of data
-      const cutoffDate = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-      
-      this.db.run(
-        'DELETE FROM metrics WHERE timestamp < ?',
-        [cutoffDate.toISOString()],
-        (err) => {
-          if (err) {
-            console.error('Failed to cleanup metrics:', err);
-          } else {
-            console.log('✓ Cleaned up old monitoring data');
-          }
-          resolve();
-        }
-      );
-    });
+    const db = await this.ready;
+    // Keep only last 30 days of data
+    const cutoffDate = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+    try {
+      db.prepare('DELETE FROM metrics WHERE timestamp < ?').run(cutoffDate.toISOString());
+      console.log('✓ Cleaned up old monitoring data');
+    } catch (err) {
+      console.error('Failed to cleanup metrics:', err);
+    }
   }
 
   async close(): Promise<void> {
-    return new Promise((resolve, reject) => {
-      this.db.close((err) => {
-        if (err) {
-          reject(err);
-        } else {
-          resolve();
-        }
-      });
-    });
+    const db = await this.ready;
+    db.close();
   }
 }

@@ -54,14 +54,69 @@ export function describeIdentity() {
   };
 }
 
-/** Ed25519 signature over a UTF-8 string, returned with the signer's public key. */
+/** Names the signatures a record carries. Part of the hashed record, so it cannot be changed without re-signing. */
+export const HYBRID_SIG_ALG = 'Ed25519+ML-DSA-65';
+
+/** The signature algorithms the local identity will sign with, or null when there is no identity. */
+export function identitySigAlg() {
+  const identity = loadIdentity();
+  if (!identity) return null;
+  return identity.mlDsa65?.secretKey ? HYBRID_SIG_ALG : 'Ed25519';
+}
+
+/**
+ * Sign a UTF-8 string with the local identity. Returns an Ed25519 signature
+ * and, when the identity holds an ML-DSA-65 key, an ML-DSA-65 signature over
+ * the same string, each with its public key. Identities created before the
+ * hybrid key pair existed sign with Ed25519 only.
+ */
 export async function signWithIdentity(text) {
   const identity = loadIdentity();
   if (!identity) return null;
   const signature = await CryptoUtils.signEd25519(text, unb64(identity.ed25519.secretKey));
-  return { did: identity.did, signer: identity.ed25519.publicKey, sig: b64(signature) };
+  const result = { did: identity.did, signer: identity.ed25519.publicKey, sig: b64(signature) };
+  if (identity.mlDsa65?.secretKey) {
+    result.pqSigner = identity.mlDsa65.publicKey;
+    result.pqSig = b64(CryptoUtils.signMlDsa65(text, unb64(identity.mlDsa65.secretKey)));
+  }
+  return result;
 }
 
 export async function verifyIdentitySignature(text, signerB64, sigB64) {
   return CryptoUtils.verifyEd25519(text, unb64(sigB64), unb64(signerB64));
+}
+
+export function verifyPqSignature(text, pqSignerB64, pqSigB64) {
+  try {
+    return CryptoUtils.verifyMlDsa65(text, unb64(pqSigB64), unb64(pqSignerB64));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A did:atp ends with the fingerprints of its two keys. True when the DID
+ * names exactly these Ed25519 and ML-DSA-65 public keys.
+ */
+export function didNamesKeys(did, signerB64, pqSignerB64) {
+  try {
+    const parts = String(did).split(':');
+    return parts.length >= 2
+      && parts[parts.length - 2] === CryptoUtils.e1Fingerprint(unb64(signerB64))
+      && parts[parts.length - 1] === CryptoUtils.pq1Fingerprint(unb64(pqSignerB64));
+  } catch {
+    return false;
+  }
+}
+
+/** True when a did:atp v2 identifier names this Ed25519 public key. Null when the DID carries no e1_ fingerprint to compare. */
+export function didNamesClassicalKey(did, signerB64) {
+  try {
+    const parts = String(did).split(':');
+    const e1 = parts[parts.length - 2];
+    if (parts.length < 2 || !String(e1).startsWith('e1_')) return null;
+    return e1 === CryptoUtils.e1Fingerprint(unb64(signerB64));
+  } catch {
+    return false;
+  }
 }

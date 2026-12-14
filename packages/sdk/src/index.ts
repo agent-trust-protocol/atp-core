@@ -12,7 +12,7 @@
  * - Policy-based access control
  * - Blockchain-anchored audit trails
  *
- * @version 6.0.2
+ * @version 6.1.0
  * @author Agent Trust Protocol™ Team
  * @license Apache-2.0
  */
@@ -237,7 +237,7 @@ export type {
 } from './profiles/index.js';
 
 // Version information
-export const VERSION = '6.0.2';
+export const VERSION = '6.1.0';
 export const PROTOCOL_VERSION = '1.0';
 
 // Constants

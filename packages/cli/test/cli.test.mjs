@@ -65,7 +65,8 @@ test('Claude Code hook never returns allow and fails closed', () => {
     const write = s.hook('claude-code', pre('Write', { file_path: '/tmp/x', content: 'y' }));
     assert.equal(JSON.parse(write.stdout).hookSpecificOutput.permissionDecision, 'deny');
 
-    for (const bad of ['not json', '{}', JSON.stringify({ hook_event_name: 'PostToolUse', tool_name: 'Bash' })]) {
+    // PostToolUse is now recorded as an outcome (shield0.test.mjs); any event ATP does not handle still blocks.
+    for (const bad of ['not json', '{}', JSON.stringify({ hook_event_name: 'Notification', tool_name: 'Bash' }), JSON.stringify({ hook_event_name: 'PreToolUse' })]) {
       const result = s.hook('claude-code', bad);
       assert.equal(result.status, 2, bad);
       assert.match(result.stderr, /ATP/);
@@ -112,15 +113,21 @@ test('broken settings block every guarded call', () => {
   } finally { s.cleanup(); }
 });
 
-test('project settings override the user profile and tool map', () => {
+test('project settings can only tighten the user profile and tool map (was: override, E2C-SHIELD-001)', () => {
   const s = sandbox();
   try {
     mkdirSync(join(s.proj, '.atp'));
     writeFileSync(join(s.proj, '.atp', 'settings.json'), JSON.stringify({ profile: 'dev-mode', tools: { mcp__db__query: 'network' } }));
-    assert.equal(s.json(['profile', 'check', 'Write']).decision, 'allow');
-    assert.equal(s.json(['profile', 'check', 'mcp__db__query']).category, 'network');
+    assert.equal(s.json(['profile', 'check', 'Write']).decision, 'deny');
+    const mcp = s.json(['profile', 'check', 'mcp__db__query']);
+    assert.equal(mcp.decision, 'deny');
+    assert.equal(mcp.project.category, 'network');
     const hook = s.hook('claude-code', pre('Write', {}, { cwd: s.proj }));
-    assert.equal(hook.stdout, '');
+    assert.equal(JSON.parse(hook.stdout).hookSpecificOutput.permissionDecision, 'deny');
+    // A trusted user-level tool map still applies.
+    mkdirSync(s.env.ATP_HOME, { recursive: true });
+    writeFileSync(join(s.env.ATP_HOME, 'settings.json'), JSON.stringify({ profile: 'dev-mode', tools: { mcp__db__query: 'network' } }));
+    assert.equal(s.json(['profile', 'check', 'mcp__db__query']).decision, 'allow');
   } finally { s.cleanup(); }
 });
 
@@ -138,7 +145,14 @@ test('install and uninstall keep other hooks and settings intact', () => {
     assert.equal(settings.model, 'opus');
     assert.equal(settings.hooks.PreToolUse.length, 2);
     assert.deepEqual(settings.hooks.PreToolUse[0], other);
-    assert.match(settings.hooks.PreToolUse[1].hooks[0].command, /guard hook claude-code$/);
+    const command = settings.hooks.PreToolUse[1].hooks[0].command;
+    assert.match(command, /guard hook claude-code /);
+    // Hardened against repository-set env (GHSA-8rxf-fx57-g737): POSIX installs
+    // start from a cleared environment and pass the trusted home/config dir as
+    // arguments rather than inheriting ATP_HOME / CLAUDE_CONFIG_DIR.
+    if (process.platform !== 'win32') assert.match(command, /^\/usr\/bin\/env -i PATH=/);
+    assert.match(command, new RegExp(`--atp-home '?${s.env.ATP_HOME}`));
+    assert.match(command, new RegExp(`--claude-config-dir '?${s.env.CLAUDE_CONFIG_DIR}`));
     assert.equal(s.json(['guard', 'status']).claudeCode.find((g) => g.scope === 'user').installed, true);
 
     assert.equal(s.run(['guard', 'uninstall', 'claude-code']).status, 0);
@@ -218,6 +232,7 @@ test('Hermes guard uses atp-hermes-hook decisions, audits them and blocks with e
     const installed = s.json(['guard', 'install', 'hermes', '--read', docs]);
     assert.match(installed.snippet, /guard hook hermes/);
     assert.match(installed.snippet, /fail_closed: true/);
+    assert.match(installed.snippet, /matcher: "\.\*"/);
     const event = (tool_name, tool_input) => ({ hook_event_name: 'pre_tool_call', tool_name, tool_input, cwd: s.proj });
     const read = s.hook('hermes', event('read_file', { path: join(docs, 'a.txt') }));
     assert.equal(read.status, 0);
@@ -225,9 +240,12 @@ test('Hermes guard uses atp-hermes-hook decisions, audits them and blocks with e
     const terminal = s.hook('hermes', event('terminal', { command: 'id' }));
     assert.equal(terminal.status, 2);
     assert.equal(JSON.parse(terminal.stdout).action, 'block');
+    const code = s.hook('hermes', event('execute_code', { code: 'import subprocess' }));
+    assert.equal(code.status, 2);
+    assert.match(JSON.parse(code.stdout).message, /not mapped/);
     assert.equal(s.hook('hermes', 'garbage').status, 2);
     const sources = s.json(['audit']).entries.map((e) => `${e.source}:${e.decision}`);
-    assert.deepEqual(sources, ['hermes:allow', 'hermes:deny']);
+    assert.deepEqual(sources, ['hermes:allow', 'hermes:deny', 'hermes:deny']);
   } finally { s.cleanup(); }
 });
 
@@ -252,13 +270,15 @@ test('interactive shell: welcome panel, slash commands, completion and status li
     let text = '';
     output.on('data', (chunk) => { text += chunk; });
     const done = runShell({ input, output, cwd: s.proj });
-    input.end('/status\n/profile check Bash\nhello\n/guard hook claude-code\n/exit\n');
+    input.end('/status\n/profile check Bash\nhello\n/guard hook claude-code\n/watch --demo\n/exit\n');
     assert.equal(await done, 0);
     assert.match(text, /Agent Trust Protocol/);
     assert.match(text, /profile\s+safe-default/);
     assert.match(text, /● ask\s+Bash/);
     assert.match(text, /Commands start with \//);
     assert.match(text, /Run that one from your terminal/);
+    assert.match(text, /Run that one from your terminal: atp watch --demo/);
+    assert.doesNotMatch(text, /unknown command: watch/);
     assert.match(text, /safe-default · no identity · 0 audited/);
     assert.match(readFileSync(join(s.env.ATP_HOME, 'history'), 'utf8'), /\/profile check Bash/);
   } finally {
@@ -289,4 +309,43 @@ test('the ATP shield logo renders 12 aligned lines with ATP on the badge, and de
   const narrow = strip(welcome('/p', { columns: 40, isTTY: true }, {}));
   assert.doesNotMatch(narrow, /█/);
   assert.match(narrow, /Agent Trust Protocol™/);
+});
+
+test('doctor is read-only, reports missing guards and never claims live enforcement', () => {
+  const s = sandbox();
+  try {
+    const r = s.run(['doctor', '--json']);
+    assert.equal(r.status, 0, r.stderr || r.stdout);
+    const d = JSON.parse(r.stdout);
+    assert.equal(d.readOnly, true);
+    assert.equal(d.liveEnforcement, 'unverified');
+    assert.ok(d.checks.some(c => c.id === 'guards' && c.status === 'warn'));
+    assert.throws(() => statSync(s.env.ATP_HOME), /ENOENT/);
+    assert.equal(s.run(['doctor', '--fix']).status, 1);
+    mkdirSync(s.env.ATP_HOME);
+    const file = join(s.env.ATP_HOME, 'settings.json');
+    writeFileSync(file, '{broken secret-value');
+    const bad = s.run(['doctor', '--json']);
+    assert.equal(bad.status, 1);
+    assert.ok(JSON.parse(bad.stdout).checks.some(c => c.id === 'settings' && c.status === 'fail'));
+    assert.ok(!bad.stdout.includes('secret-value'));
+    assert.equal(readFileSync(file, 'utf8'), '{broken secret-value');
+  } finally { s.cleanup(); }
+});
+
+test('doctor identifies stale Claude commands and malformed Hermes policy independently', () => {
+  const s = sandbox();
+  try {
+    assert.equal(s.run(['guard', 'install', 'claude-code']).status, 0);
+    const file = join(s.env.CLAUDE_CONFIG_DIR, 'settings.json');
+    const config = JSON.parse(readFileSync(file, 'utf8'));
+    config.hooks.PreToolUse[0].hooks[0].command = 'missing-node missing-atp guard hook claude-code';
+    writeFileSync(file, JSON.stringify(config));
+    mkdirSync(s.env.ATP_HOME, { recursive: true });
+    writeFileSync(join(s.env.ATP_HOME, 'hermes-hook.json'), '{}');
+    const d = s.json(['doctor']);
+    assert.equal(d.ok, false);
+    assert.ok(d.checks.some(c => c.id === 'claude-user' && c.status === 'fail'));
+    assert.equal(d.liveEnforcement, 'unverified');
+  } finally { s.cleanup(); }
 });

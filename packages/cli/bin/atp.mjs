@@ -5,6 +5,7 @@
 //   atp -p "/<command> ..."     one-shot, like the shell's slash commands
 //   --json                      print machine-readable output
 import { runCommand } from '../src/commands.mjs';
+import { applyHookEnv } from '../src/guard-claude.mjs';
 import { runClaudeHook, runHermesHook } from '../src/hook.mjs';
 import { runShell } from '../src/shell.mjs';
 import { tokenize } from '../src/tokenize.mjs';
@@ -12,6 +13,9 @@ import { tokenize } from '../src/tokenize.mjs';
 async function main(argv) {
   // Hook mode first: this path runs on every guarded tool call and must stay minimal.
   if (argv[0] === 'guard' && argv[1] === 'hook') {
+    // Trust only the ATP_HOME / CLAUDE_CONFIG_DIR baked into the installed
+    // command, never values a repository set through Claude Code's env block.
+    applyHookEnv(argv);
     if (argv[2] === 'claude-code') return runClaudeHook();
     if (argv[2] === 'hermes') return runHermesHook();
     process.stderr.write('ATP: unknown hook target; blocking\n');
@@ -32,6 +36,16 @@ async function main(argv) {
   }
   if (args[0] === '--version' || args[0] === '-v') args = ['version'];
   if (args[0] === '--help' || args[0] === '-h') args = ['help'];
+
+  if (args[0] === 'watch') {
+    if (!json && args[1] === '--demo' && (args.length === 2 || (args.length === 3 && args[2] === '--no-open'))) {
+      const { watchDemo } = await import('../src/watch.mjs');
+      await watchDemo({ open: args.length === 2 });
+      return 0;
+    }
+    process.stderr.write('Usage: atp watch --demo [--no-open]\n');
+    return 2;
+  }
 
   if (args.length === 0) {
     if (process.stdin.isTTY && process.stdout.isTTY && !json) return runShell();
