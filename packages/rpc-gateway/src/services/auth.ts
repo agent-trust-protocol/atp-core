@@ -54,8 +54,10 @@ export class AuthService {
         context.authMethod = 'did-jwt';
         context.jwt = payload;
         context.did = payload.did;
-        context.capabilities = payload.capabilities;
-        context.trustLevel = payload.trustLevel;
+        // The agent signed this token itself. Capabilities and trust level written into it are its
+        // own claims, so none are granted here; the trust level comes from the resolved DID Document.
+        context.capabilities = [];
+        await this.enrichContextWithDIDInfo(context);
         return context;
       }
     }
@@ -292,20 +294,16 @@ export class AuthService {
       return false;
     }
 
-    // Check capability requirement
-    if (requiredCapability && context.capabilities) {
-      if (!context.capabilities.includes(requiredCapability)) {
-        return false;
-      }
+    // A requirement the context cannot show it meets is not met.
+    if (requiredCapability && !(context.capabilities ?? []).includes(requiredCapability)) {
+      return false;
     }
 
-    // Check trust level requirement
-    if (minimumTrustLevel && context.trustLevel) {
+    if (minimumTrustLevel) {
       const trustLevels = ['untrusted', 'basic', 'verified', 'premium', 'enterprise'];
-      const currentLevel = trustLevels.indexOf(context.trustLevel);
-      const requiredLevel = trustLevels.indexOf(minimumTrustLevel);
-      
-      if (currentLevel < requiredLevel) {
+      const currentLevel = context.trustLevel ? trustLevels.indexOf(context.trustLevel.toLowerCase()) : -1;
+      const requiredLevel = trustLevels.indexOf(minimumTrustLevel.toLowerCase());
+      if (currentLevel < 0 || requiredLevel < 0 || currentLevel < requiredLevel) {
         return false;
       }
     }
