@@ -199,7 +199,7 @@ const decision = await client.permissions.evaluate({
 
 ### Audit Logging
 
-Immutable audit trails with blockchain anchoring for compliance.
+Hash-chained audit events, checked by the audit service. External (blockchain) anchoring is not implemented.
 
 ```javascript
 // Log audit event
