@@ -34,7 +34,7 @@ from cryptography.hazmat.primitives.asymmetric import ed25519, mldsa
 from cryptography.hazmat.primitives import serialization
 from dilithium_py.ml_dsa import ML_DSA_65
 
-DRAFT_COMMIT = "0537a01124cae09f04c104e663400f57bb61ccc8"
+DRAFT_COMMIT = "9e961dc69b03888ebca75ca2050e01f44dd0a12e"
 LABEL_PREFIX = "atp-pr15-fixture-v2/"
 CLOCK = "2026-12-03T00:00:00Z"
 VALID_FROM = "2026-12-01T00:00:00Z"
@@ -541,6 +541,16 @@ def build_cases():
          raw_text=text.replace(marker, '"trustLevel": "enterprise",\n    ' + marker),
          note="Gap probe G4 in the build of this set from the draft at 374122f. Present this file as text: "
               "most JSON parsers silently drop one of the two members.")
+    dup_unsecured = trust_credential()
+    dup_header_text = ('{"alg":"ML-DSA-65","b64":false,"crit":["b64"],"kid":' + json.dumps(AUTHORITY.pq_method) +
+                       ',"typ":' + json.dumps(TYP_LIST) + ',"typ":' + json.dumps(TYP_TRUST) + '}')
+    dup_header_b64 = b64u(dup_header_text.encode("utf-8"))
+    dup_signature = AUTHORITY.sign_pq(dup_header_b64.encode("ascii") + b"." + jcs(dup_unsecured).encode("utf-8"))
+    dup_doc = {**dup_unsecured, JWS_PROPERTY: f"{dup_header_b64}..{b64u(dup_signature)}"}
+    case("X5", "proof", "Duplicate member name in the JWS protected header (typ twice; the last one is the Trust Credential typ)",
+         "REJECT", ["credential-securing.24"], {**dup_doc, "proof": make_proof(dup_doc, AUTHORITY)},
+         note="Both signatures are valid. A parser that keeps the lexically last member, as RFC 7515 permits, "
+              "would read the correct typ and accept.")
 
     # ── issuer and validity ──
     root_did = "did:atp:authority.example"
@@ -583,18 +593,18 @@ def build_cases():
          lists={REVOCATION_URL: signed_list(REVOCATION_URL, "revocation", issuer=OTHER)})
     plain = status_list(REVOCATION_URL, "revocation")
     case("T2", "status", "Classical-only revocation list (a generic Bitstring Status List processor would accept it)", "REJECT",
-         ["credential-securing.1", "credential-securing.23", "credential-securing.32"], P1,
+         ["credential-securing.1", "credential-securing.23", "credential-securing.34"], P1,
          lists={REVOCATION_URL: {**plain, "proof": make_proof(plain, AUTHORITY)}})
     revoked_list = signed_list(REVOCATION_URL, "revocation", [REVOCATION_INDEX])
     cleared = copy.deepcopy(revoked_list)
     cleared["credentialSubject"]["encodedList"] = bitstring([])
     case("T3", "status", "Credential is revoked; the served list was edited to clear the bit and not re-signed", "REJECT",
-         ["credential-securing.32"], P1, lists={REVOCATION_URL: cleared})
+         ["credential-securing.34"], P1, lists={REVOCATION_URL: cleared})
     case("T4", "status", "Revocation bit set in a valid current list", "REJECT", ["trust-credential.4", "trust-credential.9"],
          P1, lists={REVOCATION_URL: revoked_list})
     case("T5", "status", "Revocation list cannot be fetched", "REJECT", ["trust-credential.9"], P1, lists={REVOCATION_URL: None})
     case("T6", "status", "Bit cleared and list re-signed with Ed25519 only; original ML-DSA-65 signature kept", "REJECT",
-         ["credential-securing.32"], P1, lists={REVOCATION_URL: resigned(cleared)})
+         ["credential-securing.34"], P1, lists={REVOCATION_URL: resigned(cleared)})
     wrong_typ_unsecured = status_list(REVOCATION_URL, "revocation")
     wrong_typ = {**wrong_typ_unsecured, JWS_PROPERTY: make_jws(wrong_typ_unsecured, AUTHORITY, TYP_TRUST)}
     case("T7", "status", "Revocation list signed with the Trust Credential typ", "REJECT", ["credential-securing.7"], P1,
@@ -610,6 +620,15 @@ def build_cases():
          recorded={REVOCATION_URL: VALID_FROM},
          note="Before verifying, record recordedStatusListValidFrom as the greatest validFrom already accepted for each "
               "list id.")
+    case("T11", "status", "Served revocation list is genuine and unexpired, but its id names a different list from the same issuer",
+         "REJECT", ["credential-securing.32"], P1,
+         lists={REVOCATION_URL: signed_list("https://authority.example/status/revocation/2", "revocation")},
+         note="Served at the entry's statusListCredential URL. Same issuer, same purpose, bit clear, both signatures valid.")
+    case("T12", "status", "Revocation list is genuine but future-dated: its validFrom is a day after the verification clock",
+         "REJECT", ["credential-securing.33"], P1,
+         lists={REVOCATION_URL: signed_list(REVOCATION_URL, "revocation", valid_from="2026-12-04T00:00:00Z")},
+         note="Assumes a clock-skew tolerance under 24 hours; the draft leaves the value open. The verifier must also "
+              "leave its recorded validFrom for this list id unchanged.")
 
     # ── status entries: the two-entry rule ──
     case("N1", "status-entries", "Suspension bit set in a valid current list; revocation bit clear", "REJECT",
@@ -649,7 +668,7 @@ def build_cases():
          secure(trust_credential(credentialStatus=None), TYP_TRUST, AUTHORITY))
     plain = status_list(SUSPENSION_URL, "suspension")
     case("N14", "status-entries", "Classical-only suspension list", "REJECT",
-         ["credential-securing.1", "credential-securing.32"], P1,
+         ["credential-securing.1", "credential-securing.34"], P1,
          lists={SUSPENSION_URL: {**plain, "proof": make_proof(plain, AUTHORITY)}})
 
     # ── gap probes: the draft defines no outcome, or documents a limit ──

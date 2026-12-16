@@ -1,7 +1,7 @@
 {
   "source": "w3c-cg/atp specs/atp-trust/index.html",
-  "draftCommit": "0537a01124cae09f04c104e663400f57bb61ccc8",
-  "sourceSha256": "568a83f414c66bbb4937b175296d96095026573e304b7280b78d5f32d97ef889",
+  "draftCommit": "9e961dc69b03888ebca75ca2050e01f44dd0a12e",
+  "sourceSha256": "e03d1dd6313367c349604e0e92a1b08c9eb6d0caa1064ac7c811a75054c4d0dd",
   "rootSection": "trust-credential",
   "informativeSubsectionsSkipped": [
     "credential-securing-migration",
@@ -183,8 +183,8 @@
     {
       "id": "credential-securing.17",
       "section": "credential-securing",
-      "text": "Under this initial profile, only a path-type did:atp carrying both fingerprints MAY act as issuer: a root-type did:atp, and a pairwise identifier (one containing a p_ segment), MUST NOT issue credentials or status lists, and a verifier MUST reject a credential or list naming one as issuer.",
-      "textSha256": "d5d19dfe47066ed54cb369d2e26af7d31837e6f66db95de290038caedcee2951",
+      "text": "Under this initial profile, only a path-type did:atp carrying both fingerprints MAY act as issuer: a root-type did:atp, and a pairwise identifier (one whose path contains a pseudonym segment: p_ followed by exactly 32 lowercase hexadecimal characters), MUST NOT issue credentials or status lists, and a verifier MUST reject a credential or list naming one as issuer.",
+      "textSha256": "e0c39b1ccc262bd8c49fb9509f632021de76aac39d59b923dc651ae79cbe61ca",
       "keywords": [
         "MUST",
         "MUST NOT"
@@ -248,8 +248,8 @@
     {
       "id": "credential-securing.24",
       "section": "credential-securing",
-      "text": "Before deriving the unsecured credential, the verifier MUST parse the secured document as I-JSON [[RFC7493]] and MUST reject it if any object, at any depth, contains duplicate member names.",
-      "textSha256": "3272c4ae59c50e678420cf5a1eaced1a3995ade6698b07e75fb4d143d6caaaa2",
+      "text": "A verifier MUST parse every JSON value it relies on under this profile as I-JSON [[RFC7493]] and MUST reject the input if any object, at any depth, contains duplicate member names.",
+      "textSha256": "12d5e14b01597f42f363d0bd221b902f5409086b3a0a9c3f2b7738936c9c1c2c",
       "keywords": [
         "MUST"
       ]
@@ -257,8 +257,8 @@
     {
       "id": "credential-securing.25",
       "section": "credential-securing",
-      "text": "An issuer MUST NOT produce duplicate member names.",
-      "textSha256": "4fd0b9e34086bdaef3c954639e0a0b993820674e95ebe8a75cc4e2c02015078c",
+      "text": "An issuer MUST NOT produce duplicate member names in any of these.",
+      "textSha256": "27ea6e8e73aac422e9ad45440ec2b24470faa31c7f42e8748bd39d1c199ce5d3",
       "keywords": [
         "MUST NOT"
       ]
@@ -320,8 +320,8 @@
     {
       "id": "credential-securing.32",
       "section": "credential-securing",
-      "text": "Such processing is not sufficient for ATP: an ATP verifier MUST require both mechanisms and MUST treat a missing, invalid, or unsupported required proof as a status verification failure.",
-      "textSha256": "12de46fb28a5760094baca2d80b3865f8cbc6a84e603ba609786b385e8e908aa",
+      "text": "The verifier MUST check that the retrieved list's id equals the statusListCredential value of the status entry being checked; otherwise a different genuine, unexpired list from the same issuer and purpose could be substituted.",
+      "textSha256": "2b1688d62233d2b7faa502e8cfaf1096dcc36623589dcdcf3e113374332be4fc",
       "keywords": [
         "MUST"
       ]
@@ -329,8 +329,26 @@
     {
       "id": "credential-securing.33",
       "section": "credential-securing",
-      "text": "Conforming fixture sets for this profile MUST include, among their failing cases: a classical-compromise case, in which the Data Integrity proof is valid but the ML-DSA-65 JWS does not match the unsecured credential; a stripped JWS; a Data Integrity proof created before the JWS was attached; each prohibited header parameter (jwk, jku, x5c, x5u, unrecognized crit); root-type and pairwise issuers; duplicate member names; an array-valued proof; and an expired or older-than-recorded status list.",
-      "textSha256": "f9ac7ec451551d8fe7759133f373af7f742ccaf9b854958241fdd48a86df8525",
+      "text": "A list whose validFrom is later than the verifier's current time plus its configured clock-skew tolerance is a status verification failure and MUST NOT update the recorded validFrom; otherwise a single future-dated list would block every later genuine list.",
+      "textSha256": "5318d730abc655ae16bfe44ab9a7c37c71b1a3bb8d8cfae7a1846b34911f987a",
+      "keywords": [
+        "MUST NOT"
+      ]
+    },
+    {
+      "id": "credential-securing.34",
+      "section": "credential-securing",
+      "text": "Such processing is not sufficient for ATP: an ATP verifier MUST require both mechanisms and MUST treat a missing, invalid, or unsupported required proof as a status verification failure.",
+      "textSha256": "12de46fb28a5760094baca2d80b3865f8cbc6a84e603ba609786b385e8e908aa",
+      "keywords": [
+        "MUST"
+      ]
+    },
+    {
+      "id": "credential-securing.35",
+      "section": "credential-securing",
+      "text": "A conformance fixture set for this profile MUST include, among its failing cases: a classical-compromise case, in which the Data Integrity proof is valid but the ML-DSA-65 JWS does not match the unsecured credential; a stripped JWS; a Data Integrity proof created before the JWS was attached; each prohibited header parameter (jwk, jku, x5c, x5u, unrecognized crit); root-type and pairwise issuers; duplicate member names, including one in the JWS protected header; an array-valued proof; an expired, older-than-recorded or future-dated status list; and a status list whose id does not match the entry's statusListCredential.",
+      "textSha256": "cf732dcafae7745a359a561c99ef4fd6c555f8d6e73d715dd2e8b87ca8cb402d",
       "keywords": [
         "MUST"
       ]

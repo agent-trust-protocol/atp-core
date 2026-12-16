@@ -3,7 +3,7 @@
   "draft": {
     "repository": "w3c-cg/atp",
     "pullRequest": 15,
-    "commit": "0537a01124cae09f04c104e663400f57bb61ccc8"
+    "commit": "9e961dc69b03888ebca75ca2050e01f44dd0a12e"
   },
   "clock": "2026-12-03T00:00:00Z",
   "authorizedIssuers": [
@@ -534,6 +534,19 @@
       "note": "Gap probe G4 in the build of this set from the draft at 374122f. Present this file as text: most JSON parsers silently drop one of the two members."
     },
     {
+      "id": "X5",
+      "group": "proof",
+      "title": "Duplicate member name in the JWS protected header (typ twice; the last one is the Trust Credential typ)",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "credential-securing.24"
+      ],
+      "credential": "credentials/X5.json",
+      "presentAs": "json",
+      "note": "Both signatures are valid. A parser that keeps the lexically last member, as RFC 7515 permits, would read the correct typ and accept."
+    },
+    {
       "id": "D1",
       "group": "issuer",
       "title": "Root-type did:atp issuer without key fingerprints",
@@ -674,7 +687,7 @@
       "requirements": [
         "credential-securing.1",
         "credential-securing.23",
-        "credential-securing.32"
+        "credential-securing.34"
       ],
       "credential": "credentials/P1.json",
       "presentAs": "json",
@@ -689,7 +702,7 @@
       "expected": "REJECT",
       "verifyAs": "trust-credential",
       "requirements": [
-        "credential-securing.32"
+        "credential-securing.34"
       ],
       "credential": "credentials/P1.json",
       "presentAs": "json",
@@ -735,7 +748,7 @@
       "expected": "REJECT",
       "verifyAs": "trust-credential",
       "requirements": [
-        "credential-securing.32"
+        "credential-securing.34"
       ],
       "credential": "credentials/P1.json",
       "presentAs": "json",
@@ -806,6 +819,38 @@
         "https://authority.example/status/revocation/1": "2026-12-01T00:00:00Z"
       },
       "note": "Before verifying, record recordedStatusListValidFrom as the greatest validFrom already accepted for each list id."
+    },
+    {
+      "id": "T11",
+      "group": "status",
+      "title": "Served revocation list is genuine and unexpired, but its id names a different list from the same issuer",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "credential-securing.32"
+      ],
+      "credential": "credentials/P1.json",
+      "presentAs": "json",
+      "statusLists": {
+        "https://authority.example/status/revocation/1": "lists/T11-revocation.json"
+      },
+      "note": "Served at the entry's statusListCredential URL. Same issuer, same purpose, bit clear, both signatures valid."
+    },
+    {
+      "id": "T12",
+      "group": "status",
+      "title": "Revocation list is genuine but future-dated: its validFrom is a day after the verification clock",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "credential-securing.33"
+      ],
+      "credential": "credentials/P1.json",
+      "presentAs": "json",
+      "statusLists": {
+        "https://authority.example/status/revocation/1": "lists/T12-revocation.json"
+      },
+      "note": "Assumes a clock-skew tolerance under 24 hours; the draft leaves the value open. The verifier must also leave its recorded validFrom for this list id unchanged."
     },
     {
       "id": "N1",
@@ -986,7 +1031,7 @@
       "verifyAs": "trust-credential",
       "requirements": [
         "credential-securing.1",
-        "credential-securing.32"
+        "credential-securing.34"
       ],
       "credential": "credentials/P1.json",
       "presentAs": "json",

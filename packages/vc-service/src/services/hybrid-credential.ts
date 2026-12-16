@@ -122,8 +122,9 @@ export interface HybridVerifyContext {
   /** Verification time. Inject it; do not let callers default it in tests. */
   now: Date;
   /**
-   * PROFILE GAP: the draft says nothing about clock differences. Seconds by
-   * which a `validFrom` may be ahead of `now` and still be accepted. Default 0.
+   * The verifier's clock-skew tolerance (PR #15 at 9e961dc names it but leaves the value open). Seconds by
+   * which a `validFrom` may be ahead of `now` and still be accepted. Default 0. A status list
+   * beyond it fails and never updates the high-water mark.
    * Applies to `validFrom` only: it never extends a credential or list past
    * its `validUntil`. Needed in practice because a status list is often signed
    * moments before it is checked, by a different clock.
@@ -527,11 +528,14 @@ export function buildStatusListCredential(input: {
 
 // ───────────────────────────── verification ─────────────────────────────
 
+/** The did:atp pairwise pseudonym segment: p_ followed by exactly 32 lowercase hex digits. */
+const PAIRWISE_SEGMENT = /^p_[0-9a-f]{32}$/;
+
 /**
  * Parse JSON text, rejecting duplicate member names. JSON.parse keeps the last
  * duplicate while other parsers keep the first, so one signed text could be
  * read as two different credentials. Use this on anything received as text.
- * PROFILE GAP: the draft has no duplicate-name rule; RFC 8785 assumes I-JSON.
+ * The draft requires this for every JSON value a verifier relies on (PR #15 at 9e961dc).
  */
 export function parseJsonRejectingDuplicates(text: string): unknown {
   let i = 0;
@@ -658,9 +662,10 @@ async function verifyHybridOrThrow(doc: unknown, kind: HybridDocumentKind, ctx: 
   const issuer = issuerValue;
   const fingerprints = parseIssuerDid(issuer);
   // Only a path-type did:atp with both fingerprints may issue a credential or status list under this
-  // profile; a pairwise identifier (a p_ path segment) may not. A pairwise DID's own DID Document is
-  // still verified as usual.
-  if (!isDidDocument && issuer.split(':').slice(3).some((segment) => segment.startsWith('p_'))) fail('ISSUER_PAIRWISE');
+  // profile; a pairwise identifier (a path segment matching the did:atp pseudonym grammar, p_ followed
+  // by exactly 32 lowercase hex digits) may not. A human-readable label that merely starts with p_ is
+  // not a pseudonym. A pairwise DID's own DID Document is still verified as usual.
+  if (!isDidDocument && issuer.split(':').slice(3).some((segment) => PAIRWISE_SEGMENT.test(segment))) fail('ISSUER_PAIRWISE');
 
   // Both mechanisms are required. Nothing in the document can select a weaker profile.
   const jws = doc[HYBRID_SIGNATURE_PROPERTY];
@@ -668,7 +673,7 @@ async function verifyHybridOrThrow(doc: unknown, kind: HybridDocumentKind, ctx: 
   if (jws === undefined) return fail('MISSING_HYBRID_SIGNATURE');
   if (proof === undefined) return fail('MISSING_DATA_INTEGRITY_PROOF');
   if (typeof jws !== 'string') return fail('HYBRID_SIGNATURE_NOT_A_STRING');
-  // PROFILE GAP: proof sets/chains are not addressed by the draft; exactly one proof object is accepted.
+  // The draft requires exactly one Data Integrity proof object; a proof set or chain is rejected.
   if (!isObject(proof)) return fail('PROOF_NOT_SINGLE_OBJECT');
   // "The ATP context MUST map the atp prefix to https://w3id.org/atp#." The issuer side has always
   // enforced this; a verifier has to as well, or `atp:hybridSignature` names nothing. Checked after
@@ -689,7 +694,9 @@ async function verifyHybridOrThrow(doc: unknown, kind: HybridDocumentKind, ctx: 
   try {
     header = parseJsonRejectingDuplicates(new TextDecoder('utf-8', { fatal: true }).decode(b64uDecode(headerB64)));
     pqSignature = b64uDecode(signatureB64);
-  } catch {
+  } catch (e) {
+    // A duplicate member in the protected header is its own failure (RFC 7515 would let a parser keep the last one).
+    if (e instanceof Reject) throw e;
     return fail('JWS_MALFORMED');
   }
   if (!isObject(header)) return fail('JWS_MALFORMED');

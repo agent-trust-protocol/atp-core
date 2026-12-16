@@ -1,8 +1,8 @@
 # Hybrid profile fixtures, set v2
 
-75 test cases for the Hybrid Credential-Securing Profile and the Trust Credential
+78 test cases for the Hybrid Credential-Securing Profile and the Trust Credential
 status rules in `w3c-cg/atp` pull request 15, at commit
-`0537a01124cae09f04c104e663400f57bb61ccc8`.
+`9e961dc69b03888ebca75ca2050e01f44dd0a12e`.
 
 Set v2 exists because set v1 carried one status entry per credential where the
 draft requires two (one `revocation`, one `suspension`). An independent verifier
@@ -16,6 +16,12 @@ the recorded `validFrom` is rejected, pairwise issuers are excluded, the `jku`,
 `x5c` and `x5u` header parameters are prohibited, and duplicate member names and
 an array-valued `proof` are rejected. Former gap probes G3 and G4 are now cases
 X3 and X4.
+
+It was rebuilt again from `9e961dc`, which applies the 14 December review on
+issue 12: duplicate member names in the JWS protected header (X5), a served list
+whose `id` does not match the entry's `statusListCredential` (T11), and a
+future-dated list (T12) are now required failing cases. Requirement ids from
+`credential-securing.32` on moved; the 75 earlier cases are byte-identical.
 
 ## Where these files come from
 
