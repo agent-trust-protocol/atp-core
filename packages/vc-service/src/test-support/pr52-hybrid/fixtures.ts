@@ -19,7 +19,7 @@ import { atpE1Fingerprint } from '@atpdeveloper/did-atp';
 import { buildStatusListCredential, ed25519PublicJwk, experimentalMlDsa87PublicJwk, mlDsa65PublicJwk } from '../../services/hybrid-credential.js';
 import {
   ed25519Signer, mlDsaSigner, secure, MLDSA65_SUITE, MLDSA87_SUITE,
-  type Json, type PqCryptosuite, type PqEncoding, type ProofSigner,
+  type Json, type PqEncoding, type ProofSigner,
 } from './proof-set.js';
 import {
   ANP_AUTHORIZATION_CONTEXT, DELEGATION_TYPE, PR52_PROFILE, ROLE_TYPE, VC_V2_CONTEXT,
@@ -40,7 +40,6 @@ export const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value));
 
 /** What a party signs with. 'classical' is PR #52 as written; the others add an ML-DSA proof to the set. */
 export type Securing = 'classical' | 'hybrid65' | 'hybrid87';
-const PQ_SUITE_FOR: Record<Exclude<Securing, 'classical'>, PqCryptosuite> = { hybrid65: MLDSA65_SUITE, hybrid87: MLDSA87_SUITE };
 
 export interface Party {
   did: string;
