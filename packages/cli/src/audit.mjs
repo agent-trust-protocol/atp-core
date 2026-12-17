@@ -55,7 +55,8 @@
 // "outcome" records what the runtime later reported (PostToolUse /
 // PostToolUseFailure), linked by toolUseId. Entries without a kind predate
 // this split and are decisions.
-import { appendFileSync, closeSync, existsSync, openSync, readFileSync, readSync, statSync, unlinkSync } from 'node:fs';
+import { closeSync, existsSync, fstatSync, fsyncSync, ftruncateSync, openSync, readFileSync, readSync, statSync, unlinkSync, writeSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { createHash } from 'node:crypto';
 import { ensureHome, paths } from './home.mjs';
 import { canonical } from './canonical.mjs';
@@ -63,6 +64,15 @@ import { HYBRID_SIG_ALG, TRIPLE_SIG_ALG, didNamesClassicalKey, didNamesKeys, ide
 import { FINGERPRINT_PATTERN, ML_DSA_87, keyStatementHash, keyStatementProblem, mlDsa87Fingerprint, verifyMlDsa87Signature } from './key-statement.mjs';
 
 const GENESIS = 'genesis';
+
+/**
+ * "sha256:<hex>" over the canonical JSON of a value. Used to tie a decision
+ * record to the exact tool input it was about without storing the input, which
+ * may hold secrets or file contents. Anyone holding the input can recompute it.
+ */
+export function digestOf(value) {
+  return `sha256:${createHash('sha256').update(canonical(value)).digest('hex')}`;
+}
 
 /** SHA-256 over the record itself; signature metadata (did, signer, sig and the post-quantum signatures) and the hash are excluded. */
 export function entryHash(entry) {
@@ -100,6 +110,62 @@ async function withLock(fn) {
     try { unlinkSync(lock); } catch { /* already gone */ }
   }
 }
+
+const READ_BLOCK = 1024 * 1024;
+let verifyMaxBuffered = 0;
+
+/**
+ * Yield the trail one record at a time without ever holding the whole file:
+ * `{ line, entry }`, where an unreadable line gives `entry.__invalid`. A trail
+ * can outgrow what a single string can hold, so verification must not read it
+ * in one piece.
+ */
+function* eachEntry(blockBytes = READ_BLOCK) {
+  const file = paths.audit();
+  verifyMaxBuffered = 0;
+  if (!existsSync(file)) return;
+  const fd = openSync(file, 'r');
+  try {
+    const block = Buffer.alloc(Math.max(1, blockBytes));
+    let pending = [];
+    let pendingBytes = 0;
+    let line = 0;
+    const emit = (buffer) => {
+      const text = buffer.toString('utf8');
+      if (!text) return null;
+      line += 1;
+      try {
+        const entry = JSON.parse(text);
+        // A record is an object. Anything else on a line is not a record.
+        if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return { line, entry: { __invalid: true, line } };
+        // The writer stores exactly JSON.stringify(record). A line that parses to the same record
+        // but is not that text (a shadowed duplicate key, added whitespace) is not what was written.
+        if (JSON.stringify(entry) !== text) return { line, entry: { __invalid: true, __reason: 'not in the stored form the writer produces', line } };
+        return { line, entry };
+      } catch { return { line, entry: { __invalid: true, line } }; }
+    };
+    for (;;) {
+      const read = readSync(fd, block, 0, block.length, null);
+      if (read === 0) break;
+      let start = 0;
+      for (let i = 0; i < read; i += 1) {
+        if (block[i] !== 0x0a) continue;
+        pending.push(Buffer.from(block.subarray(start, i)));
+        const item = emit(Buffer.concat(pending));
+        pending = []; pendingBytes = 0; start = i + 1;
+        if (item) yield item;
+      }
+      if (start < read) { pending.push(Buffer.from(block.subarray(start, read))); pendingBytes += read - start; }
+      if (pendingBytes > verifyMaxBuffered) verifyMaxBuffered = pendingBytes;
+    }
+    if (pending.length) { const item = emit(Buffer.concat(pending)); if (item) yield item; }
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** Test hook: the most bytes of unfinished line held at once during the last streamed read. */
+export function maxBufferedForVerify() { return verifyMaxBuffered; }
 
 export function readEntries() {
   const file = paths.audit();
@@ -168,39 +234,137 @@ export function bytesReadForLastHash() { return lastHashBytesRead; }
  */
 export const MAX_FIELD_CHARS = 512;
 
-function bounded(value, depth = 0) {
+/**
+ * The whole of a record, signatures aside, may hold at most this many
+ * characters of caller-influenced text. A per-string limit alone is not a
+ * bound: many short strings in a wide, deep structure add up.
+ */
+export const MAX_RECORD_CHARS = 8192;
+
+function bounded(value, depth = 0, budget = { left: MAX_RECORD_CHARS }) {
   if (typeof value === 'string') {
-    return value.length > MAX_FIELD_CHARS ? `${value.slice(0, MAX_FIELD_CHARS)}…[truncated ${value.length - MAX_FIELD_CHARS} chars]` : value;
+    const cut = value.length > MAX_FIELD_CHARS ? `${value.slice(0, MAX_FIELD_CHARS)}…[truncated ${value.length - MAX_FIELD_CHARS} chars]` : value;
+    if (cut.length > budget.left) { budget.left = 0; return '[truncated: record too large]'; }
+    budget.left -= cut.length;
+    return cut;
   }
   if (depth > 6) return '[truncated: too deep]';
-  if (Array.isArray(value)) return value.slice(0, 64).map((v) => bounded(v, depth + 1));
+  if (Array.isArray(value)) {
+    const out = [];
+    for (const item of value.slice(0, 64)) { if (budget.left <= 0) { out.push('[truncated: record too large]'); break; } budget.left -= 1; out.push(bounded(item, depth + 1, budget)); }
+    return out;
+  }
   if (value && typeof value === 'object') {
-    return Object.fromEntries(Object.entries(value).slice(0, 64).map(([k, v]) => [bounded(k), bounded(v, depth + 1)]));
+    const out = {};
+    for (const [key, item] of Object.entries(value).slice(0, 64)) {
+      if (budget.left <= 0) { out['[truncated]'] = 'record too large'; break; }
+      out[bounded(key, depth + 1, budget)] = bounded(item, depth + 1, budget);
+    }
+    return out;
   }
   return value;
 }
 
-/** True when the trail exists, is not empty and does not end with a newline: the last write was cut short. */
-function endsMidLine() {
-  const file = paths.audit();
-  if (!existsSync(file)) return false;
-  const size = statSync(file).size;
-  if (size === 0) return false;
-  const fd = openSync(file, 'r');
+/** A failed append. `rolledBack` says whether the trail is back to the length it had before. */
+export class AuditAppendError extends Error {
+  constructor(message, { cause, rolledBack }) {
+    super(message, { cause });
+    this.name = 'AuditAppendError';
+    this.rolledBack = rolledBack;
+  }
+}
+
+/**
+ * Take back whatever a failed append left behind: cut the file to the length
+ * it had before, but only if everything after that point is bytes of the line
+ * this process was writing. If something else is there (another writer took
+ * over a stale lock and appended), nothing is cut, because cutting would
+ * remove a record that is not ours. Returns true when the file is back to
+ * `before` bytes.
+ */
+function rollBack(fd, before, line, truncate) {
   try {
-    const last = Buffer.alloc(1);
-    readSync(fd, last, 0, 1, size - 1);
-    return last[0] !== 0x0a;
+    const extra = fstatSync(fd).size - before;
+    if (extra === 0) return true;
+    if (extra < 0 || extra > line.length) return false;
+    const found = Buffer.alloc(extra);
+    let got = 0;
+    while (got < extra) {
+      const n = readSync(fd, found, got, extra - got, before + got);
+      if (n === 0) return false;
+      got += n;
+    }
+    if (!found.equals(line.subarray(0, extra))) return false;
+    truncate(fd, before);
+    return fstatSync(fd).size === before;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Append one record line so that it is in the trail whole or not at all, as
+ * far as one process can arrange that on a POSIX filesystem:
+ *   - the line goes out in a single write() on a descriptor opened for append;
+ *   - a write that fails, or stores fewer bytes than the line has (a full
+ *     disk, a file-size limit), is undone by cutting the file back to its
+ *     previous length, and the error is thrown to the caller;
+ *   - a line that was stored is flushed to the device (fsync) before this
+ *     returns; if the flush fails the line is taken back the same way.
+ * If the cut itself fails, the torn line stays; the next append closes it and
+ * verification reports it (the behaviour before this function existed).
+ * Must be called with the audit lock held. `io` replaces write, truncate and
+ * fsync in tests only.
+ */
+function appendWhole(file, text, io = {}) {
+  const write = io.write ?? writeSync;
+  const truncate = io.truncate ?? ftruncateSync;
+  const sync = io.fsync ?? fsyncSync;
+  const created = !existsSync(file);
+  const fd = openSync(file, 'a+', 0o600);
+  try {
+    const before = fstatSync(fd).size;
+    // Close a torn line first so this record is never glued onto it.
+    let torn = false;
+    if (before > 0) {
+      const last = Buffer.alloc(1);
+      readSync(fd, last, 0, 1, before - 1);
+      torn = last[0] !== 0x0a;
+    }
+    const line = Buffer.from(`${torn ? '\n' : ''}${text}\n`, 'utf8');
+    let stage = 'write';
+    try {
+      const written = write(fd, line, 0, line.length);
+      if (written !== line.length) throw new Error(`short write: ${written} of ${line.length} bytes were stored`);
+      stage = 'flush';
+      sync(fd);
+    } catch (cause) {
+      const rolledBack = rollBack(fd, before, line, truncate);
+      throw new AuditAppendError(
+        `audit ${stage} failed (${cause.code ?? cause.message}); ${rolledBack ? 'the record was not written' : 'the record could not be removed and the trail may end in a partial or unflushed line'}`,
+        { cause, rolledBack },
+      );
+    }
   } finally {
     closeSync(fd);
+  }
+  if (created) {
+    // A new file is only durable once its directory entry is; not every filesystem lets a directory be flushed.
+    try {
+      const dir = openSync(dirname(file), 'r');
+      try { fsyncSync(dir); } finally { closeSync(dir); }
+    } catch { /* best effort */ }
   }
 }
 
 /**
  * Append a decision record under the lock, signing its hash with the local
- * identity when one exists. Returns the stored entry.
+ * identity when one exists. Returns the stored entry. Rejects, leaving the
+ * trail as it was, when the record could not be stored whole (see
+ * appendWhole). `testIo` is for tests only: stand-ins for write, truncate
+ * and fsync.
  */
-export async function recordDecision(record) {
+export async function recordDecision(record, testIo = undefined) {
   return withLock(async () => {
     const last = lastRecord();
     const entry = { v: 1, ts: new Date().toISOString(), ...bounded(record), prev: last.hash };
@@ -215,6 +379,8 @@ export async function recordDecision(record) {
     }
     entry.hash = entryHash(entry);
     const signature = await signWithIdentity(entry.hash);
+    // The service never writes a record it cannot sign: an unsigned record in its trail would prove nothing.
+    if (record.custody === 'service' && !signature) throw new Error('the ATP service has no signing identity; refusing to write an unsigned record');
     if (signature) {
       if (sigAlg !== 'Ed25519' && !signature.pqSig) throw new Error('the identity changed while signing; the record was not written');
       if ((sigAlg === TRIPLE_SIG_ALG) !== (signature.pq87Sig !== undefined) || signature.pq87Stmt !== entry.pq87Stmt) throw new Error('the identity changed while signing; the record was not written');
@@ -227,8 +393,7 @@ export async function recordDecision(record) {
       }
       if (signature.pq87Sig) entry.pq87Sig = signature.pq87Sig;
     }
-    // Close a torn line first so this record is never glued onto it.
-    appendFileSync(paths.audit(), `${endsMidLine() ? '\n' : ''}${JSON.stringify(entry)}\n`, { mode: 0o600 });
+    appendWhole(paths.audit(), JSON.stringify(entry), testIo);
     return entry;
   });
 }
@@ -243,10 +408,12 @@ export async function recordDecision(record) {
  *   under the key with this fingerprint (SHA-256 of the public key, base64url).
  *   This is the only check here that does not rest on Ed25519 and ML-DSA-65.
  */
-export async function verifyAudit({ requirePq = false, expectDid = null, requireMlDsa87 = false, expectMlDsa87 = null } = {}) {
+export async function verifyAudit({ requirePq = false, expectDid = null, requireMlDsa87 = false, expectMlDsa87 = null, blockBytes } = {}) {
   if (expectMlDsa87 !== null && !FINGERPRINT_PATTERN.test(String(expectMlDsa87))) throw new Error(`--expect-ml-dsa-87 needs an ${ML_DSA_87} key fingerprint (43 base64url characters, as atp identity prints it)`);
-  const entries = readEntries();
   const problems = [];
+  let total = 0;
+  let invalid = 0;
+  let allService = true;
   let prev = GENESIS;
   let signed = 0;
   let pqSigned = 0;
@@ -260,10 +427,18 @@ export async function verifyAudit({ requirePq = false, expectDid = null, require
   const pq87KeyOf = new Map();
   const signerKeys = (e) => (typeof e.signer === 'string' && typeof e.pqSigner === 'string' ? `${e.signer}|${e.pqSigner}` : undefined);
   const signerDids = new Set();
-  for (const [index, entry] of entries.entries()) {
-    const line = index + 1;
+  for (const { line, entry } of eachEntry(blockBytes)) {
+    total += 1;
     // An unreadable line is reported and skipped; the next record must still chain to the last readable one.
-    if (entry.__invalid) { problems.push(`line ${line}: not valid JSON`); continue; }
+    if (entry.__invalid) { invalid += 1; allService = false; problems.push(`line ${line}: ${entry.__reason ?? 'not valid JSON'}`); continue; }
+    // Fields the checks below read as text must be text. A record that says otherwise is reported and skipped,
+    // so one malformed line can never stop the rest of the trail being checked.
+    const wrongType = ['hash', 'prev', 'sig', 'signer', 'pqSig', 'pqSigner', 'did', 'sigAlg'].find((k) => entry[k] !== undefined && typeof entry[k] !== 'string');
+    if (entry.sig !== undefined && entry.signer === undefined) { invalid += 1; allService = false; problems.push(`line ${line}: malformed record (a signature with no signer)`); continue; }
+    if (wrongType) { invalid += 1; allService = false; problems.push(`line ${line}: malformed record (${wrongType} is not text)`); continue; }
+    // A record is only the service's if the service signed it: custody is a claim inside the record.
+    if (entry.custody !== 'service' || !entry.sig) allService = false;
+    if (entry.custody === 'service' && !entry.sig) problems.push(`line ${line}: unsigned, but claims the ATP service wrote it`);
     if (entry.prev !== prev) problems.push(`line ${line}: chain broken (prev does not match the last readable record)`);
     if (entryHash(entry) !== entry.hash) problems.push(`line ${line}: content does not match its hash`);
     let classicalOk = false;
@@ -332,19 +507,19 @@ export async function verifyAudit({ requirePq = false, expectDid = null, require
   }
   return {
     ok: problems.length === 0,
-    entries: entries.length,
-    decisions: entries.length - outcomes - entries.filter((e) => e.__invalid).length,
+    entries: total,
+    decisions: total - outcomes - invalid,
     outcomes,
     signed,
-    unsigned: entries.length - signed,
+    unsigned: total - signed,
     pqSigned,
-    postQuantum: entries.length > 0 && pqSigned === entries.length ? 'all' : pqSigned > 0 ? 'partial' : 'none',
+    postQuantum: total > 0 && pqSigned === total ? 'all' : pqSigned > 0 ? 'partial' : 'none',
     pq87Signed,
-    mlDsa87: entries.length > 0 && pq87Signed === entries.length ? 'all' : pq87Signed > 0 ? 'partial' : 'none',
+    mlDsa87: total > 0 && pq87Signed === total ? 'all' : pq87Signed > 0 ? 'partial' : 'none',
     pq87Fingerprints: [...new Set(pq87KeyOf.values())],
     signerDids: [...signerDids],
-    // 'service' only when every entry was written by the ATP service from its own account.
-    keyCustody: entries.length > 0 && entries.every((e) => !e.__invalid && e.custody === 'service') ? 'service' : 'same-user',
+    // 'service' only when every entry was written and signed by the ATP service from its own account.
+    keyCustody: total > 0 && allService ? 'service' : 'same-user',
     problems,
   };
 }

@@ -5,7 +5,7 @@
 //    PostToolUse and PostToolUseFailure events)
 // They read one JSON event on stdin and must never fail open.
 import { readFileSync } from 'node:fs';
-import { recordDecision } from './audit.mjs';
+import { recordDecision, digestOf } from './audit.mjs';
 import { decideClaude } from './guard-claude.mjs';
 import { callService, hookContext } from './service/client.mjs';
 import { readServiceConfig } from './service/layout.mjs';
@@ -39,13 +39,13 @@ export function claudeOutcomeRecord(payload) {
   return {
     kind: 'outcome',
     source: 'claude-code',
-    event: payload.hook_event_name,
+    event: str(payload.hook_event_name),
     tool: str(payload.tool_name),
     toolUseId: str(payload.tool_use_id),
     session: str(payload.session_id),
     agentId: str(payload.agent_id),
     outcome,
-    reportedBy: `claude-code:${payload.hook_event_name}`,
+    reportedBy: `claude-code:${str(payload.hook_event_name) ?? 'unknown'}`,
   };
 }
 
@@ -54,8 +54,11 @@ export function claudeDecisionRecord(payload, settings, result) {
   return {
     kind: 'decision',
     source: 'claude-code',
-    event: payload.hook_event_name,
-    tool: payload.tool_name ?? null,
+    // Only strings are stored: a caller cannot make the record carry a structure of its own choosing.
+    event: str(payload.hook_event_name),
+    tool: str(payload.tool_name),
+    // What was asked, as a hash: the input itself may hold secrets or file contents and is not stored.
+    inputHash: payload.tool_input !== undefined && payload.tool_input !== null ? digestOf(payload.tool_input) : null,
     category: result.category,
     decision: result.decision,
     enforcement: result.enforcement,
