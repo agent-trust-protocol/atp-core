@@ -504,6 +504,55 @@ describe('Audit store conformance — hash-chain integrity', () => {
       const tampered = mutate(JSON.parse(JSON.stringify(event)));
       expect(event.signature).not.toBe(hmacSig(tampered, SIGNING_KEY));
     });
+
+    // verifyIntegrity() must check the HMAC, not only the hash chain. Without that, anyone who can
+    // write to the store can change an event and recompute every later hash: the chain verifies
+    // and the stale signature is never looked at.
+    describe('verifyIntegrity checks the HMAC when a signing key is configured', () => {
+      /** Rewrite one event and recompute the chain from there on, as a store writer could. */
+      const rewriteAndRechain = (index: number, change: (e: AuditEvent) => void) => {
+        const raw = signedStorage._raw();
+        change(raw[index]);
+        let prev = index === 0 ? GENESIS : raw[index - 1].hash;
+        for (let i = index; i < raw.length; i++) {
+          raw[i].previousHash = prev;
+          raw[i].hash = canonicalEventHash(raw[i]);
+          prev = raw[i].hash;
+        }
+      };
+
+      it('an intact signed chain verifies (control)', async () => {
+        await buildChain(signedService, 5);
+        expect((await signedService.verifyIntegrity()).valid).toBe(true);
+      });
+
+      it('an event rewritten with every hash recomputed is detected by its stale HMAC', async () => {
+        const chain = await buildChain(signedService, 5);
+        rewriteAndRechain(2, (e) => { e.action = 'action:rewritten'; });
+        expect(await signedService.verifyIntegrity()).toEqual({ valid: false, brokenAt: chain[2].id });
+      });
+
+      it('a rewritten event re-signed with another key is detected', async () => {
+        const chain = await buildChain(signedService, 5);
+        rewriteAndRechain(1, (e) => { e.actor = 'did:atp:attacker'; });
+        signedStorage._raw()[1].signature = hmacSig(signedStorage._raw()[1], 'attacker-key');
+        expect(await signedService.verifyIntegrity()).toEqual({ valid: false, brokenAt: chain[1].id });
+      });
+
+      it('an event marked unsigned, or with no signature, is refused while a key is configured', async () => {
+        const chain = await buildChain(signedService, 3);
+        signedStorage._raw()[1].signature = `${UNSIGNED_SIGNATURE_PREFIX}${plainSig(signedStorage._raw()[1])}`;
+        expect(await signedService.verifyIntegrity()).toEqual({ valid: false, brokenAt: chain[1].id });
+        delete (signedStorage._raw()[1] as Partial<AuditEvent>).signature;
+        expect(await signedService.verifyIntegrity()).toEqual({ valid: false, brokenAt: chain[1].id });
+      });
+
+      it('a malformed signature fails verification instead of throwing', async () => {
+        const chain = await buildChain(signedService, 2);
+        signedStorage._raw()[0].signature = 'zz';
+        expect(await signedService.verifyIntegrity()).toEqual({ valid: false, brokenAt: chain[0].id });
+      });
+    });
   });
 
   // ──────────────────────────────────────────────────────────────────────────────

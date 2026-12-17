@@ -1,4 +1,4 @@
-import { randomUUID, createHash, createHmac } from 'crypto';
+import { randomUUID, createHash, createHmac, timingSafeEqual } from 'crypto';
 import { AuditEvent, AuditEventRequest, AuditQuery } from '../models/audit.js';
 import { IAuditStorageService } from '../interfaces/storage.js';
 import { IPFSService } from './ipfs.js';
@@ -282,6 +282,14 @@ export class AuditService {
     }
   }
 
+  /** True when the event's signature is the HMAC-SHA256 of its integrity fields under the configured key. */
+  private hasValidSignature(event: AuditEvent): boolean {
+    const stored = event.signature;
+    if (typeof stored !== 'string' || !/^[0-9a-f]{64}$/.test(stored)) return false;
+    const expected = createHmac('sha256', this.signingKey).update(this.canonicalize(this.integrityFields(event))).digest();
+    return timingSafeEqual(Buffer.from(stored, 'hex'), expected);
+  }
+
   private async verifyChainIntegrity(): Promise<{ valid: boolean; brokenAt?: string; totalEvents: number }> {
     try {
       const events = await this.storage.queryEvents({ limit: 10000 });
@@ -305,6 +313,18 @@ export class AuditService {
         const expectedHash = this.generateSecureHash(this.integrityFields(event));
 
         if (event.hash !== expectedHash) {
+          return {
+            valid: false,
+            brokenAt: event.id,
+            totalEvents: sortedEvents.length
+          };
+        }
+
+        // The hash chain alone does not stop someone who can write to the store: they can change
+        // an event and recompute every later hash. The HMAC needs the signing key, so with a key
+        // configured every event must carry a valid one. An event marked unsigned, or with no
+        // signature, is refused, so a rewrite cannot be hidden by downgrading it to unsigned.
+        if (this.signingKey && !this.hasValidSignature(event)) {
           return {
             valid: false,
             brokenAt: event.id,

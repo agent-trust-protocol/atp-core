@@ -213,11 +213,28 @@ export function decideClaude(payload, settings, ctx = pathContext()) {
   let result = skillShell
     ? effectiveDecision(tool, { ...settings, tools: { ...settings.tools, [tool]: 'shell' }, project: settings.project && { ...settings.project, tools: { ...settings.project.tools, [tool]: 'shell' } } })
     : effectiveDecision(tool, settings);
-  const { category } = result;
-  if (result.decision !== 'deny' && category === 'filesystem') {
+  let { category } = result;
+  // Protected paths are ATP's own rule, not a property of whichever settings
+  // layer won. A project layer may remap a file tool to another category, and
+  // when that ranks stricter than the trusted decision it wins; the check must
+  // still run, or the remap turns a hard deny into an approval prompt. So it
+  // runs whenever the built-in map, the trusted layer or the project layer
+  // treats the tool as a filesystem tool, with the built-in access mode (a
+  // remap carries none; a tool ATP does not know is treated as a write).
+  let protectedPath = false;
+  const builtin = CLAUDE_TOOLS[tool];
+  const fileTool = builtin?.category === 'filesystem' || result.trusted.category === 'filesystem' || result.project?.category === 'filesystem';
+  // Skipped only when the trusted layer already denies; a deny that came from the
+  // project layer is still replaced, so the record names the rule that applies.
+  if (!skillShell && result.trusted.decision !== 'deny' && fileTool) {
     const cwd = typeof payload.cwd === 'string' && isAbsolute(payload.cwd) ? payload.cwd : process.cwd();
-    const reason = protectedPathReason(tool, result.mode, payload.tool_input, cwd, ctx);
-    if (reason) result = { ...result, decision: 'deny', reason };
+    const reason = protectedPathReason(tool, builtin?.mode ?? 'write', payload.tool_input, cwd, ctx);
+    if (reason) {
+      // Reported under the trusted layer: the project did not cause this deny.
+      result = { ...result.trusted, trusted: result.trusted, project: result.project, decision: 'deny', reason };
+      ({ category } = result);
+      protectedPath = true;
+    }
   }
   const mode = payload.permission_mode;
   if (result.decision === 'require_approval' && mode !== undefined && !PROMPTING_MODES.has(mode)) {
@@ -225,7 +242,7 @@ export function decideClaude(payload, settings, ctx = pathContext()) {
     result = { ...result, decision: 'deny', reason: `approval_unavailable_in_${label}_mode` };
   }
   const target = category === tool ? tool : `${tool} → ${category}`;
-  const layer = result.project && result.decision !== result.trusted.decision ? ` (tightened by ${settings.project.file})` : '';
+  const layer = !protectedPath && result.project && result.decision !== result.trusted.decision ? ` (tightened by ${settings.project.file})` : '';
   const reason = `ATP profile ${result.profile}${layer}: ${target}${skillShell ? ' (skill shell command)' : ''} is ${result.decision.replace('_', ' ')}${result.reason ? ` (${result.reason})` : ''}`;
   const detail = { trustedProfile: settings.profile, projectProfile: settings.project?.profile ?? null };
   if (result.decision === 'allow') return { decision: 'allow', reason, category, enforcement: 'deferred_to_runtime', output: null, exitCode: 0, detail };

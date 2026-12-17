@@ -1,15 +1,43 @@
-import { JWTPayload, SignJWT, jwtVerify } from 'jose';
-import { randomBytes } from 'crypto';
-import { initializeCrypto } from '@atp/shared';
+import { JWTPayload, SignJWT, jwtVerify, decodeProtectedHeader } from 'jose';
+import { randomBytes, createPrivateKey, createPublicKey, type KeyObject } from 'crypto';
+import { initializeCrypto, resolveClassicalOnlyPolicy } from '@atp/shared';
 import * as ed25519 from '@noble/ed25519';
 
 initializeCrypto();
 
+/**
+ * Claims in a DID-JWT. The agent signs the token itself, so every claim in it is the agent's own
+ * statement. `capabilities` and `trustLevel` are kept for compatibility with callers that write
+ * them, but the gateway never grants anything on their strength.
+ */
 export interface DIDJWTPayload extends JWTPayload {
   did: string;
   nonce: string;
   capabilities?: string[];
   trustLevel?: string;
+}
+
+const ED25519_PKCS8_PREFIX = Buffer.from('302e020100300506032b657004220420', 'hex');
+
+function ed25519PrivateKey(privateKeyHex: string): KeyObject {
+  const seed = Buffer.from(privateKeyHex, 'hex');
+  if (seed.length !== 32) throw new Error('Ed25519 private key must be 32 bytes (64 hex characters)');
+  return createPrivateKey({ key: Buffer.concat([ED25519_PKCS8_PREFIX, seed]), format: 'der', type: 'pkcs8' });
+}
+
+function ed25519PublicKey(publicKeyHex: string): KeyObject {
+  const raw = Buffer.from(publicKeyHex, 'hex');
+  if (raw.length !== 32) throw new Error('Ed25519 public key must be 32 bytes');
+  return createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: raw.toString('base64url') }, format: 'jwk' });
+}
+
+/** Whether a DID Document lists a post-quantum (ML-DSA) key in any encoding the gateway knows. */
+function declaresPostQuantumKey(didDocument: any): boolean {
+  const methods: any[] = Array.isArray(didDocument?.verificationMethod) ? didDocument.verificationMethod : [];
+  return methods.some((m) =>
+    (typeof m?.publicKeyJwk?.alg === 'string' && m.publicKeyJwk.alg.startsWith('ML-DSA')) ||
+    m?.type === 'DilithiumVerificationKey2023'
+  );
 }
 
 export class DIDJWTService {
@@ -21,8 +49,8 @@ export class DIDJWTService {
     did: string,
     expiresIn: string = '1h'
   ): Promise<string> {
-    const privateKeyBytes = Buffer.from(privateKeyHex, 'hex');
-    
+    const privateKey = ed25519PrivateKey(privateKeyHex);
+
     // Create a JWT with Ed25519 algorithm
     const jwt = await new SignJWT(payload)
       .setProtectedHeader({
@@ -35,47 +63,58 @@ export class DIDJWTService {
       .setSubject(did)
       .setAudience('atp-gateway')
       .setExpirationTime(expiresIn)
-      .sign(privateKeyBytes);
+      .sign(privateKey);
 
     return jwt;
   }
 
+  /**
+   * Verify a DID-JWT and return its claims, or null. Only the signing DID is established: the
+   * caller must not treat `capabilities` or `trustLevel` in the result as granted.
+   */
   async verifyDIDJWT(jwt: string): Promise<DIDJWTPayload | null> {
     try {
-      // Decode the JWT header to get the kid
-      const [headerBase64] = jwt.split('.');
-      const header = JSON.parse(Buffer.from(headerBase64, 'base64url').toString());
-      
-      if (!header.kid) {
-        console.warn('JWT missing kid in header');
+      const header = decodeProtectedHeader(jwt);
+      if (header.alg !== 'EdDSA' || typeof header.kid !== 'string' || !header.kid.includes('#')) {
+        console.warn('JWT must be EdDSA with a kid naming a verification method');
         return null;
       }
+      const kid = header.kid;
+      const did = kid.split('#')[0];
 
-      // Extract DID from kid
-      const did = header.kid.split('#')[0];
-      
-      // Resolve DID to get public key
       const didDocument = await this.resolveDID(did);
       if (!didDocument) {
         console.warn('Could not resolve DID from JWT');
         return null;
       }
 
-      const publicKey = this.extractPublicKey(didDocument);
-      if (!publicKey) {
-        console.warn('Could not extract public key from DID document');
+      // A DID-JWT is an Ed25519 signature, so the classical-only policy applies to it as it does to
+      // a signed auth message (see @atp/shared verify-compat).
+      const policy = resolveClassicalOnlyPolicy();
+      if (policy === 'deny' || (policy === 'deny-when-pq-key' && declaresPostQuantumKey(didDocument))) {
+        console.warn('DID-JWT refused: classical-only (Ed25519) signature not accepted for this identity');
         return null;
       }
 
-      const publicKeyBytes = Buffer.from(publicKey, 'hex');
+      const publicKey = this.extractPublicKey(didDocument, kid);
+      if (!publicKey) {
+        console.warn('The DID Document has no Ed25519 key with the JWT kid');
+        return null;
+      }
 
-      // Verify the JWT
-      const { payload } = await jwtVerify(jwt, publicKeyBytes, {
+      const { payload } = await jwtVerify(jwt, ed25519PublicKey(publicKey), {
+        algorithms: ['EdDSA'],
         issuer: did,
         audience: 'atp-gateway',
       });
 
-      return payload as DIDJWTPayload;
+      // The authenticated identity is the DID that signed. A `did` claim naming anyone else is refused.
+      if (payload.did !== undefined && payload.did !== did) {
+        console.warn('DID-JWT did claim does not match the signing DID');
+        return null;
+      }
+
+      return { ...(payload as DIDJWTPayload), did };
     } catch (error) {
       console.error('DID-JWT verification failed:', error);
       return null;
@@ -158,9 +197,14 @@ export class DIDJWTService {
     }
   }
 
-  private extractPublicKey(didDocument: any): string | null {
+  /**
+   * The Ed25519 key of the verification method `kid` names, or, with no kid (the challenge-response
+   * path), the first verification method, as before.
+   */
+  private extractPublicKey(didDocument: any, kid?: string): string | null {
     try {
-      const verificationMethod = didDocument.verificationMethod?.[0];
+      const methods: any[] = Array.isArray(didDocument.verificationMethod) ? didDocument.verificationMethod : [];
+      const verificationMethod = kid === undefined ? methods[0] : methods.find((m) => m?.id === kid);
       if (!verificationMethod) {
         return null;
       }
