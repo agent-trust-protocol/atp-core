@@ -28,12 +28,7 @@ function readLayer(file) {
   } catch (error) {
     throw new SettingsError(`${file}: ${error.message}`);
   }
-  if (value === undefined) return undefined;
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new SettingsError(`${file}: must be a JSON object`);
-  if (value.tools !== undefined && (!value.tools || typeof value.tools !== 'object' || Array.isArray(value.tools))) {
-    throw new SettingsError(`${file}: tools must be an object`);
-  }
-  return value;
+  return checkLayer(file, value);
 }
 
 function apply(base, value) {
@@ -67,16 +62,38 @@ function validate(settings, label) {
  */
 export function loadSettings(cwd = process.cwd()) {
   const [userLayer, projectLayer] = settingsLayers(cwd);
+  return composeSettings(
+    { file: userLayer.file, value: readLayer(userLayer.file) },
+    { file: projectLayer.file, value: readLayer(projectLayer.file) },
+  );
+}
+
+/** Check one already-parsed layer value; undefined means the layer is absent. */
+export function checkLayer(file, value) {
+  if (value === undefined) return undefined;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new SettingsError(`${file}: must be a JSON object`);
+  if (value.tools !== undefined && (!value.tools || typeof value.tools !== 'object' || Array.isArray(value.tools))) {
+    throw new SettingsError(`${file}: tools must be an object`);
+  }
+  return value;
+}
+
+/**
+ * Combine a trusted layer and an optional project layer that were read
+ * elsewhere (the ATP service receives the project layer from the hook).
+ * Same rules as loadSettings: invalid layers throw, the project only tightens.
+ */
+export function composeSettings(user, projectLayer) {
   const sources = [];
   let trusted = { ...DEFAULTS, tools: { ...DEFAULTS.tools } };
-  const userValue = readLayer(userLayer.file);
+  const userValue = checkLayer(user.file, user.value);
   if (userValue !== undefined) {
-    sources.push(userLayer.file);
+    sources.push(user.file);
     trusted = apply(trusted, userValue);
   }
-  validate(trusted, userValue === undefined ? 'defaults' : userLayer.file);
+  validate(trusted, userValue === undefined ? 'defaults' : user.file);
   let project = null;
-  const projectValue = readLayer(projectLayer.file);
+  const projectValue = projectLayer ? checkLayer(projectLayer.file, projectLayer.value) : undefined;
   if (projectValue !== undefined) {
     sources.push(projectLayer.file);
     project = { ...apply(trusted, projectValue), file: projectLayer.file };
