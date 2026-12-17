@@ -217,7 +217,8 @@ Linux with systemd, Claude Code only. "Live run" means a run against Claude Code
 | The service's policy decides. The guarded account's own ATP settings and a repository's `.atp/settings.json` cannot loosen it. | E2C-SHIELD-111, 112; live run |
 | `disableAllHooks` in project or user Claude Code settings does not turn the guard off. | Live run; relies on Claude Code's handling of managed hooks |
 | Environment variables set by a repository do not redirect or silence the guard (GHSA-8rxf-fx57-g737). | E2C-SHIELD-007, 101; live run |
-| The guarded account cannot read the signing key, change the policy, alter the audit trail, or stop the service, including from a shell the policy allows. | Operating-system permissions; live run |
+| The guarded account cannot read the signing key, change the policy, or stop the service, including from a shell the policy allows. | Operating-system permissions; live run. No automated test installs the service and checks these permissions. |
+| A forged or edited record in the audit trail is detected by `atp audit verify` when it is given the identity that should have signed (`--expect-did`) and `--require-pq`. | `test/shield-pq.test.mjs`, `test/shield1-review.test.mjs`, `test/shield1-attack.test.mjs` |
 | No answer from the service means the tool call is blocked: service stopped, frozen, or sending a malformed answer. | E2C-SHIELD-104, 105, 114; live run |
 | A decision is recorded before it is given, and every record names the account that asked. | E2C-SHIELD-118, 121, 122 |
 | An account that is not enrolled is blocked on a machine where the service is installed. | E2C-SHIELD-122 |
@@ -225,6 +226,7 @@ Linux with systemd, Claude Code only. "Live run" means a run against Claude Code
 ### What it does not do
 
 - It does not defend against an administrator, or against code running as the service account.
+- Verification does not notice records removed from the end of the audit trail, and an empty or missing trail passes. The trail is evidence of what it contains, not proof that nothing is missing.
 - An enrolled account can send the service requests of its own making. They are recorded under that account's id, and no other account can do so in its name, but a record does not prove Claude Code sent it. A decision with no matching outcome means "not known to have run".
 - It covers Claude Code only. Hermes and other agents are not on the service.
 - macOS and Windows are not supported; they stay in local mode.

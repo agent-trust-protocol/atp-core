@@ -1,24 +1,20 @@
 // Proposed killing tests for mutation survivors (batch 2, second part: trail file, identity, key statement, guard).
 // Validated in a private copy under /tmp; NOT added to the worktree.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { CryptoUtils, DidAtp } from 'atp-sdk';
 import { recordDecision } from '../src/audit.mjs';
 import { decideClaude } from '../src/guard-claude.mjs';
-import { createIdentity, didNamesClassicalKey, didNamesKeys } from '../src/identity.mjs';
+import { didNamesClassicalKey, didNamesKeys } from '../src/identity.mjs';
 import { keyStatementProblem, verifyMlDsa87Signature } from '../src/key-statement.mjs';
 import { composeSettings } from '../src/settings.mjs';
 
-const BIN = fileURLToPath(new URL('../bin/atp.mjs', import.meta.url));
 const tmp = () => realpathSync(mkdtempSync(join(tmpdir(), 'atp-kill-')));
 const b64 = (bytes) => Buffer.from(bytes).toString('base64url');
-const unb64 = (text) => new Uint8Array(Buffer.from(text, 'base64url'));
 
 function withEnv(values, fn) {
   const saved = Object.fromEntries(Object.keys(values).map((k) => [k, process.env[k]]));
