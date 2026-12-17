@@ -118,12 +118,14 @@ const sdProof = zkpService.createSelectiveDisclosureProof(
 - Age verification without revealing exact age
 - Membership verification without revealing identity
 
-### 4. Blockchain Audit Verification
+### 4. Blockchain Audit Verification (in-process simulation)
+
+`ATPBlockchainAuditService` keeps a simulated chain in the memory of one process. It is not anchored to any external ledger, and it is not used by the audit service.
 
 **Features:**
-- Immutable audit trail anchoring
+- Hash-chained blocks held in memory (no external anchoring)
 - Merkle proof generation and verification
-- Proof-of-work consensus for integrity
+- Proof-of-work over the in-memory chain
 - Blockchain export/import for backup
 - Real-time integrity monitoring
 

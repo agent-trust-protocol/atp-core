@@ -1,6 +1,7 @@
 import { IdentityService } from '../identity.js';
 import { DIDDocument } from '../../models/did.js';
 import { CryptoUtils } from '../../utils/crypto.js';
+import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js';
 import { TrustLevel, PQCAlgorithm, derivePairwiseHybridKeyPair, pairwisePeerSegment } from '@atp/shared';
 
 /**
@@ -43,6 +44,10 @@ async function buildPairwiseRegistration(
   );
 
   const proof = await CryptoUtils.sign(did, edPrivHex);
+  // Proof of possession for the ML-DSA-65 key: its signature over the same DID.
+  const pqProof = Buffer.from(
+    ml_dsa65.sign(Buffer.from(did, 'utf8'), derived.mlDsa65.secretKey)
+  ).toString('hex');
 
   return {
     request: {
@@ -51,6 +56,7 @@ async function buildPairwiseRegistration(
       ed25519PublicKey: edPubHex,
       mlDsa65PublicKey: mlPubHex,
       proof,
+      pqProof,
       domain,
     },
     did,
@@ -295,6 +301,104 @@ describe('IdentityService', () => {
       await expect(
         service.registerPairwiseDID({ ...reqA, proof: reqB.proof })
       ).rejects.toThrow(/proof/);
+    });
+
+    describe('proof of possession for the ML-DSA-65 key', () => {
+      const saved = { pq: process.env.ATP_PAIRWISE_PQ_PROOF, classical: process.env.ATP_CLASSICAL_ONLY_SIGNATURES };
+      beforeEach(() => {
+        delete process.env.ATP_PAIRWISE_PQ_PROOF;
+        delete process.env.ATP_CLASSICAL_ONLY_SIGNATURES;
+      });
+      afterEach(() => {
+        for (const [name, value] of [
+          ['ATP_PAIRWISE_PQ_PROOF', saved.pq],
+          ['ATP_CLASSICAL_ONLY_SIGNATURES', saved.classical],
+        ] as const) {
+          if (value === undefined) delete process.env[name];
+          else process.env[name] = value;
+        }
+      });
+
+      it('rejects a registration with only the Ed25519 proof, and stores nothing', async () => {
+        const { request } = await buildPairwiseRegistration(MASTER_BYTES, PEER_A, DOMAIN);
+        const { pqProof: _omitted, ...edOnly } = request;
+        await expect(service.registerPairwiseDID(edOnly)).rejects.toThrow(/two proofs/);
+        expect(storage.storeDIDDocument).not.toHaveBeenCalled();
+      });
+
+      it('rejects a registration with only the ML-DSA-65 proof', async () => {
+        const { request } = await buildPairwiseRegistration(MASTER_BYTES, PEER_A, DOMAIN);
+        const { pqProof, ...rest } = request;
+        await expect(service.registerPairwiseDID({ ...rest, proof: pqProof })).rejects.toThrow(/two proofs/);
+      });
+
+      it('rejects an ML-DSA-65 key the registrant does not hold (the binding attack)', async () => {
+        // Own Ed25519 key and a valid Ed25519 proof, but someone else's
+        // ML-DSA-65 public key: the pq proof was made with a different key.
+        const { request: mine } = await buildPairwiseRegistration(MASTER_BYTES, PEER_A, DOMAIN);
+        const { request: theirs } = await buildPairwiseRegistration(MASTER_BYTES, PEER_B, DOMAIN);
+        await expect(
+          service.registerPairwiseDID({ ...mine, mlDsa65PublicKey: theirs.mlDsa65PublicKey })
+        ).rejects.toThrow(/proof/);
+        expect(storage.storeDIDDocument).not.toHaveBeenCalled();
+      });
+
+      it('rejects a pqProof made over a different DID', async () => {
+        const { request: reqA } = await buildPairwiseRegistration(MASTER_BYTES, PEER_A, DOMAIN);
+        const { request: reqB } = await buildPairwiseRegistration(MASTER_BYTES, PEER_B, DOMAIN);
+        await expect(
+          service.registerPairwiseDID({ ...reqA, pqProof: reqB.pqProof })
+        ).rejects.toThrow(/proof/);
+      });
+
+      it('rejects two proofs for the same key', async () => {
+        const { request } = await buildPairwiseRegistration(MASTER_BYTES, PEER_A, DOMAIN);
+        await expect(
+          service.registerPairwiseDID({ ...request, pqProof: request.proof })
+        ).rejects.toThrow(/one per key/);
+      });
+
+      it('accepts the two proofs in either field', async () => {
+        const { request, did } = await buildPairwiseRegistration(MASTER_BYTES, PEER_A, DOMAIN);
+        const res = await service.registerPairwiseDID({
+          ...request,
+          proof: request.pqProof,
+          pqProof: request.proof,
+        });
+        expect(res.did).toBe(did);
+      });
+
+      it('optional mode accepts the single Ed25519 proof, as before', async () => {
+        process.env.ATP_PAIRWISE_PQ_PROOF = 'optional';
+        const { request, did } = await buildPairwiseRegistration(MASTER_BYTES, PEER_A, DOMAIN);
+        const { pqProof: _omitted, ...edOnly } = request;
+        expect((await service.registerPairwiseDID(edOnly)).did).toBe(did);
+      });
+
+      it('optional mode still rejects a pqProof that does not verify', async () => {
+        process.env.ATP_PAIRWISE_PQ_PROOF = 'optional';
+        const { request: reqA } = await buildPairwiseRegistration(MASTER_BYTES, PEER_A, DOMAIN);
+        const { request: reqB } = await buildPairwiseRegistration(MASTER_BYTES, PEER_B, DOMAIN);
+        await expect(
+          service.registerPairwiseDID({ ...reqA, pqProof: reqB.pqProof })
+        ).rejects.toThrow(/proof/);
+      });
+
+      it('optional mode with a strict classical-only policy needs the ML-DSA-65 proof', async () => {
+        process.env.ATP_PAIRWISE_PQ_PROOF = 'optional';
+        process.env.ATP_CLASSICAL_ONLY_SIGNATURES = 'deny-when-pq-key';
+        const { request } = await buildPairwiseRegistration(MASTER_BYTES, PEER_A, DOMAIN);
+        const { pqProof, ...edOnly } = request;
+        await expect(service.registerPairwiseDID(edOnly)).rejects.toThrow(/proof/);
+        expect((await service.registerPairwiseDID({ ...edOnly, proof: pqProof })).did).toBeDefined();
+      });
+
+      it('an unrecognised setting is treated as required', async () => {
+        process.env.ATP_PAIRWISE_PQ_PROOF = 'optionl';
+        const { request } = await buildPairwiseRegistration(MASTER_BYTES, PEER_A, DOMAIN);
+        const { pqProof: _omitted, ...edOnly } = request;
+        await expect(service.registerPairwiseDID(edOnly)).rejects.toThrow(/two proofs/);
+      });
     });
   });
 

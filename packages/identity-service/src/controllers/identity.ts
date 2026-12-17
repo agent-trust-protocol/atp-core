@@ -37,7 +37,8 @@ export class IdentityController {
         res.status(400).json({
           success: false,
           error:
-            'peerId, peerSegment, ed25519PublicKey, mlDsa65PublicKey, and proof are required',
+            'peerId, peerSegment, ed25519PublicKey, mlDsa65PublicKey, and proof are required; ' +
+            'pqProof (the ML-DSA-65 signature over the DID) is also required unless the service allows a single proof',
         });
         return;
       }

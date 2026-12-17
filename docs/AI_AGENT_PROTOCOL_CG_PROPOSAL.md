@@ -1,5 +1,7 @@
 # ATP™ Proposal to AI Agent Protocol Community Group
 
+> **Historical document (January 2025).** Kept as written except for the audit lines corrected on 2026-12-14. It is not a statement of current status. For what ATP Core implements today, see the package READMEs and [SECURITY.md](../SECURITY.md).
+
 **Date**: January 2025  
 **Proposer**: Larry Lewis, Sovr INC. (larry@sovrlabs.com)  
 **GitHub**: https://github.com/agent-trust-protocol/core  
@@ -18,7 +20,7 @@ Agent Trust Protocol (ATP) is a **production-ready, quantum-safe security framew
 | **Agent Identity Verification** | Quantum-safe DID method `did:atp` | ✅ Production |
 | **Security Module** | Ed25519 + Dilithium hybrid crypto | ✅ Implemented |
 | **Privacy Protection** | Zero-knowledge proofs + pseudonymous DIDs | ✅ Ready |
-| **Auditability** | Immutable audit logs with blockchain anchoring | ✅ Deployed |
+| **Auditability** | Hash-chained, signed audit logs (no external or blockchain anchoring) | Implemented |
 | **Standardized Agent Description** | ATP Verifiable Credentials for capabilities | ✅ Working |
 
 ## What ATP Brings to ANP
@@ -58,7 +60,7 @@ Current ANP specification mentions security "TODO" items. ATP provides:
 - ✅ **Trust Quantification**: 5-level trust scoring (0.0-1.0)
 - ✅ **Secure Messaging**: JSON-RPC 2.0 with end-to-end encryption
 - ✅ **Capability Verification**: VCs for agent permissions
-- ✅ **Audit Trail**: Immutable logs for compliance
+- ✅ **Audit Trail**: Hash-chained, signed logs; edits are detected on verification
 
 #### **Future-Proof Protection**
 - ✅ **Quantum Resistance**: CRYSTALS-Dilithium post-quantum signatures
