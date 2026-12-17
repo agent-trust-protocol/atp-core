@@ -10,10 +10,13 @@
 // and a request the service cannot fully understand gets an error, which the
 // hook turns into a block. The service never answers "allow" by default.
 //
-// Known limit of this slice: the service cannot yet tell which local account
-// is on the other end of the socket, so any process that can reach the socket
-// can ask for a decision and have it recorded. Records carry
-// requester: "unverified" until peer credentials are checked.
+// Who is asking: when installed, each enrolled account has its own socket in a
+// directory only that account can enter, and records carry requester "uid:<n>"
+// on the basis of those permissions. A socket started by hand with --socket
+// has no such guarantee and its records carry requester "unverified".
+// Either way, a process running as an enrolled account can still send the
+// service requests of its own making; the record says which account, not
+// that Claude Code sent it.
 import { createConnection, createServer } from 'node:net';
 import { chmodSync, existsSync, lstatSync, realpathSync, unlinkSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
@@ -72,7 +75,7 @@ function pathContextFrom(context, serviceHome) {
   };
 }
 
-async function decide(params, serviceHome) {
+async function decide(params, serviceHome, requester) {
   if (!isObject(params) || !isObject(params.payload) || !isObject(params.context)) throw new RequestError('claude.decide needs payload and context');
   const { context } = params;
   const cwd = absolute(context.cwd, 'context.cwd');
@@ -84,24 +87,26 @@ async function decide(params, serviceHome) {
   const result = decideClaude(payload, settings, pathContextFrom(context, serviceHome));
   // The record is committed before the answer leaves: a decision the service
   // cannot record is not given.
-  await recordDecision({ ...claudeDecisionRecord(payload, settings, result), custody: 'service', requester: 'unverified' });
+  await recordDecision({ ...claudeDecisionRecord(payload, settings, result), custody: 'service', ...requester });
   return { exitCode: result.exitCode, reason: result.reason, output: result.output ?? null };
 }
 
-async function outcome(params) {
+async function outcome(params, requester) {
   if (!isObject(params) || !isObject(params.payload) || !OUTCOME_EVENTS.has(params.payload.hook_event_name)) throw new RequestError('claude.outcome needs a PostToolUse or PostToolUseFailure payload');
-  await recordDecision({ ...claudeOutcomeRecord(params.payload), custody: 'service', requester: 'unverified' });
+  await recordDecision({ ...claudeOutcomeRecord(params.payload), custody: 'service', ...requester });
   return { recorded: true };
 }
 
 /** Handle one parsed request; resolves with the response object. Never throws. */
-export async function handleRequest(request, serviceHome, onInternalError = () => {}) {
+export const UNVERIFIED = Object.freeze({ requester: 'unverified' });
+
+export async function handleRequest(request, serviceHome, onInternalError = () => {}, requester = UNVERIFIED) {
   const reply = (body) => ({ protocol: SERVICE_PROTOCOL, ...body });
   try {
     if (!isObject(request) || request.protocol !== SERVICE_PROTOCOL) return reply({ error: 'unsupported protocol' });
     if (request.method === 'ping') return reply({ result: { ok: true } });
-    if (request.method === 'claude.decide') return reply({ result: await decide(request.params, serviceHome) });
-    if (request.method === 'claude.outcome') return reply({ result: await outcome(request.params) });
+    if (request.method === 'claude.decide') return reply({ result: await decide(request.params, serviceHome, requester) });
+    if (request.method === 'claude.outcome') return reply({ result: await outcome(request.params, requester) });
     return reply({ error: 'unknown method' });
   } catch (error) {
     // The message goes to the guarded account; keep it to what that account sent or already knows.
@@ -120,49 +125,87 @@ function probe(socket) {
 }
 
 /**
- * Start the service on `socket`. ATP_HOME of this process is the service's
- * own home. Resolves with { close, socket } once listening.
- * `socketMode` is applied to the socket file; the installer chooses who may connect.
+ * Start the service. ATP_HOME of this process is the service's own home.
+ *   - `sockets: [{ path, uid }]` (installed mode): one socket per enrolled
+ *     account. The directory each lives in is readable only by that account,
+ *     so the socket a request arrives on says who sent it.
+ *   - `socket` (foreground/development): one socket, requester unverified.
+ * Resolves with { close, sockets } once every socket is listening.
  */
-export async function startService({ socket, socketMode = 0o660, log = (line) => process.stderr.write(`${line}\n`) } = {}) {
-  if (typeof socket !== 'string' || !isAbsolute(socket)) throw new Error('socket must be an absolute path');
-  const serviceHome = realpathSync(atpHome());
-  if (existsSync(socket)) {
-    if (!lstatSync(socket).isSocket()) throw new Error(`${socket} exists and is not a socket`);
-    if (await probe(socket)) throw new Error(`a service is already listening on ${socket}`);
-    unlinkSync(socket);
+export async function startService({ socket, sockets, socketMode = 0o660, log = (line) => process.stderr.write(`${line}\n`) } = {}) {
+  const endpoints = sockets ?? [{ path: socket, uid: null }];
+  if (!Array.isArray(endpoints) || endpoints.length === 0) throw new Error('no sockets to listen on');
+  for (const endpoint of endpoints) {
+    if (typeof endpoint.path !== 'string' || !isAbsolute(endpoint.path)) throw new Error('socket must be an absolute path');
+    if (endpoint.uid !== null && !Number.isInteger(endpoint.uid)) throw new Error('socket uid must be an account id');
   }
-  // One request at a time: decisions append to a hash chain, and order is part of the record.
+  const serviceHome = realpathSync(atpHome());
+  // One request at a time across every socket: decisions append to one hash chain, and order is part of the record.
   let queue = Promise.resolve();
-  const server = createServer((conn) => {
-    let buffer = '';
-    let done = false;
-    conn.setEncoding('utf8');
-    conn.setTimeout(CONNECTION_TIMEOUT_MS, () => conn.destroy());
-    conn.on('error', () => {});
-    const answer = (response) => conn.end(`${JSON.stringify(response)}\n`);
-    conn.on('data', (chunk) => {
-      if (done) return;
-      buffer += chunk;
-      if (buffer.length > MAX_REQUEST_BYTES) { done = true; answer({ protocol: SERVICE_PROTOCOL, error: 'request too large' }); return; }
-      const end = buffer.indexOf('\n');
-      if (end === -1) return;
-      done = true;
-      let request;
-      try {
-        request = JSON.parse(buffer.slice(0, end));
-      } catch {
-        answer({ protocol: SERVICE_PROTOCOL, error: 'request is not JSON' });
-        return;
+  const servers = [];
+  const closeAll = () => Promise.all(servers.map(({ server, path }) => new Promise((resolve) => server.close(() => { try { unlinkSync(path); } catch { /* gone */ } resolve(); }))));
+  try {
+    for (const endpoint of endpoints) {
+      const { path } = endpoint;
+      const requester = endpoint.uid === null ? UNVERIFIED : Object.freeze({ requester: `uid:${endpoint.uid}`, requesterBasis: 'socket-permissions' });
+      if (existsSync(path)) {
+        if (!lstatSync(path).isSocket()) throw new Error(`${path} exists and is not a socket`);
+        if (await probe(path)) throw new Error(`a service is already listening on ${path}`);
+        unlinkSync(path);
       }
-      queue = queue.then(() => handleRequest(request, serviceHome, (error) => log(`atpd: internal error: ${error.message}`))).then(answer, () => conn.destroy());
-    });
-  });
-  await new Promise((resolve, reject) => { server.once('error', reject); server.listen(socket, resolve); });
-  chmodSync(socket, socketMode);
-  log(`atpd: listening on ${socket} (home ${serviceHome})`);
-  return {
-    socket,
-    close: () => new Promise((resolve) => server.close(() => { try { unlinkSync(socket); } catch { /* gone */ } resolve(); })),
-  };
+      const server = createServer((conn) => {
+        let buffer = '';
+        let done = false;
+        conn.setEncoding('utf8');
+        conn.setTimeout(CONNECTION_TIMEOUT_MS, () => conn.destroy());
+        conn.on('error', () => {});
+        const gone = () => conn.destroyed || conn.readableEnded;
+        // Resolves true once the answer has been handed to the socket, false if the other end has gone.
+        const deliver = (response) => new Promise((resolve) => {
+          if (conn.destroyed) return resolve(false);
+          conn.write(`${JSON.stringify(response)}\n`, (error) => { conn.end(); resolve(!error); });
+        });
+        const answer = (response) => conn.end(`${JSON.stringify(response)}\n`);
+        conn.on('data', (chunk) => {
+          if (done) return;
+          buffer += chunk;
+          if (buffer.length > MAX_REQUEST_BYTES) { done = true; answer({ protocol: SERVICE_PROTOCOL, error: 'request too large' }); return; }
+          const end = buffer.indexOf('\n');
+          if (end === -1) return;
+          done = true;
+          let request;
+          try {
+            request = JSON.parse(buffer.slice(0, end));
+          } catch {
+            answer({ protocol: SERVICE_PROTOCOL, error: 'request is not JSON' });
+            return;
+          }
+          // A hook that has already given up (it timed out and blocked the tool call) must not
+          // leave behind a decision it never received. If the hook is known to be gone, skip the
+          // request. Otherwise decide, and treat a failed write of the answer as proof that it
+          // was not delivered: writing to a socket whose other end has closed fails at once.
+          queue = queue
+            .then(() => (gone() ? null : handleRequest(request, serviceHome, (error) => log(`atpd: internal error: ${error.message}`), requester)))
+            .then(async (response) => {
+              if (response === null) return;
+              const delivered = await deliver(response);
+              if (delivered || request?.method !== 'claude.decide' || !response.result) return;
+              const payload = request.params?.payload ?? {};
+              const text = (value) => (typeof value === 'string' ? value : undefined);
+              await recordDecision({ kind: 'undelivered', runtime: 'claude-code', tool: text(payload.tool_name), toolUseId: text(payload.tool_use_id), sessionId: text(payload.session_id), note: 'the hook disconnected before this decision was delivered; the tool call was blocked', custody: 'service', ...requester }).catch(() => {});
+            })
+            .catch(() => conn.destroy());
+        });
+      });
+      await new Promise((resolve, reject) => { server.once('error', reject); server.listen(path, resolve); });
+      servers.push({ server, path });
+      chmodSync(path, socketMode);
+      log(`atpd: listening on ${path}${endpoint.uid === null ? '' : ` for uid ${endpoint.uid}`}`);
+    }
+  } catch (error) {
+    await closeAll();
+    throw error;
+  }
+  log(`atpd: home ${serviceHome}`);
+  return { sockets: endpoints.map((e) => e.path), socket: endpoints[0].path, close: closeAll };
 }

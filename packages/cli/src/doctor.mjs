@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { loadSettings } from './settings.mjs';
-import { CLAUDE_EVENTS, claudeStatus, commandExecutables, hookCommand } from './guard-claude.mjs';
+import { CLAUDE_EVENTS, claudeStatus, commandExecutables, hookCommand, isServiceHookCommand } from './guard-claude.mjs';
 
 /** First Claude Code version whose command hooks honour onFailure "block". */
 export const MIN_CLAUDE_CODE = [2, 1, 295];
@@ -33,7 +33,7 @@ function claudeProblems(status) {
         if (role === 'block' && hook.onFailure !== 'block') problems.push(`${event} hook lacks onFailure "block"`);
         const missing = commandExecutables(hook.command).filter((file) => !existsSync(file));
         if (missing.length) problems.push(`${event} hook executable missing: ${missing.join(', ')}`);
-        else if (hook.command !== hookCommand()) problems.push(`${event} command differs from this CLI`);
+        else if (hook.command !== hookCommand() && !(status.scope === 'managed' && isServiceHookCommand(hook.command))) problems.push(`${event} command differs from this CLI`);
       }
     }
   }

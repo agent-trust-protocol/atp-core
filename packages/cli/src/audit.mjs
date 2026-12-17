@@ -267,7 +267,8 @@ export async function verifyAudit({ requirePq = false, expectDid = null } = {}) 
     pqSigned,
     postQuantum: entries.length > 0 && pqSigned === entries.length ? 'all' : pqSigned > 0 ? 'partial' : 'none',
     signerDids: [...signerDids],
-    keyCustody: 'same-user',
+    // 'service' only when every entry was written by the ATP service from its own account.
+    keyCustody: entries.length > 0 && entries.every((e) => !e.__invalid && e.custody === 'service') ? 'service' : 'same-user',
     problems,
   };
 }

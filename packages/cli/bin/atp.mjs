@@ -26,10 +26,20 @@ async function main(argv) {
   // system's service manager, under the service's own account and ATP_HOME.
   if (argv[0] === 'service' && argv[1] === 'run') {
     const at = argv.indexOf('--socket');
-    if (at === -1 || !argv[at + 1] || argv.length !== 4) { process.stderr.write('Usage: atp service run --socket <absolute path>\n'); return 2; }
+    const byHand = at !== -1 && argv[at + 1] && argv.length === 4;
+    if (!byHand && argv.length !== 2) { process.stderr.write('Usage: atp service run [--socket <absolute path>]\n'); return 2; }
     const { startService } = await import('../src/service/server.mjs');
     try {
-      const service = await startService({ socket: argv[at + 1] });
+      let options;
+      if (byHand) options = { socket: argv[at + 1] };
+      else {
+        const { readServiceDeclaration } = await import('../src/service/layout.mjs');
+        const declaration = readServiceDeclaration();
+        if (!declaration) throw new Error('no service is declared on this machine; run: sudo atp service install');
+        // The directory, not the socket, decides who may connect.
+        options = { sockets: declaration.users.map((user) => ({ path: user.socket, uid: user.uid })), socketMode: 0o666 };
+      }
+      const service = await startService(options);
       await new Promise((resolve) => { for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, resolve); });
       await service.close();
       return 0;

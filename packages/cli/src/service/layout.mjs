@@ -1,4 +1,4 @@
-// Where the ATP service (atpd) is declared on this machine.
+// Where the ATP service (atpd) lives on this machine, and how a hook finds it.
 //
 // The declaration is a small JSON file in a system location that only an
 // administrator can write. Its presence switches the hooks from local mode
@@ -6,32 +6,44 @@
 // is fixed per platform and is never taken from the environment or from the
 // project: a repository or a process running as the user must not be able to
 // point the hook at a service of its own, or make an installed one disappear.
+//
+// Each enrolled account has its own socket, in a directory only that account
+// (and the service) can enter. The service knows who is asking by which socket
+// the request arrived on; the operating system's file permissions enforce it.
 import { lstatSync, readFileSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import { platform } from 'node:os';
 
 export class ServiceConfigError extends Error {}
 
-/** The fixed declaration file for this platform, or null where service mode is not supported yet. */
-export function serviceConfigFile(os = platform()) {
-  if (os === 'linux') return '/etc/atp/service.json';
-  if (os === 'darwin') return '/Library/Application Support/ATP/service.json';
-  return null;
+export const SERVICE_ACCOUNT = 'atpd';
+export const DECLARATION_VERSION = 1;
+
+/** Fixed install locations for this platform, or null where service mode is not supported yet. */
+export function serviceLayout(os = platform()) {
+  if (os !== 'linux') return null;
+  return {
+    declaration: '/etc/atp/service.json',
+    configDir: '/etc/atp',
+    home: '/var/lib/atp',
+    runDir: '/run/atp',
+    cliDir: '/opt/atp/cli',
+    unit: '/etc/systemd/system/atpd.service',
+    tmpfiles: '/etc/tmpfiles.d/atp.conf',
+  };
 }
 
-/**
- * Read the service declaration.
- *   - returns null when no service is declared (local mode);
- *   - returns { socket, file } when a valid declaration exists;
- *   - throws ServiceConfigError when a declaration exists but cannot be
- *     trusted or understood. Callers must block on that, never fall back to
- *     local mode: a broken declaration means an administrator intended
- *     service mode.
- * `file` and `trustedUid` are parameters for tests only; nothing on the hook
- * path passes them.
- */
-export function readServiceConfig({ file = serviceConfigFile(), trustedUid = 0 } = {}) {
-  if (file === null) return null;
+/** The fixed declaration file for this platform, or null where service mode is not supported yet. */
+export function serviceConfigFile(os = platform()) {
+  return serviceLayout(os)?.declaration ?? null;
+}
+
+/** The socket an enrolled account uses. */
+export function socketFor(uid, runDir = serviceLayout('linux').runDir) {
+  return `${runDir}/u${uid}/atpd.sock`;
+}
+
+function readDeclaration(file, trustedUid) {
   let stat;
   try {
     stat = lstatSync(file);
@@ -49,6 +61,42 @@ export function readServiceConfig({ file = serviceConfigFile(), trustedUid = 0 }
     throw new ServiceConfigError(`${file}: ${error.message}`);
   }
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new ServiceConfigError(`${file}: must be a JSON object`);
-  if (typeof value.socket !== 'string' || !isAbsolute(value.socket)) throw new ServiceConfigError(`${file}: socket must be an absolute path`);
-  return { socket: value.socket, file };
+  if (value.version !== DECLARATION_VERSION) throw new ServiceConfigError(`${file}: unsupported version`);
+  if (!value.users || typeof value.users !== 'object' || Array.isArray(value.users)) throw new ServiceConfigError(`${file}: users must be an object`);
+  const users = [];
+  for (const [key, entry] of Object.entries(value.users)) {
+    if (!/^(0|[1-9][0-9]*)$/.test(key)) throw new ServiceConfigError(`${file}: user keys must be numeric account ids`);
+    if (!entry || typeof entry.socket !== 'string' || !isAbsolute(entry.socket)) throw new ServiceConfigError(`${file}: socket for ${key} must be an absolute path`);
+    users.push({ uid: Number(key), name: typeof entry.name === 'string' ? entry.name : null, socket: entry.socket });
+  }
+  return { file, users };
+}
+
+/**
+ * Every enrolled account, for the service itself. Null when nothing is declared.
+ * `file` and `trustedUid` are parameters for tests only.
+ */
+export function readServiceDeclaration({ file = serviceConfigFile(), trustedUid = 0 } = {}) {
+  if (file === null) return null;
+  return readDeclaration(file, trustedUid);
+}
+
+/**
+ * What a hook needs: the socket for the account it is running as.
+ *   - returns null when no service is declared (local mode);
+ *   - returns { socket, file } when this account is enrolled;
+ *   - throws ServiceConfigError when a declaration exists but cannot be
+ *     trusted or understood, or does not enrol this account. Callers must
+ *     block on that, never fall back to local mode: a declaration means an
+ *     administrator intended service mode for this machine.
+ * `file`, `trustedUid` and `uid` are parameters for tests only; nothing on
+ * the hook path passes them.
+ */
+export function readServiceConfig({ file = serviceConfigFile(), trustedUid = 0, uid = process.getuid?.() } = {}) {
+  if (file === null) return null;
+  const declaration = readDeclaration(file, trustedUid);
+  if (declaration === null) return null;
+  const mine = declaration.users.find((user) => user.uid === uid);
+  if (!mine) throw new ServiceConfigError('this account is not enrolled with the ATP service; ask an administrator to run: sudo atp service install --experimental --user <name>');
+  return { socket: mine.socket, file };
 }

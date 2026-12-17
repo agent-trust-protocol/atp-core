@@ -158,6 +158,45 @@ What this proves, precisely:
 - **Neither** prevents deleting the file or cutting off its most recent entries.
 - **Key custody is same-user** (`audit verify` reports `keyCustody: "same-user"`). The key file belongs to the OS user the agent runs as. ATP denies Claude Code's file tools access to it, but an allowed or approved shell command can read it. A signature therefore shows that someone holding this user's key wrote the entry, not that the guarded agent could not have. Isolating the key from the agent needs a signer running as a different OS identity, which this package does not provide.
 
+## ATP service mode (experimental, Linux)
+
+> **Experimental. Not independently reviewed. Do not rely on it to protect production systems yet.**
+> It is in the package so it can be tested and reviewed. `atp service install` refuses to run without `--experimental`.
+
+In the default (local) mode, the policy, signing key and audit trail live in the guarded user's own account, so any program running as that user can read or change them. Service mode moves them to a separate account.
+
+```bash
+sudo atp service install --experimental --profile safe-default --user alice
+atp service status
+sudo atp service uninstall     # keeps the audit trail
+```
+
+The installer creates a service account (`atpd`) that holds the policy, key and audit trail; an administrator-owned copy of this CLI; one socket directory per enrolled account; a systemd unit; and Claude Code managed-settings hooks. Each tool call is sent to the service, which decides, signs and records it. If the service does not answer, the tool call is blocked.
+
+### What it is claimed to do, and on what evidence
+
+Linux with systemd, Claude Code only. "Live run" means a run against Claude Code 2.1.346 on Ubuntu 24.04 on 2026-12-12: one machine, one run, one model. Tests are in `test/shield1*.test.mjs`.
+
+| Claim | Evidence |
+| --- | --- |
+| The service's policy decides. The guarded account's own ATP settings and a repository's `.atp/settings.json` cannot loosen it. | E2C-SHIELD-111, 112; live run |
+| `disableAllHooks` in project or user Claude Code settings does not turn the guard off. | Live run; relies on Claude Code's handling of managed hooks |
+| Environment variables set by a repository do not redirect or silence the guard (GHSA-8rxf-fx57-g737). | E2C-SHIELD-007, 101; live run |
+| The guarded account cannot read the signing key, change the policy, alter the audit trail, or stop the service, including from a shell the policy allows. | Operating-system permissions; live run |
+| No answer from the service means the tool call is blocked: service stopped, frozen, or sending a malformed answer. | E2C-SHIELD-104, 105, 114; live run |
+| A decision is recorded before it is given, and every record names the account that asked. | E2C-SHIELD-118, 121, 122 |
+| An account that is not enrolled is blocked on a machine where the service is installed. | E2C-SHIELD-122 |
+
+### What it does not do
+
+- It does not defend against an administrator, or against code running as the service account.
+- An enrolled account can send the service requests of its own making. They are recorded under that account's id, and no other account can do so in its name, but a record does not prove Claude Code sent it. A decision with no matching outcome means "not known to have run".
+- It covers Claude Code only. Hermes and other agents are not on the service.
+- macOS and Windows are not supported; they stay in local mode.
+- A custom `CLAUDE_CONFIG_DIR` is not covered by the protected-path check.
+- After boot, the service takes a few seconds to start listening. Tool calls are blocked in that window.
+- It is a policy check at the tool boundary with account separation, not a sandbox. If the policy allows the shell, the shell can do whatever the guarded account can do.
+
 ## Scope
 
 A profile is a category and state gate, not a sandbox. It does not inspect command contents or domains, it checks paths only to protect ATP and Claude Code settings (and, in the Hermes guard, to scope file tools), and it does not verify remote identities or mandates. Passing hook tests is not proof that every action on a machine is mediated. Keep your agent's own permissions and sandbox in place.
