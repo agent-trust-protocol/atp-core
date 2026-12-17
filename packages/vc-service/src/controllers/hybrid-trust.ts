@@ -52,7 +52,7 @@ export interface HybridTrustModuleOptions {
   /** Name of the status list this issuer publishes. Default "1". */
   statusListName?: string;
   statusListSizeInBits?: number;
-  /** Lifetime of each signed status list. Default 24 hours. */
+  /** Lifetime of each signed status list. Default 10 minutes; re-signed at half that. Bounds the replay window. */
   statusListTtlSeconds?: number;
   now?: () => Date;
   /** See HybridTrustConfig.notBeforeSkewSeconds. Default 60. */
