@@ -21,7 +21,8 @@ export function settingsLayers(cwd = process.cwd()) {
   ];
 }
 
-function readLayer(file) {
+/** Read and check one settings layer from disk; undefined when the file is absent. */
+export function readLayer(file) {
   let value;
   try {
     value = readJson(file);

@@ -24,7 +24,7 @@ async function audit(record, stderr) {
   }
 }
 
-const OUTCOME_EVENTS = new Set(['PostToolUse', 'PostToolUseFailure']);
+export const OUTCOME_EVENTS = new Set(['PostToolUse', 'PostToolUseFailure']);
 const str = (value) => (typeof value === 'string' ? value : null);
 
 /**

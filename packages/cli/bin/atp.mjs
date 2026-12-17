@@ -22,6 +22,23 @@ async function main(argv) {
     return 2;
   }
 
+  // Service mode: a long-running process started by an administrator or the
+  // system's service manager, under the service's own account and ATP_HOME.
+  if (argv[0] === 'service' && argv[1] === 'run') {
+    const at = argv.indexOf('--socket');
+    if (at === -1 || !argv[at + 1] || argv.length !== 4) { process.stderr.write('Usage: atp service run --socket <absolute path>\n'); return 2; }
+    const { startService } = await import('../src/service/server.mjs');
+    try {
+      const service = await startService({ socket: argv[at + 1] });
+      await new Promise((resolve) => { for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, resolve); });
+      await service.close();
+      return 0;
+    } catch (error) {
+      process.stderr.write(`atpd: ${error.message}\n`);
+      return 1;
+    }
+  }
+
   const json = argv.includes('--json');
   let args = argv.filter((a) => a !== '--json');
 
