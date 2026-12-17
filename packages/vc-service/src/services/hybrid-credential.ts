@@ -1,5 +1,5 @@
 /**
- * Hybrid Credential-Securing Profile (w3c-cg/atp PR #15, commit 374122f).
+ * Hybrid Credential-Securing Profile (w3c-cg/atp PR #15, commit 0537a01).
  *
  * An ATP Trust Credential, and every BitstringStatusListCredential used to
  * verify it, carries TWO signatures and a verifier requires BOTH:
@@ -87,7 +87,7 @@ type Json = Record<string, unknown>;
 /** Stable, machine-readable reasons. Do not rename: fixtures compare on these. */
 export type HybridRejectCode =
   | 'NOT_AN_OBJECT' | 'DUPLICATE_MEMBER_NAME' | 'MALFORMED_JSON' | 'WRONG_DOCUMENT_TYPE' | 'CONTEXT_ATP_PREFIX_MISSING'
-  | 'ISSUER_NOT_STRING' | 'ISSUER_NOT_DID_ATP' | 'ISSUER_ROOT_TYPE_OR_NO_FINGERPRINTS' | 'ISSUER_DID_UNRESOLVED'
+  | 'ISSUER_NOT_STRING' | 'ISSUER_NOT_DID_ATP' | 'ISSUER_ROOT_TYPE_OR_NO_FINGERPRINTS' | 'ISSUER_PAIRWISE' | 'ISSUER_DID_UNRESOLVED'
   | 'MISSING_HYBRID_SIGNATURE' | 'MISSING_DATA_INTEGRITY_PROOF' | 'HYBRID_SIGNATURE_NOT_A_STRING' | 'PROOF_NOT_SINGLE_OBJECT'
   | 'JWS_NOT_COMPACT' | 'JWS_PAYLOAD_ATTACHED' | 'JWS_MALFORMED' | 'JWS_HEADER_HAS_JWK' | 'JWS_HEADER_MEMBERS'
   | 'JWS_WRONG_ALG' | 'JWS_WRONG_PAYLOAD_MODE' | 'JWS_BAD_CRIT' | 'JWS_WRONG_TYP'
@@ -104,7 +104,7 @@ export type HybridRejectCode =
   | 'STATUS_ENTRY_MISSING' | 'STATUS_ENTRIES_NOT_ARRAY' | 'STATUS_ENTRY_SET_INVALID'
   | 'STATUS_ENTRY_UNSUPPORTED' | 'STATUS_INDEX_INVALID' | 'STATUS_LIST_UNAVAILABLE'
   | 'STATUS_LIST_INVALID' | 'STATUS_LIST_ISSUER_MISMATCH' | 'STATUS_LIST_ID_MISMATCH' | 'STATUS_LIST_PURPOSE_MISMATCH'
-  | 'STATUS_LIST_ENCODING' | 'STATUS_LIST_NO_EXPIRY' | 'STATUS_LIST_TOO_OLD' | 'STATUS_INDEX_OUT_OF_RANGE' | 'REVOKED'
+  | 'STATUS_LIST_ENCODING' | 'STATUS_LIST_NO_EXPIRY' | 'STATUS_LIST_TOO_OLD' | 'STATUS_LIST_OLDER_THAN_RECORDED' | 'STATUS_INDEX_OUT_OF_RANGE' | 'REVOKED'
   | 'CREDENTIAL_SUSPENDED'
   | 'VERIFIER_EXCEPTION';
 
@@ -122,8 +122,9 @@ export interface HybridVerifyContext {
   /** Verification time. Inject it; do not let callers default it in tests. */
   now: Date;
   /**
-   * PROFILE GAP: the draft says nothing about clock differences. Seconds by
-   * which a `validFrom` may be ahead of `now` and still be accepted. Default 0.
+   * The verifier's clock-skew tolerance (PR #15 at 9e961dc names it but leaves the value open). Seconds by
+   * which a `validFrom` may be ahead of `now` and still be accepted. Default 0. A status list
+   * beyond it fails and never updates the high-water mark.
    * Applies to `validFrom` only: it never extends a credential or list past
    * its `validUntil`. Needed in practice because a status list is often signed
    * moments before it is checked, by a different clock.
@@ -157,6 +158,15 @@ export interface HybridTrustVerifyContext extends HybridVerifyContext {
   requireStatusListExpiry?: boolean;
   /** PROFILE GAP: reject a list whose `validFrom` is older than this many seconds. */
   maxStatusListAgeSeconds?: number;
+  /**
+   * Status-list high-water mark (w3c-cg/atp PR #15 at 0537a01): the greatest `validFrom` this
+   * verifier has already accepted for a list id, or undefined if it has none. A list for that id
+   * whose `validFrom` is earlier is rejected. How the mark is stored and protected against
+   * rollback is left to the caller; the draft leaves it open.
+   */
+  statusListHighWaterMark?: (listId: string) => Promise<string | undefined> | string | undefined;
+  /** Called with a list's id and `validFrom` once the list has been accepted, so the caller can record the mark. */
+  recordStatusListValidFrom?: (listId: string, validFrom: string) => Promise<void> | void;
 }
 
 export interface HybridIssuerKeys {
@@ -518,11 +528,14 @@ export function buildStatusListCredential(input: {
 
 // ───────────────────────────── verification ─────────────────────────────
 
+/** The did:atp pairwise pseudonym segment: p_ followed by exactly 32 lowercase hex digits. */
+const PAIRWISE_SEGMENT = /^p_[0-9a-f]{32}$/;
+
 /**
  * Parse JSON text, rejecting duplicate member names. JSON.parse keeps the last
  * duplicate while other parsers keep the first, so one signed text could be
  * read as two different credentials. Use this on anything received as text.
- * PROFILE GAP: the draft has no duplicate-name rule; RFC 8785 assumes I-JSON.
+ * The draft requires this for every JSON value a verifier relies on (PR #15 at 9e961dc).
  */
 export function parseJsonRejectingDuplicates(text: string): unknown {
   let i = 0;
@@ -648,6 +661,11 @@ async function verifyHybridOrThrow(doc: unknown, kind: HybridDocumentKind, ctx: 
   if (typeof issuerValue !== 'string') return fail('ISSUER_NOT_STRING');
   const issuer = issuerValue;
   const fingerprints = parseIssuerDid(issuer);
+  // Only a path-type did:atp with both fingerprints may issue a credential or status list under this
+  // profile; a pairwise identifier (a path segment matching the did:atp pseudonym grammar, p_ followed
+  // by exactly 32 lowercase hex digits) may not. A human-readable label that merely starts with p_ is
+  // not a pseudonym. A pairwise DID's own DID Document is still verified as usual.
+  if (!isDidDocument && issuer.split(':').slice(3).some((segment) => PAIRWISE_SEGMENT.test(segment))) fail('ISSUER_PAIRWISE');
 
   // Both mechanisms are required. Nothing in the document can select a weaker profile.
   const jws = doc[HYBRID_SIGNATURE_PROPERTY];
@@ -655,7 +673,7 @@ async function verifyHybridOrThrow(doc: unknown, kind: HybridDocumentKind, ctx: 
   if (jws === undefined) return fail('MISSING_HYBRID_SIGNATURE');
   if (proof === undefined) return fail('MISSING_DATA_INTEGRITY_PROOF');
   if (typeof jws !== 'string') return fail('HYBRID_SIGNATURE_NOT_A_STRING');
-  // PROFILE GAP: proof sets/chains are not addressed by the draft; exactly one proof object is accepted.
+  // The draft requires exactly one Data Integrity proof object; a proof set or chain is rejected.
   if (!isObject(proof)) return fail('PROOF_NOT_SINGLE_OBJECT');
   // "The ATP context MUST map the atp prefix to https://w3id.org/atp#." The issuer side has always
   // enforced this; a verifier has to as well, or `atp:hybridSignature` names nothing. Checked after
@@ -676,7 +694,9 @@ async function verifyHybridOrThrow(doc: unknown, kind: HybridDocumentKind, ctx: 
   try {
     header = parseJsonRejectingDuplicates(new TextDecoder('utf-8', { fatal: true }).decode(b64uDecode(headerB64)));
     pqSignature = b64uDecode(signatureB64);
-  } catch {
+  } catch (e) {
+    // A duplicate member in the protected header is its own failure (RFC 7515 would let a parser keep the last one).
+    if (e instanceof Reject) throw e;
     return fail('JWS_MALFORMED');
   }
   if (!isObject(header)) return fail('JWS_MALFORMED');
@@ -857,6 +877,12 @@ async function statusBitIsSet(
     return fail('STATUS_LIST_ENCODING');
   }
   if (entry.index >= bits.length * 8) fail('STATUS_INDEX_OUT_OF_RANGE');
+  const listValidFrom = String(listDoc.validFrom);
+  if (ctx.statusListHighWaterMark) {
+    const recorded = await ctx.statusListHighWaterMark(entry.url);
+    if (recorded !== undefined && !(Date.parse(listValidFrom) >= Date.parse(recorded))) fail('STATUS_LIST_OLDER_THAN_RECORDED');
+  }
+  if (ctx.recordStatusListValidFrom && typeof listDoc.validFrom === 'string') await ctx.recordStatusListValidFrom(entry.url, listDoc.validFrom);
   return ((bits[entry.index >> 3] >> (7 - (entry.index & 7))) & 1) === 1;
 }
 

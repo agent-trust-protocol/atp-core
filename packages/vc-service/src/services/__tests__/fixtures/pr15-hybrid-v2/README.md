@@ -1,13 +1,27 @@
 # Hybrid profile fixtures, set v2
 
-68 test cases for the Hybrid Credential-Securing Profile and the Trust Credential
+78 test cases for the Hybrid Credential-Securing Profile and the Trust Credential
 status rules in `w3c-cg/atp` pull request 15, at commit
-`374122fe9a0d01cc7e8bb7a48161c8fb0d7a832b`.
+`9e961dc69b03888ebca75ca2050e01f44dd0a12e`.
 
 Set v2 exists because set v1 carried one status entry per credential where the
 draft requires two (one `revocation`, one `suspension`). An independent verifier
 run reported it (w3c-cg/atp issue 12). Set v1 is kept unchanged in
 `../pr15-hybrid/` as the record that run was pinned to.
+
+Set v2 was first built from the draft at `374122f`. It was rebuilt from
+`0537a01` before it was published, because that commit adds rules the earlier
+build did not follow: status lists must carry `validUntil`, a list older than
+the recorded `validFrom` is rejected, pairwise issuers are excluded, the `jku`,
+`x5c` and `x5u` header parameters are prohibited, and duplicate member names and
+an array-valued `proof` are rejected. Former gap probes G3 and G4 are now cases
+X3 and X4.
+
+It was rebuilt again from `9e961dc`, which applies the 14 December review on
+issue 12: duplicate member names in the JWS protected header (X5), a served list
+whose `id` does not match the entry's `statusListCredential` (T11), and a
+future-dated list (T12) are now required failing cases. Requirement ids from
+`credential-securing.32` on moved; the 75 earlier cases are byte-identical.
 
 ## Where these files come from
 
@@ -40,6 +54,9 @@ For each entry in `manifest.cases`:
   case. `null` means the list cannot be fetched.
 - `didDocument`, when present, is either a file that replaces the DID Document
   for its own `id`, or the string `unresolvable`.
+- `recordedStatusListValidFrom`, when present (case T10), maps a status list
+  id to the greatest `validFrom` your verifier has already accepted for it.
+  Load it as your high-water mark before verifying.
 - `joinSignatureParts: true` (case H2 only): the file holds the signature as an
   array, `atp:hybridSignatureParts`, because secret scanners flag the
   attached-payload shape. Join the three parts with `.` and name the member
@@ -56,24 +73,26 @@ each implementation's own labels.
 
 - `ACCEPT` and `REJECT` are read from the draft text, not from any verifier's
   output.
-- `UNDEFINED` marks a gap probe: the draft defines no outcome. Report what your
-  verifier does. Cases G1, G3, G4 and G5.
+- `UNDEFINED` means the draft defines no outcome. Report what your verifier
+  does. Only case G5 (a third status entry with another purpose).
 - Case N1 (suspension bit set) is `REJECT`. The draft does not call a suspended
   credential invalid. It says the trust level must not be mapped into a policy
   decision. `REJECT` here means "not usable for a trust decision".
-- Case G2 is `ACCEPT`: the draft says proof metadata is protected classically
-  only.
+- Cases G1 and G2 are `ACCEPT`, and each shows a limit the draft states. G1:
+  an older list that has not expired, seen for the first time, is accepted,
+  because there is no high-water mark yet. G2: proof metadata is protected
+  classically only.
 
 ## What this set does not cover
 
 - **DID Document proofs.** `did-documents.json` holds bare documents. did:atp
   dual-binding resolution is not exercised.
-- **Expiry member name.** The credentials use `validUntil`. The draft at the
-  pinned commit says `expirationDate`; the correction is proposed in w3c-cg/atp
-  pull request 11.
-- **Status list freshness.** The lists carry no `validUntil`, because the draft
-  at the pinned commit does not require one. G1 probes the replay this allows.
-- **One requirement** has no rejecting case. It is named, with the reason, in
+- **What the draft leaves open on freshness.** A maximum list validity
+  period, how a high-water mark is stored and protected against rollback, and
+  two lists with the same `validFrom`. The draft names these as open.
+- **Two requirements** have no rejecting case: one is a rule about what a
+  verifier may base a decision on, the other is a rule about fixture sets. Both
+  are named, with the reason, in
   `tools/pr15-fixture-generator/coverage-notes.json`.
 - **ML-DSA-87.** Not in the draft.
 

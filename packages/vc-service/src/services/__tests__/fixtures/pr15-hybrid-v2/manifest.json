@@ -3,7 +3,7 @@
   "draft": {
     "repository": "w3c-cg/atp",
     "pullRequest": 15,
-    "commit": "374122fe9a0d01cc7e8bb7a48161c8fb0d7a832b"
+    "commit": "9e961dc69b03888ebca75ca2050e01f44dd0a12e"
   },
   "clock": "2026-12-03T00:00:00Z",
   "authorizedIssuers": [
@@ -84,7 +84,7 @@
       "verifyAs": "trust-credential",
       "requirements": [
         "credential-securing.1",
-        "credential-securing.21"
+        "credential-securing.23"
       ],
       "credential": "credentials/B1b.json",
       "presentAs": "json"
@@ -108,7 +108,7 @@
       "expected": "REJECT",
       "verifyAs": "trust-credential",
       "requirements": [
-        "credential-securing.18",
+        "credential-securing.20",
         "trust-credential.4"
       ],
       "credential": "credentials/B2.json",
@@ -121,7 +121,7 @@
       "expected": "REJECT",
       "verifyAs": "trust-credential",
       "requirements": [
-        "credential-securing.21"
+        "credential-securing.23"
       ],
       "credential": "credentials/B1d.json",
       "presentAs": "json"
@@ -133,8 +133,8 @@
       "expected": "REJECT",
       "verifyAs": "trust-credential",
       "requirements": [
-        "credential-securing.16",
-        "credential-securing.17"
+        "credential-securing.18",
+        "credential-securing.19"
       ],
       "credential": "credentials/P1.json",
       "presentAs": "json",
@@ -147,8 +147,8 @@
       "expected": "REJECT",
       "verifyAs": "trust-credential",
       "requirements": [
-        "credential-securing.16",
-        "credential-securing.17"
+        "credential-securing.18",
+        "credential-securing.19"
       ],
       "credential": "credentials/P1.json",
       "presentAs": "json",
@@ -161,8 +161,8 @@
       "expected": "REJECT",
       "verifyAs": "trust-credential",
       "requirements": [
-        "credential-securing.11",
-        "credential-securing.19"
+        "credential-securing.13",
+        "credential-securing.21"
       ],
       "credential": "credentials/B3c.json",
       "presentAs": "json"
@@ -174,7 +174,7 @@
       "expected": "REJECT",
       "verifyAs": "trust-credential",
       "requirements": [
-        "credential-securing.14"
+        "credential-securing.16"
       ],
       "credential": "credentials/B3d.json",
       "presentAs": "json",
@@ -187,7 +187,7 @@
       "expected": "REJECT",
       "verifyAs": "trust-credential",
       "requirements": [
-        "credential-securing.14"
+        "credential-securing.16"
       ],
       "credential": "credentials/B3e.json",
       "presentAs": "json",
@@ -200,7 +200,7 @@
       "expected": "REJECT",
       "verifyAs": "trust-credential",
       "requirements": [
-        "credential-securing.14"
+        "credential-securing.16"
       ],
       "credential": "credentials/B3f.json",
       "presentAs": "json",
@@ -213,7 +213,7 @@
       "expected": "REJECT",
       "verifyAs": "trust-credential",
       "requirements": [
-        "credential-securing.16"
+        "credential-securing.18"
       ],
       "credential": "credentials/P1.json",
       "presentAs": "json",
@@ -226,7 +226,7 @@
       "expected": "REJECT",
       "verifyAs": "trust-credential",
       "requirements": [
-        "credential-securing.16"
+        "credential-securing.18"
       ],
       "credential": "credentials/P1.json",
       "presentAs": "json",
@@ -239,7 +239,7 @@
       "expected": "REJECT",
       "verifyAs": "trust-credential",
       "requirements": [
-        "credential-securing.17"
+        "credential-securing.19"
       ],
       "credential": "credentials/P1.json",
       "presentAs": "json",
@@ -252,7 +252,7 @@
       "expected": "REJECT",
       "verifyAs": "trust-credential",
       "requirements": [
-        "credential-securing.12"
+        "credential-securing.14"
       ],
       "credential": "credentials/P1.json",
       "presentAs": "json",
@@ -265,7 +265,7 @@
       "expected": "REJECT",
       "verifyAs": "trust-credential",
       "requirements": [
-        "credential-securing.13"
+        "credential-securing.15"
       ],
       "credential": "credentials/P1.json",
       "presentAs": "json",
@@ -290,8 +290,8 @@
       "expected": "REJECT",
       "verifyAs": "trust-credential",
       "requirements": [
-        "credential-securing.18",
-        "credential-securing.19"
+        "credential-securing.20",
+        "credential-securing.21"
       ],
       "credential": "credentials/B5.json",
       "presentAs": "json"
@@ -303,8 +303,8 @@
       "expected": "REJECT",
       "verifyAs": "trust-credential",
       "requirements": [
-        "credential-securing.18",
-        "credential-securing.19"
+        "credential-securing.20",
+        "credential-securing.21"
       ],
       "credential": "credentials/B5r.json",
       "presentAs": "json"
@@ -317,7 +317,7 @@
       "verifyAs": "trust-credential",
       "requirements": [
         "credential-securing.2",
-        "credential-securing.9"
+        "credential-securing.11"
       ],
       "credential": "credentials/H1.json",
       "presentAs": "json"
@@ -330,7 +330,7 @@
       "verifyAs": "trust-credential",
       "requirements": [
         "credential-securing.8",
-        "credential-securing.9"
+        "credential-securing.11"
       ],
       "credential": "credentials/H2.json",
       "presentAs": "json",
@@ -356,7 +356,9 @@
       "expected": "REJECT",
       "verifyAs": "trust-credential",
       "requirements": [
-        "credential-securing.8"
+        "credential-securing.9",
+        "credential-securing.10",
+        "credential-securing.11"
       ],
       "credential": "credentials/H3.json",
       "presentAs": "json"
@@ -369,7 +371,7 @@
       "verifyAs": "trust-credential",
       "requirements": [
         "credential-securing.7",
-        "credential-securing.9"
+        "credential-securing.11"
       ],
       "credential": "credentials/H4.json",
       "presentAs": "json"
@@ -381,8 +383,8 @@
       "expected": "REJECT",
       "verifyAs": "trust-credential",
       "requirements": [
-        "credential-securing.8",
-        "credential-securing.9"
+        "credential-securing.9",
+        "credential-securing.11"
       ],
       "credential": "credentials/H5.json",
       "presentAs": "json"
@@ -400,14 +402,56 @@
       "presentAs": "json"
     },
     {
+      "id": "H7",
+      "group": "header",
+      "title": "Header carries a jku parameter (signed with the issuer's own key)",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "credential-securing.9",
+        "credential-securing.10",
+        "credential-securing.11"
+      ],
+      "credential": "credentials/H7.json",
+      "presentAs": "json"
+    },
+    {
+      "id": "H8",
+      "group": "header",
+      "title": "Header carries an x5c parameter (signed with the issuer's own key)",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "credential-securing.9",
+        "credential-securing.11"
+      ],
+      "credential": "credentials/H8.json",
+      "presentAs": "json",
+      "note": "The x5c value is not a certificate. The parameter is prohibited whatever it holds."
+    },
+    {
+      "id": "H9",
+      "group": "header",
+      "title": "Header carries an x5u parameter (signed with the issuer's own key)",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "credential-securing.9",
+        "credential-securing.10",
+        "credential-securing.11"
+      ],
+      "credential": "credentials/H9.json",
+      "presentAs": "json"
+    },
+    {
       "id": "S1",
       "group": "substitution",
       "title": "ML-DSA signature from one credential placed on another from the same issuer; Ed25519 re-signed",
       "expected": "REJECT",
       "verifyAs": "trust-credential",
       "requirements": [
-        "credential-securing.19",
-        "credential-securing.20"
+        "credential-securing.21",
+        "credential-securing.22"
       ],
       "credential": "credentials/S1.json",
       "presentAs": "json"
@@ -419,8 +463,8 @@
       "expected": "REJECT",
       "verifyAs": "trust-credential",
       "requirements": [
-        "credential-securing.9",
-        "credential-securing.20"
+        "credential-securing.11",
+        "credential-securing.22"
       ],
       "credential": "credentials/S2.json",
       "presentAs": "json"
@@ -432,7 +476,7 @@
       "expected": "REJECT",
       "verifyAs": "trust-credential",
       "requirements": [
-        "credential-securing.11"
+        "credential-securing.13"
       ],
       "credential": "credentials/S3.json",
       "presentAs": "json"
@@ -444,7 +488,7 @@
       "expected": "REJECT",
       "verifyAs": "trust-credential",
       "requirements": [
-        "credential-securing.10"
+        "credential-securing.12"
       ],
       "credential": "credentials/X1.json",
       "presentAs": "json"
@@ -456,10 +500,51 @@
       "expected": "REJECT",
       "verifyAs": "trust-credential",
       "requirements": [
-        "credential-securing.10"
+        "credential-securing.12"
       ],
       "credential": "credentials/X2.json",
       "presentAs": "json"
+    },
+    {
+      "id": "X3",
+      "group": "proof",
+      "title": "proof supplied as a one-element array",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "credential-securing.26",
+        "credential-securing.27"
+      ],
+      "credential": "credentials/X3.json",
+      "presentAs": "json",
+      "note": "Gap probe G3 in the build of this set from the draft at 374122f."
+    },
+    {
+      "id": "X4",
+      "group": "proof",
+      "title": "Duplicate member name in the JSON text (trustLevel appears twice; signed over the last value)",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "credential-securing.24",
+        "credential-securing.25"
+      ],
+      "credential": "credentials/X4.txt",
+      "presentAs": "text",
+      "note": "Gap probe G4 in the build of this set from the draft at 374122f. Present this file as text: most JSON parsers silently drop one of the two members."
+    },
+    {
+      "id": "X5",
+      "group": "proof",
+      "title": "Duplicate member name in the JWS protected header (typ twice; the last one is the Trust Credential typ)",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "credential-securing.24"
+      ],
+      "credential": "credentials/X5.json",
+      "presentAs": "json",
+      "note": "Both signatures are valid. A parser that keeps the lexically last member, as RFC 7515 permits, would read the correct typ and accept."
     },
     {
       "id": "D1",
@@ -468,7 +553,7 @@
       "expected": "REJECT",
       "verifyAs": "trust-credential",
       "requirements": [
-        "credential-securing.15"
+        "credential-securing.17"
       ],
       "credential": "credentials/D1.json",
       "presentAs": "json"
@@ -480,7 +565,7 @@
       "expected": "REJECT",
       "verifyAs": "trust-credential",
       "requirements": [
-        "credential-securing.22",
+        "credential-securing.28",
         "trust-credential.4",
         "trust-credential.5"
       ],
@@ -513,8 +598,21 @@
         "trust-credential.3"
       ],
       "credential": "credentials/D4.json",
+      "presentAs": "json"
+    },
+    {
+      "id": "D5",
+      "group": "issuer",
+      "title": "Pairwise did:atp issuer (p_ segment) with both fingerprints and a resolvable DID Document",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "credential-securing.17"
+      ],
+      "credential": "credentials/D5.json",
       "presentAs": "json",
-      "note": "The draft at the pinned commit names the member expirationDate; these fixtures use validUntil, the correction proposed in w3c-cg/atp pull request 11. This case carries neither."
+      "didDocument": "did-overrides/D5.json",
+      "note": "Same keys as the authorized issuer, under a pairwise identifier. The status entries point at the authorized issuer's lists."
     },
     {
       "id": "C1",
@@ -571,8 +669,8 @@
       "expected": "REJECT",
       "verifyAs": "trust-credential",
       "requirements": [
-        "credential-securing.20",
-        "credential-securing.23"
+        "credential-securing.22",
+        "credential-securing.29"
       ],
       "credential": "credentials/P1.json",
       "presentAs": "json",
@@ -588,8 +686,8 @@
       "verifyAs": "trust-credential",
       "requirements": [
         "credential-securing.1",
-        "credential-securing.21",
-        "credential-securing.24"
+        "credential-securing.23",
+        "credential-securing.34"
       ],
       "credential": "credentials/P1.json",
       "presentAs": "json",
@@ -604,7 +702,7 @@
       "expected": "REJECT",
       "verifyAs": "trust-credential",
       "requirements": [
-        "credential-securing.24"
+        "credential-securing.34"
       ],
       "credential": "credentials/P1.json",
       "presentAs": "json",
@@ -650,7 +748,7 @@
       "expected": "REJECT",
       "verifyAs": "trust-credential",
       "requirements": [
-        "credential-securing.24"
+        "credential-securing.34"
       ],
       "credential": "credentials/P1.json",
       "presentAs": "json",
@@ -672,6 +770,87 @@
       "statusLists": {
         "https://authority.example/status/revocation/1": "lists/T7-revocation.json"
       }
+    },
+    {
+      "id": "T8",
+      "group": "status",
+      "title": "Revocation list is hybrid-valid but carries no validUntil",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "credential-securing.30"
+      ],
+      "credential": "credentials/P1.json",
+      "presentAs": "json",
+      "statusLists": {
+        "https://authority.example/status/revocation/1": "lists/T8-revocation.json"
+      }
+    },
+    {
+      "id": "T9",
+      "group": "status",
+      "title": "Revocation list is hybrid-valid but its validUntil has passed",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "credential-securing.30"
+      ],
+      "credential": "credentials/P1.json",
+      "presentAs": "json",
+      "statusLists": {
+        "https://authority.example/status/revocation/1": "lists/T9-revocation.json"
+      }
+    },
+    {
+      "id": "T10",
+      "group": "status",
+      "title": "Revocation list is genuine and unexpired, but older than the validFrom already recorded for its id",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "credential-securing.31"
+      ],
+      "credential": "credentials/P1.json",
+      "presentAs": "json",
+      "statusLists": {
+        "https://authority.example/status/revocation/1": "lists/T10-revocation.json"
+      },
+      "recordedStatusListValidFrom": {
+        "https://authority.example/status/revocation/1": "2026-12-01T00:00:00Z"
+      },
+      "note": "Before verifying, record recordedStatusListValidFrom as the greatest validFrom already accepted for each list id."
+    },
+    {
+      "id": "T11",
+      "group": "status",
+      "title": "Served revocation list is genuine and unexpired, but its id names a different list from the same issuer",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "credential-securing.32"
+      ],
+      "credential": "credentials/P1.json",
+      "presentAs": "json",
+      "statusLists": {
+        "https://authority.example/status/revocation/1": "lists/T11-revocation.json"
+      },
+      "note": "Served at the entry's statusListCredential URL. Same issuer, same purpose, bit clear, both signatures valid."
+    },
+    {
+      "id": "T12",
+      "group": "status",
+      "title": "Revocation list is genuine but future-dated: its validFrom is a day after the verification clock",
+      "expected": "REJECT",
+      "verifyAs": "trust-credential",
+      "requirements": [
+        "credential-securing.33"
+      ],
+      "credential": "credentials/P1.json",
+      "presentAs": "json",
+      "statusLists": {
+        "https://authority.example/status/revocation/1": "lists/T12-revocation.json"
+      },
+      "note": "Assumes a clock-skew tolerance under 24 hours; the draft leaves the value open. The verifier must also leave its recorded validFrom for this list id unchanged."
     },
     {
       "id": "N1",
@@ -771,7 +950,7 @@
       "expected": "REJECT",
       "verifyAs": "trust-credential",
       "requirements": [
-        "credential-securing.23"
+        "credential-securing.29"
       ],
       "credential": "credentials/P1.json",
       "presentAs": "json",
@@ -852,7 +1031,7 @@
       "verifyAs": "trust-credential",
       "requirements": [
         "credential-securing.1",
-        "credential-securing.24"
+        "credential-securing.34"
       ],
       "credential": "credentials/P1.json",
       "presentAs": "json",
@@ -863,16 +1042,16 @@
     {
       "id": "G1",
       "group": "gap-probe",
-      "title": "Replay: the credential was revoked, but an older genuine list with the bit clear is served",
-      "expected": "UNDEFINED",
+      "title": "Replay: an older genuine list with the bit clear, still within its validity, seen for the first time",
+      "expected": "ACCEPT",
       "verifyAs": "trust-credential",
       "requirements": [],
       "credential": "credentials/P1.json",
       "presentAs": "json",
       "statusLists": {
-        "https://authority.example/status/revocation/1": "lists/G1-revocation.json"
+        "https://authority.example/status/revocation/1": "lists/T10-revocation.json"
       },
-      "note": "The draft at the pinned commit has no freshness rule for status lists."
+      "note": "The draft says its freshness rules narrow replay but do not prevent it: a verifier seeing a list for the first time has no high-water mark. Both signatures verify and the list has not expired, so this is accepted by the text. Compare T10, where a later validFrom has already been recorded."
     },
     {
       "id": "G2",
@@ -884,28 +1063,6 @@
       "credential": "credentials/G2.json",
       "presentAs": "json",
       "note": "The draft says the proof configuration is protected classically only (credential-securing.5). Both signatures verify, so this is accepted by the text. It models a broken Ed25519."
-    },
-    {
-      "id": "G3",
-      "group": "gap-probe",
-      "title": "proof supplied as a one-element array",
-      "expected": "UNDEFINED",
-      "verifyAs": "trust-credential",
-      "requirements": [],
-      "credential": "credentials/G3.json",
-      "presentAs": "json",
-      "note": "The draft describes one Data Integrity proof and does not address proof sets."
-    },
-    {
-      "id": "G4",
-      "group": "gap-probe",
-      "title": "Duplicate member name in the JSON text (trustLevel appears twice; signed over the last value)",
-      "expected": "UNDEFINED",
-      "verifyAs": "trust-credential",
-      "requirements": [],
-      "credential": "credentials/G4.txt",
-      "presentAs": "text",
-      "note": "The draft has no duplicate-name rule. RFC 8785 assumes I-JSON, which forbids duplicate names. Present this file as text: most JSON parsers silently drop one of the two members."
     },
     {
       "id": "G5",

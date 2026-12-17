@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fixture generator for the ATP hybrid credential-securing profile (fixture set v2).
 
-Written from the text of w3c-cg/atp pull request 15 at commit 374122f. It does
+Written from the text of w3c-cg/atp pull request 15 at commit 0537a01. It does
 not import, call or read any ATP Core code. Everything it needs from the draft
 (JCS, the detached JWS, eddsa-jcs-2022, JWK thumbprints, base58btc, the status
 bitstring and its GZIP container) is implemented in this file.
@@ -34,11 +34,12 @@ from cryptography.hazmat.primitives.asymmetric import ed25519, mldsa
 from cryptography.hazmat.primitives import serialization
 from dilithium_py.ml_dsa import ML_DSA_65
 
-DRAFT_COMMIT = "374122fe9a0d01cc7e8bb7a48161c8fb0d7a832b"
+DRAFT_COMMIT = "9e961dc69b03888ebca75ca2050e01f44dd0a12e"
 LABEL_PREFIX = "atp-pr15-fixture-v2/"
 CLOCK = "2026-12-03T00:00:00Z"
 VALID_FROM = "2026-12-01T00:00:00Z"
 VALID_UNTIL = "2027-03-01T00:00:00Z"
+LIST_VALID_UNTIL = "2026-12-10T00:00:00Z"   # status lists: a week, ending after CLOCK
 CREATED = "2026-12-01T12:00:00Z"
 VC_CONTEXT = "https://www.w3.org/ns/credentials/v2"
 ATP_TERM = {"atp": "https://w3id.org/atp#"}
@@ -233,6 +234,8 @@ class Issuer:
 AUTHORITY = Issuer("issuer/authority", "did:atp:authority.example:issuers:trust")
 OTHER = Issuer("issuer/other", "did:atp:other.example:issuers:trust")
 ROGUE = Issuer("issuer/rogue", "did:atp:rogue.example:issuers:trust")
+PAIRWISE_SEGMENT = "p_" + hashlib.sha256((LABEL_PREFIX + "pairwise").encode("utf-8")).digest()[:16].hex()
+PAIRWISE = Issuer("issuer/authority", f"did:atp:authority.example:{PAIRWISE_SEGMENT}")
 
 REVOCATION_URL = "https://authority.example/status/revocation/1"
 SUSPENSION_URL = "https://authority.example/status/suspension/1"
@@ -319,20 +322,25 @@ def trust_credential(issuer=AUTHORITY, **changes):
     return doc
 
 
-def status_list(url, purpose, set_indexes=(), issuer=AUTHORITY, valid_from=VALID_FROM):
-    return {
+def status_list(url, purpose, set_indexes=(), issuer=AUTHORITY, valid_from=VALID_FROM, valid_until=LIST_VALID_UNTIL):
+    """valid_until=None leaves the member out."""
+    doc = {
         "@context": [VC_CONTEXT, dict(ATP_TERM)],
         "id": url,
         "type": ["VerifiableCredential", "BitstringStatusListCredential"],
         "issuer": issuer.did,
         "validFrom": valid_from,
+        "validUntil": valid_until,
         "credentialSubject": {"id": f"{url}#list", "type": "BitstringStatusList", "statusPurpose": purpose,
                               "encodedList": bitstring(set_indexes)},
     }
+    if valid_until is None:
+        del doc["validUntil"]
+    return doc
 
 
-def signed_list(url, purpose, set_indexes=(), issuer=AUTHORITY, valid_from=VALID_FROM):
-    return secure(status_list(url, purpose, set_indexes, issuer, valid_from), TYP_LIST, issuer)
+def signed_list(url, purpose, set_indexes=(), issuer=AUTHORITY, valid_from=VALID_FROM, valid_until=LIST_VALID_UNTIL):
+    return secure(status_list(url, purpose, set_indexes, issuer, valid_from, valid_until), TYP_LIST, issuer)
 
 
 # ─────────────────────────────────── the case table ───────────────────────────────────
@@ -349,10 +357,12 @@ CASES = []
 
 
 def case(cid, group, title, expected, requirements, credential=None, lists=None, did_override=None,
-         raw_text=None, join_signature_parts=False, verify_as="trust-credential", note=None):
+         raw_text=None, join_signature_parts=False, verify_as="trust-credential", note=None, recorded=None):
+    """recorded: list id -> the greatest validFrom the verifier has already accepted for it."""
     CASES.append(dict(id=cid, group=group, title=title, expected=expected, requirements=requirements,
                       credential=credential, lists=lists or {}, did_override=did_override, raw_text=raw_text,
-                      join_signature_parts=join_signature_parts, verify_as=verify_as, note=note))
+                      join_signature_parts=join_signature_parts, verify_as=verify_as, note=note,
+                      recorded=recorded or {}))
 
 
 def did_doc_without(issuer, relationship_member):
@@ -380,27 +390,27 @@ def build_cases():
          ["credential-securing.1"], {k: v for k, v in P1.items() if k != JWS_PROPERTY})
     classical = trust_credential()
     case("B1b", "mechanisms", "Classical-only credential: no ML-DSA attachment, fresh valid Ed25519 proof", "REJECT",
-         ["credential-securing.1", "credential-securing.21"], {**classical, "proof": make_proof(classical, AUTHORITY)})
+         ["credential-securing.1", "credential-securing.23"], {**classical, "proof": make_proof(classical, AUTHORITY)})
     case("B1c", "mechanisms", "Ed25519 Data Integrity proof deleted; ML-DSA attachment present", "REJECT",
          ["credential-securing.1"], {k: v for k, v in P1.items() if k != "proof"})
     changed = copy.deepcopy(P1)
     changed["credentialSubject"]["trustLevel"] = "enterprise"
     case("B2", "mechanisms", "Content changed (trustLevel verified -> enterprise); nothing re-signed", "REJECT",
-         ["credential-securing.18", "trust-credential.4"], changed)
+         ["credential-securing.20", "trust-credential.4"], changed)
     weaker = trust_credential()
     weaker["atp:securingProfile"] = "classical-only"
     case("B1d", "mechanisms", "In-document property claims a classical-only profile; valid Ed25519 proof, no attachment",
-         "REJECT", ["credential-securing.21"], {**weaker, "proof": make_proof(weaker, AUTHORITY)})
+         "REJECT", ["credential-securing.23"], {**weaker, "proof": make_proof(weaker, AUTHORITY)})
 
     # ── key authorization and binding ──
     case("B3a", "keys", "Ed25519 key no longer in the issuer's assertionMethod", "REJECT",
-         ["credential-securing.16", "credential-securing.17"], P1, did_override=did_doc_without(AUTHORITY, AUTHORITY.ed_method))
+         ["credential-securing.18", "credential-securing.19"], P1, did_override=did_doc_without(AUTHORITY, AUTHORITY.ed_method))
     case("B3b", "keys", "ML-DSA-65 key no longer in the issuer's assertionMethod", "REJECT",
-         ["credential-securing.16", "credential-securing.17"], P1, did_override=did_doc_without(AUTHORITY, AUTHORITY.pq_method))
+         ["credential-securing.18", "credential-securing.19"], P1, did_override=did_doc_without(AUTHORITY, AUTHORITY.pq_method))
     foreign = trust_credential()
     foreign_doc = {**foreign, JWS_PROPERTY: make_jws(foreign, ROGUE, TYP_TRUST)}
     case("B3c", "keys", "Credential names the issuer, but both signatures and both key ids belong to another DID", "REJECT",
-         ["credential-securing.11", "credential-securing.19"], {**foreign_doc, "proof": make_proof(foreign_doc, ROGUE)})
+         ["credential-securing.13", "credential-securing.21"], {**foreign_doc, "proof": make_proof(foreign_doc, ROGUE)})
 
     def injected(ed_owner, pq_owner):
         """DID Document under the issuer's id that lists other keys, and a credential signed with them."""
@@ -421,31 +431,31 @@ def build_cases():
 
     cred, doc = injected(ROGUE, ROGUE)
     case("B3d", "keys", "Rogue key pair listed in a DID Document under the issuer's own id", "REJECT",
-         ["credential-securing.14"], cred, did_override=doc)
+         ["credential-securing.16"], cred, did_override=doc)
     cred, doc = injected(AUTHORITY, ROGUE)
     case("B3e", "keys", "Genuine Ed25519 key, rogue ML-DSA-65 key listed under the issuer's id", "REJECT",
-         ["credential-securing.14"], cred, did_override=doc)
+         ["credential-securing.16"], cred, did_override=doc)
     cred, doc = injected(ROGUE, AUTHORITY)
     case("B3f", "keys", "Genuine ML-DSA-65 key, rogue Ed25519 key listed under the issuer's id", "REJECT",
-         ["credential-securing.14"], cred, did_override=doc)
+         ["credential-securing.16"], cred, did_override=doc)
     controlled = AUTHORITY.did_document()
     controlled["verificationMethod"][0]["controller"] = OTHER.did
     case("B3g", "keys", "Ed25519 verification method is controlled by another DID", "REJECT",
-         ["credential-securing.16"], P1, did_override=controlled)
+         ["credential-securing.18"], P1, did_override=controlled)
     controlled = AUTHORITY.did_document()
     controlled["verificationMethod"][1]["controller"] = OTHER.did
     case("B3h", "keys", "ML-DSA-65 verification method is controlled by another DID", "REJECT",
-         ["credential-securing.16"], P1, did_override=controlled)
-    case("B3i", "keys", "Issuer DID cannot be resolved", "REJECT", ["credential-securing.17"], P1, did_override="unresolvable")
+         ["credential-securing.18"], P1, did_override=controlled)
+    case("B3i", "keys", "Issuer DID cannot be resolved", "REJECT", ["credential-securing.19"], P1, did_override="unresolvable")
     multibase = AUTHORITY.did_document()
     del multibase["verificationMethod"][0]["publicKeyJwk"]
     multibase["verificationMethod"][0]["publicKeyMultibase"] = "z" + base58btc(b"\xed\x01" + AUTHORITY.ed_public)
     case("B3j", "keys", "Ed25519 key published as publicKeyMultibase instead of an OKP JWK", "REJECT",
-         ["credential-securing.12"], P1, did_override=multibase)
+         ["credential-securing.14"], P1, did_override=multibase)
     not_akp = AUTHORITY.did_document()
     not_akp["verificationMethod"][1]["publicKeyJwk"] = {"kty": "OKP", "crv": "ML-DSA-65", "x": b64u(AUTHORITY.pq_public)}
     case("B3k", "keys", "ML-DSA-65 key published in a JWK form that is not the RFC 9964 AKP form", "REJECT",
-         ["credential-securing.13"], P1, did_override=not_akp)
+         ["credential-securing.15"], P1, did_override=not_akp)
 
     # ── order and independent re-signing ──
     unsecured = trust_credential()
@@ -455,11 +465,11 @@ def build_cases():
     edited = copy.deepcopy(P1)
     edited["credentialSubject"]["trustLevel"] = "enterprise"
     case("B5", "order", "Content changed and re-signed with Ed25519; original ML-DSA-65 signature kept", "REJECT",
-         ["credential-securing.18", "credential-securing.19"], resigned(edited))
+         ["credential-securing.20", "credential-securing.21"], resigned(edited))
     edited_unsecured = trust_credential()
     edited_unsecured["credentialSubject"] = {**edited_unsecured["credentialSubject"], "trustLevel": "enterprise"}
     case("B5r", "order", "Content changed and re-signed with ML-DSA-65; original Ed25519 proof kept", "REJECT",
-         ["credential-securing.18", "credential-securing.19"],
+         ["credential-securing.20", "credential-securing.21"],
          {**edited_unsecured, JWS_PROPERTY: make_jws(edited_unsecured, AUTHORITY, TYP_TRUST), "proof": P1["proof"]})
 
     # ── JWS header ──
@@ -469,13 +479,13 @@ def build_cases():
         return {**d, "proof": make_proof(d, AUTHORITY)}
 
     base_header = {"alg": "ML-DSA-65", "b64": False, "crit": ["b64"], "kid": AUTHORITY.pq_method, "typ": TYP_TRUST}
-    case("H1", "header", "Header alg says ML-DSA-44", "REJECT", ["credential-securing.2", "credential-securing.9"],
+    case("H1", "header", "Header alg says ML-DSA-44", "REJECT", ["credential-securing.2", "credential-securing.11"],
          with_header({**base_header, "alg": "ML-DSA-44"}))
     attached = with_header({**base_header, "b64": True}, mode="attached")
     parts = attached[JWS_PROPERTY].split(".")
     stored = {k: v for k, v in attached.items() if k != JWS_PROPERTY}
     stored["atp:hybridSignatureParts"] = parts
-    case("H2", "header", "Attached, base64url-encoded payload", "REJECT", ["credential-securing.8", "credential-securing.9"],
+    case("H2", "header", "Attached, base64url-encoded payload", "REJECT", ["credential-securing.8", "credential-securing.11"],
          stored, join_signature_parts=True,
          note="Stored as atp:hybridSignatureParts because secret scanners read header.payload.signature as a leaked token. "
               "Join the three parts with '.' and name the member atp:hybridSignature before verifying. "
@@ -483,48 +493,86 @@ def build_cases():
     case("H2b", "header", "Detached, but b64 and crit are omitted from the header", "REJECT", ["credential-securing.6"],
          with_header({"alg": "ML-DSA-65", "kid": AUTHORITY.pq_method, "typ": TYP_TRUST}, mode="detached-standard"))
     case("H3", "header", "Header carries a jwk parameter holding another party's key, and that key signed", "REJECT",
-         ["credential-securing.8"], with_header({**base_header, "jwk": ROGUE.pq_jwk}, signer=ROGUE))
+         ["credential-securing.9", "credential-securing.10", "credential-securing.11"],
+         with_header({**base_header, "jwk": ROGUE.pq_jwk}, signer=ROGUE))
     case("H4", "header", "Status-list typ used on a Trust Credential (both signatures valid)", "REJECT",
-         ["credential-securing.7", "credential-securing.9"], with_header({**base_header, "typ": TYP_LIST}))
-    case("H5", "header", "Unrecognized critical parameter", "REJECT", ["credential-securing.8", "credential-securing.9"],
+         ["credential-securing.7", "credential-securing.11"], with_header({**base_header, "typ": TYP_LIST}))
+    case("H5", "header", "Unrecognized critical parameter", "REJECT", ["credential-securing.9", "credential-securing.11"],
          with_header({**base_header, "crit": ["b64", "exp"], "exp": 1900000000}))
     case("H6", "header", "Extra non-critical header member", "REJECT", ["credential-securing.6"],
          with_header({**base_header, "x-note": "extra"}))
+    case("H7", "header", "Header carries a jku parameter (signed with the issuer's own key)", "REJECT",
+         ["credential-securing.9", "credential-securing.10", "credential-securing.11"],
+         with_header({**base_header, "jku": "https://rogue.example/keys.json"}))
+    case("H8", "header", "Header carries an x5c parameter (signed with the issuer's own key)", "REJECT",
+         ["credential-securing.9", "credential-securing.11"],
+         with_header({**base_header, "x5c": [base64.b64encode(ROGUE.pq_public).decode("ascii")]}),
+         note="The x5c value is not a certificate. The parameter is prohibited whatever it holds.")
+    case("H9", "header", "Header carries an x5u parameter (signed with the issuer's own key)", "REJECT",
+         ["credential-securing.9", "credential-securing.10", "credential-securing.11"],
+         with_header({**base_header, "x5u": "https://rogue.example/cert.pem"}))
 
     # ── substitution ──
     other_credential = trust_credential(id="urn:uuid:22222222-2222-4222-8222-222222222222")
     graft = {**other_credential, JWS_PROPERTY: P1[JWS_PROPERTY]}
     case("S1", "substitution", "ML-DSA signature from one credential placed on another from the same issuer; Ed25519 re-signed",
-         "REJECT", ["credential-securing.19", "credential-securing.20"], {**graft, "proof": make_proof(graft, AUTHORITY)})
+         "REJECT", ["credential-securing.21", "credential-securing.22"], {**graft, "proof": make_proof(graft, AUTHORITY)})
     case("S2", "substitution", "JWS kid points at the issuer's Ed25519 method", "REJECT",
-         ["credential-securing.9", "credential-securing.20"], with_header({**base_header, "kid": AUTHORITY.ed_method}))
+         ["credential-securing.11", "credential-securing.22"], with_header({**base_header, "kid": AUTHORITY.ed_method}))
     case("S3", "substitution", "Data Integrity verificationMethod points at the issuer's ML-DSA-65 method", "REJECT",
-         ["credential-securing.11"], resigned(P1, verificationMethod=AUTHORITY.pq_method))
+         ["credential-securing.13"], resigned(P1, verificationMethod=AUTHORITY.pq_method))
 
     # ── Data Integrity proof configuration ──
     case("X1", "proof", "Proof names a different cryptosuite (Ed25519 signature valid over that configuration)", "REJECT",
-         ["credential-securing.10"], resigned(P1, cryptosuite="eddsa-rdfc-2022"))
+         ["credential-securing.12"], resigned(P1, cryptosuite="eddsa-rdfc-2022"))
     case("X2", "proof", "Proof purpose is authentication (Ed25519 signature valid over that configuration)", "REJECT",
-         ["credential-securing.10"], resigned(P1, proofPurpose="authentication"))
+         ["credential-securing.12"], resigned(P1, proofPurpose="authentication"))
+    as_set = copy.deepcopy(P1)
+    as_set["proof"] = [as_set["proof"]]
+    case("X3", "proof", "proof supplied as a one-element array", "REJECT",
+         ["credential-securing.26", "credential-securing.27"], as_set,
+         note="Gap probe G3 in the build of this set from the draft at 374122f.")
+    text = json.dumps(P1, ensure_ascii=False, indent=2)
+    marker = '"trustLevel": "verified"'
+    if text.count(marker) != 1:
+        raise RuntimeError("cannot place the duplicate member")
+    case("X4", "proof", "Duplicate member name in the JSON text (trustLevel appears twice; signed over the last value)",
+         "REJECT", ["credential-securing.24", "credential-securing.25"],
+         raw_text=text.replace(marker, '"trustLevel": "enterprise",\n    ' + marker),
+         note="Gap probe G4 in the build of this set from the draft at 374122f. Present this file as text: "
+              "most JSON parsers silently drop one of the two members.")
+    dup_unsecured = trust_credential()
+    dup_header_text = ('{"alg":"ML-DSA-65","b64":false,"crit":["b64"],"kid":' + json.dumps(AUTHORITY.pq_method) +
+                       ',"typ":' + json.dumps(TYP_LIST) + ',"typ":' + json.dumps(TYP_TRUST) + '}')
+    dup_header_b64 = b64u(dup_header_text.encode("utf-8"))
+    dup_signature = AUTHORITY.sign_pq(dup_header_b64.encode("ascii") + b"." + jcs(dup_unsecured).encode("utf-8"))
+    dup_doc = {**dup_unsecured, JWS_PROPERTY: f"{dup_header_b64}..{b64u(dup_signature)}"}
+    case("X5", "proof", "Duplicate member name in the JWS protected header (typ twice; the last one is the Trust Credential typ)",
+         "REJECT", ["credential-securing.24"], {**dup_doc, "proof": make_proof(dup_doc, AUTHORITY)},
+         note="Both signatures are valid. A parser that keeps the lexically last member, as RFC 7515 permits, "
+              "would read the correct typ and accept.")
 
     # ── issuer and validity ──
     root_did = "did:atp:authority.example"
     root_unsecured = trust_credential(issuer=root_did)
     root_header = {**base_header, "kid": f"{root_did}#pq1_{AUTHORITY.pq1}"}
     root_doc = {**root_unsecured, JWS_PROPERTY: make_jws(root_unsecured, AUTHORITY, TYP_TRUST, header=root_header)}
-    case("D1", "issuer", "Root-type did:atp issuer without key fingerprints", "REJECT", ["credential-securing.15"],
+    case("D1", "issuer", "Root-type did:atp issuer without key fingerprints", "REJECT", ["credential-securing.17"],
          {**root_doc, "proof": make_proof(root_doc, AUTHORITY, verificationMethod=f"{root_did}#e1_{AUTHORITY.e1}")})
     other_unsecured = trust_credential(issuer=OTHER, credentialStatus=default_status(OTHER_REVOCATION_URL, OTHER_SUSPENSION_URL))
     case("D2", "issuer", "Hybrid-valid credential from an issuer that is not authorized to issue AtpTrustCredential", "REJECT",
-         ["credential-securing.22", "trust-credential.4", "trust-credential.5"], secure(other_unsecured, TYP_TRUST, OTHER),
+         ["credential-securing.28", "trust-credential.4", "trust-credential.5"], secure(other_unsecured, TYP_TRUST, OTHER),
          lists={OTHER_REVOCATION_URL: signed_list(OTHER_REVOCATION_URL, "revocation", issuer=OTHER),
                 OTHER_SUSPENSION_URL: signed_list(OTHER_SUSPENSION_URL, "suspension", issuer=OTHER)})
     case("D3", "issuer", "Expired credential (validUntil before the verification clock)", "REJECT", ["trust-credential.4"],
          secure(trust_credential(validUntil="2026-12-02T00:00:00Z"), TYP_TRUST, AUTHORITY))
     case("D4", "issuer", "Credential carries no expiry member", "REJECT", ["trust-credential.3"],
-         secure(trust_credential(validUntil=None), TYP_TRUST, AUTHORITY),
-         note="The draft at the pinned commit names the member expirationDate; these fixtures use validUntil, "
-              "the correction proposed in w3c-cg/atp pull request 11. This case carries neither.")
+         secure(trust_credential(validUntil=None), TYP_TRUST, AUTHORITY))
+    case("D5", "issuer", "Pairwise did:atp issuer (p_ segment) with both fingerprints and a resolvable DID Document", "REJECT",
+         ["credential-securing.17"], secure(trust_credential(issuer=PAIRWISE), TYP_TRUST, PAIRWISE),
+         did_override=PAIRWISE.did_document(),
+         note="Same keys as the authorized issuer, under a pairwise identifier. The status entries point at the "
+              "authorized issuer's lists.")
 
     # ── credential content ──
     case("C1", "content", "type lacks AtpTrustCredential (both signatures valid)", "REJECT", ["trust-credential.1"],
@@ -541,26 +589,46 @@ def build_cases():
 
     # ── status lists: securing and issuer ──
     case("T1", "status", "Revocation list is hybrid-valid but issued by a different issuer", "REJECT",
-         ["credential-securing.20", "credential-securing.23"], P1,
+         ["credential-securing.22", "credential-securing.29"], P1,
          lists={REVOCATION_URL: signed_list(REVOCATION_URL, "revocation", issuer=OTHER)})
     plain = status_list(REVOCATION_URL, "revocation")
     case("T2", "status", "Classical-only revocation list (a generic Bitstring Status List processor would accept it)", "REJECT",
-         ["credential-securing.1", "credential-securing.21", "credential-securing.24"], P1,
+         ["credential-securing.1", "credential-securing.23", "credential-securing.34"], P1,
          lists={REVOCATION_URL: {**plain, "proof": make_proof(plain, AUTHORITY)}})
     revoked_list = signed_list(REVOCATION_URL, "revocation", [REVOCATION_INDEX])
     cleared = copy.deepcopy(revoked_list)
     cleared["credentialSubject"]["encodedList"] = bitstring([])
     case("T3", "status", "Credential is revoked; the served list was edited to clear the bit and not re-signed", "REJECT",
-         ["credential-securing.24"], P1, lists={REVOCATION_URL: cleared})
+         ["credential-securing.34"], P1, lists={REVOCATION_URL: cleared})
     case("T4", "status", "Revocation bit set in a valid current list", "REJECT", ["trust-credential.4", "trust-credential.9"],
          P1, lists={REVOCATION_URL: revoked_list})
     case("T5", "status", "Revocation list cannot be fetched", "REJECT", ["trust-credential.9"], P1, lists={REVOCATION_URL: None})
     case("T6", "status", "Bit cleared and list re-signed with Ed25519 only; original ML-DSA-65 signature kept", "REJECT",
-         ["credential-securing.24"], P1, lists={REVOCATION_URL: resigned(cleared)})
+         ["credential-securing.34"], P1, lists={REVOCATION_URL: resigned(cleared)})
     wrong_typ_unsecured = status_list(REVOCATION_URL, "revocation")
     wrong_typ = {**wrong_typ_unsecured, JWS_PROPERTY: make_jws(wrong_typ_unsecured, AUTHORITY, TYP_TRUST)}
     case("T7", "status", "Revocation list signed with the Trust Credential typ", "REJECT", ["credential-securing.7"], P1,
          lists={REVOCATION_URL: {**wrong_typ, "proof": make_proof(wrong_typ, AUTHORITY)}})
+    case("T8", "status", "Revocation list is hybrid-valid but carries no validUntil", "REJECT", ["credential-securing.30"], P1,
+         lists={REVOCATION_URL: signed_list(REVOCATION_URL, "revocation", valid_until=None)})
+    case("T9", "status", "Revocation list is hybrid-valid but its validUntil has passed", "REJECT", ["credential-securing.30"], P1,
+         lists={REVOCATION_URL: signed_list(REVOCATION_URL, "revocation", valid_from="2026-11-20T00:00:00Z",
+                                            valid_until="2026-12-02T00:00:00Z")})
+    case("T10", "status", "Revocation list is genuine and unexpired, but older than the validFrom already recorded for its id",
+         "REJECT", ["credential-securing.31"], P1,
+         lists={REVOCATION_URL: signed_list(REVOCATION_URL, "revocation", valid_from="2026-11-20T00:00:00Z")},
+         recorded={REVOCATION_URL: VALID_FROM},
+         note="Before verifying, record recordedStatusListValidFrom as the greatest validFrom already accepted for each "
+              "list id.")
+    case("T11", "status", "Served revocation list is genuine and unexpired, but its id names a different list from the same issuer",
+         "REJECT", ["credential-securing.32"], P1,
+         lists={REVOCATION_URL: signed_list("https://authority.example/status/revocation/2", "revocation")},
+         note="Served at the entry's statusListCredential URL. Same issuer, same purpose, bit clear, both signatures valid.")
+    case("T12", "status", "Revocation list is genuine but future-dated: its validFrom is a day after the verification clock",
+         "REJECT", ["credential-securing.33"], P1,
+         lists={REVOCATION_URL: signed_list(REVOCATION_URL, "revocation", valid_from="2026-12-04T00:00:00Z")},
+         note="Assumes a clock-skew tolerance under 24 hours; the draft leaves the value open. The verifier must also "
+              "leave its recorded validFrom for this list id unchanged.")
 
     # ── status entries: the two-entry rule ──
     case("N1", "status-entries", "Suspension bit set in a valid current list; revocation bit clear", "REJECT",
@@ -583,7 +651,7 @@ def build_cases():
     case("N7", "status-entries", "Suspension entry points at the revocation list", "REJECT", ["trust-credential.9"],
          secure(trust_credential(credentialStatus=crossed), TYP_TRUST, AUTHORITY))
     case("N8", "status-entries", "Suspension list is hybrid-valid but issued by a different issuer", "REJECT",
-         ["credential-securing.23"], P1, lists={SUSPENSION_URL: signed_list(SUSPENSION_URL, "suspension", issuer=OTHER)})
+         ["credential-securing.29"], P1, lists={SUSPENSION_URL: signed_list(SUSPENSION_URL, "suspension", issuer=OTHER)})
     suspension = status_entry("suspension", SUSPENSION_URL, SUSPENSION_INDEX)
     case("N9", "status-entries", "Suspension entry has no statusListIndex", "REJECT", ["trust-credential.8"],
          secure(trust_credential(credentialStatus=[single, {k: v for k, v in suspension.items() if k != "statusListIndex"}]),
@@ -600,30 +668,20 @@ def build_cases():
          secure(trust_credential(credentialStatus=None), TYP_TRUST, AUTHORITY))
     plain = status_list(SUSPENSION_URL, "suspension")
     case("N14", "status-entries", "Classical-only suspension list", "REJECT",
-         ["credential-securing.1", "credential-securing.24"], P1,
+         ["credential-securing.1", "credential-securing.34"], P1,
          lists={SUSPENSION_URL: {**plain, "proof": make_proof(plain, AUTHORITY)}})
 
     # ── gap probes: the draft defines no outcome, or documents a limit ──
     older = signed_list(REVOCATION_URL, "revocation", [], valid_from="2026-11-20T00:00:00Z")
-    case("G1", "gap-probe", "Replay: the credential was revoked, but an older genuine list with the bit clear is served",
-         "UNDEFINED", [], P1, lists={REVOCATION_URL: older},
-         note="The draft at the pinned commit has no freshness rule for status lists.")
+    case("G1", "gap-probe", "Replay: an older genuine list with the bit clear, still within its validity, seen for the first time",
+         "ACCEPT", [], P1, lists={REVOCATION_URL: older},
+         note="The draft says its freshness rules narrow replay but do not prevent it: a verifier seeing a list for "
+              "the first time has no high-water mark. Both signatures verify and the list has not expired, so this is "
+              "accepted by the text. Compare T10, where a later validFrom has already been recorded.")
     case("G2", "gap-probe", "Proof metadata (created) rewritten and Ed25519 re-signed; content and ML-DSA signature untouched",
          "ACCEPT", [], resigned(P1, created="2026-12-02T09:00:00Z"),
          note="The draft says the proof configuration is protected classically only (credential-securing.5). "
               "Both signatures verify, so this is accepted by the text. It models a broken Ed25519.")
-    as_set = copy.deepcopy(P1)
-    as_set["proof"] = [as_set["proof"]]
-    case("G3", "gap-probe", "proof supplied as a one-element array", "UNDEFINED", [], as_set,
-         note="The draft describes one Data Integrity proof and does not address proof sets.")
-    text = json.dumps(P1, ensure_ascii=False, indent=2)
-    marker = '"trustLevel": "verified"'
-    if text.count(marker) != 1:
-        raise RuntimeError("cannot place the duplicate member")
-    case("G4", "gap-probe", "Duplicate member name in the JSON text (trustLevel appears twice; signed over the last value)",
-         "UNDEFINED", [], raw_text=text.replace(marker, '"trustLevel": "enterprise",\n    ' + marker),
-         note="The draft has no duplicate-name rule. RFC 8785 assumes I-JSON, which forbids duplicate names. "
-              "Present this file as text: most JSON parsers silently drop one of the two members.")
     third = default_status() + [status_entry("refresh", "https://authority.example/status/refresh/1", 9)]
     case("G5", "gap-probe", "Third status entry with another purpose beside the required two", "UNDEFINED", [],
          secure(trust_credential(credentialStatus=third), TYP_TRUST, AUTHORITY),
@@ -691,6 +749,8 @@ def main():
             entry["didDocument"] = "unresolvable"
         elif c["did_override"] is not None:
             entry["didDocument"] = put_shared("did-overrides", f"{c['id']}.json", dump(c["did_override"]))
+        if c["recorded"]:
+            entry["recordedStatusListValidFrom"] = c["recorded"]
         if c["note"]:
             entry["note"] = c["note"]
         manifest_cases.append(entry)
