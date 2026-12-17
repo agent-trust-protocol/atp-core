@@ -13,7 +13,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   ML-DSA-65 material is never accepted as ML-DSA-87 or the reverse.
 
 ### Fixed
-- **ATP CLI audit trail: three findings from an independent agent review (not released).**
+- **`@atpdeveloper/atp-cli` 0.3.0: protected paths hold when a project remaps a file tool.**
+  - In 0.2.0 and 0.2.1, a repository's `.atp/settings.json` could remap `Read`, `Write` or `Edit` to another category. Where that ranked stricter than the user's own policy it replaced it, and the check that protects ATP's own files and Claude Code settings files was skipped: a deny became an approval prompt.
+  - The check now runs for every file tool whatever a settings layer maps it to, and the deny is reported under the user's profile.
+  - No re-install is needed: the installed hook command does not change. Run `atp doctor` after upgrading.
+  - Test: E2C-SHIELD-008.
+- **ATP CLI audit trail: three findings from an independent agent review (`@atpdeveloper/atp-cli` 0.3.0).**
   A record with an undefined field no longer breaks verification of the whole
   trail (the hash now agrees with what is stored). A classical-only record whose
   Ed25519 key is not the one its `did:atp` names is rejected, and `--expect-did`
@@ -25,7 +30,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   decision at will. Tests: E2C-SHIELD-137 to 140.
 
 ### Changed
-- **ATP CLI: the audit trail is signed with Ed25519 and ML-DSA-65 (not released).**
+- **ATP CLI: the audit trail is signed with Ed25519 and ML-DSA-65 (`@atpdeveloper/atp-cli` 0.3.0).**
   Each record written under an identity that holds an ML-DSA-65 key now carries
   two signatures over the same hash, and a `sigAlg` field inside the hashed
   record naming them. `atp audit verify` requires both, requires both keys to be
