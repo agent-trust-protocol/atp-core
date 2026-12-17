@@ -143,7 +143,7 @@ async function limitedService(blocks) {
   assert.equal(spawnSync(process.execPath, [BIN, 'identity', 'create'], { env, stdio: 'ignore' }).status, 0);
   const socket = join(root, 'atpd.sock');
   // The limit is set by the shell and inherited by the service; nothing here needs root.
-  const child = spawn('/bin/sh', ['-c', `ulimit -f ${blocks} && exec "$0" "$@"`, process.execPath, BIN, 'service', 'run', '--socket', socket], { env, stdio: ['ignore', 'ignore', 'pipe'] });
+  const child = spawn('/bin/sh', ['-c', 'ulimit -f "$0" && exec "$@"', String(blocks), process.execPath, BIN, 'service', 'run', '--socket', socket], { env, stdio: ['ignore', 'ignore', 'pipe'] });
   let err = '';
   child.stderr.setEncoding('utf8');
   await new Promise((resolve, reject) => {

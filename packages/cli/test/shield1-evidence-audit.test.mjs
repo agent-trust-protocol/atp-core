@@ -3,15 +3,13 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { appendFileSync, chmodSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import { CryptoUtils, DidAtp } from 'atp-sdk';
 import { recordDecision, verifyAudit } from '../src/audit.mjs';
-import { decideClaude, managedSettingsFile } from '../src/guard-claude.mjs';
 import { createIdentity } from '../src/identity.mjs';
-import { composeSettings } from '../src/settings.mjs';
 import { groupCompanions, planInstall, unitText } from '../src/service/install.mjs';
 import { serviceLayout } from '../src/service/layout.mjs';
 
