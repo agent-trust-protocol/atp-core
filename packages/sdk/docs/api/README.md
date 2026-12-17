@@ -560,7 +560,7 @@ Exports audit data.
 
 ##### `getBlockchainAnchor(eventId)`
 
-Gets blockchain anchor for an event.
+Deprecated. No ATP service implements this endpoint, so the call fails. External (blockchain) anchoring is not implemented.
 
 **Parameters:**
 - `eventId: string` - Event ID

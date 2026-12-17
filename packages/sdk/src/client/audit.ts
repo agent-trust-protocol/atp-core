@@ -193,6 +193,8 @@ export class AuditClient extends BaseClient {
 
   /**
    * Get blockchain anchor for an event
+   * @deprecated No ATP service implements `/audit/blockchain/anchor`, so this call fails.
+   * External (blockchain) anchoring is not implemented.
    */
   async getBlockchainAnchor(eventId: string): Promise<ATPResponse<BlockchainAnchor>> {
     return this.get(`/audit/blockchain/anchor/${encodeURIComponent(eventId)}`);
@@ -200,6 +202,8 @@ export class AuditClient extends BaseClient {
 
   /**
    * Verify blockchain anchor
+   * @deprecated No ATP service implements `/audit/blockchain/verify`, so this call fails.
+   * External (blockchain) anchoring is not implemented.
    */
   async verifyBlockchainAnchor(anchor: BlockchainAnchor): Promise<ATPResponse<{
     valid: boolean;

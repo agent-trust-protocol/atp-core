@@ -182,7 +182,7 @@ app.post('/secure/certificates/issue', async (req, res) => {
     const authContext = (req as any).authContext;
 
     // Verify user has permission to issue certificates
-    if (!authContext.capabilities.includes('issue-certificates')) {
+    if (!(authContext.capabilities ?? []).includes('issue-certificates')) {
       return res.status(403).json({
         success: false,
         error: 'Insufficient permissions to issue certificates',
@@ -216,7 +216,7 @@ app.post('/secure/certificates/revoke', async (req, res) => {
     const authContext = (req as any).authContext;
 
     // Verify user has permission to revoke certificates
-    if (!authContext.capabilities.includes('revoke-certificates')) {
+    if (!(authContext.capabilities ?? []).includes('revoke-certificates')) {
       return res.status(403).json({
         success: false,
         error: 'Insufficient permissions to revoke certificates',

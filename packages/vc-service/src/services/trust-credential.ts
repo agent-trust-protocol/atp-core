@@ -49,8 +49,19 @@ export const DEFAULT_TRUST_CREDENTIAL_TTL_SECONDS = 90 * 24 * 60 * 60;
 /** Default tolerance for a `validFrom` slightly ahead of the verifier's clock. */
 export const DEFAULT_NOT_BEFORE_SKEW_SECONDS = 60;
 
-/** Default lifetime of a status list issued by this service. */
-export const DEFAULT_STATUS_LIST_TTL_SECONDS = 24 * 60 * 60;
+/**
+ * Default lifetime of a status list issued by this service: 10 minutes.
+ *
+ * This bounds the replay window. The draft sets no freshness rule, so a relying
+ * party on the draft's defaults accepts any genuine list until its `validUntil`.
+ * An old list with a bit still clear can hide a revocation or suspension for as
+ * long as it stays valid. The hybrid trust endpoints re-sign at half this
+ * lifetime, so a served list is never more than 5 minutes old.
+ */
+export const DEFAULT_STATUS_LIST_TTL_SECONDS = 10 * 60;
+/** Bounds for a configured status-list lifetime (ATP_TRUST_STATUS_LIST_TTL_SECONDS). */
+export const MIN_STATUS_LIST_TTL_SECONDS = 60;
+export const MAX_STATUS_LIST_TTL_SECONDS = 24 * 60 * 60;
 
 export const ATP_TRUST_CREDENTIAL_SCHEMA: CredentialSchema = {
   id: 'atp:schema:trust-credential:v1',

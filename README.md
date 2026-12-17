@@ -68,6 +68,40 @@ Starting a project? Use `create-atp-agent`. Adding ATP to an existing Node.js pr
 
 The OpenClaw adapter (`@atpdevelopment/openclaw-atp`) is deprecated and archived in `archive/openclaw-atp`. Use the SDK and canonical packages as the starting point for new integrations; [`atp-hermes-hook`](packages/hermes-hook/README.md) enforces ATP profiles at Hermes Agent's tool boundary.
 
+## Try a policy decision in Python
+
+In an empty directory, create and activate a virtual environment with Python 3.9 or newer.
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install agent-trust-protocol
+```
+
+In Windows PowerShell, use `py -m venv .venv` and `.venv\Scripts\Activate.ps1` for the first two commands.
+
+Save this as `check_tool.py` and run `python check_tool.py`.
+
+```python
+from atp_profiles import BUILTIN_PROFILES, evaluate_action_with_profile
+
+profile = BUILTIN_PROFILES["safe-default"]
+for tool, category in (("read_file", "filesystem"), ("custom_tool", "unmapped")):
+    result = evaluate_action_with_profile(
+        profile, {"actionType": category, "state": "executing"}
+    )
+    print(f"{tool}: {result.decision}")
+```
+
+Expected output:
+
+```text
+read_file: allow
+custom_tool: deny
+```
+
+The example evaluates two requests locally without executing either tool. In an integration, your runtime must enforce the decision. See the [Python Profiles guide](packages/atp-profiles-python/README.md) for the approval outcome and runtime boundaries.
+
 ## See a protected action work
 
 [Run the local action-boundary demo](examples/action-boundary/README.md): a permitted read runs, an approval-required callback stays blocked, and completing the session blocks further reads. It uses the published profile evaluator and needs no hosted ATP service or model API key.

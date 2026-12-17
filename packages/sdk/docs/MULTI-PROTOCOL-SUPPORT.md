@@ -249,11 +249,12 @@ trust through the ATP trust service for the decision that actually gates an acti
 
 ### Audit Trail
 
-All events are recorded in an immutable audit trail with:
-- **Cryptographic hashing**: Chain of events
-- **Blockchain anchoring**: Optional verification
-- **IPFS storage**: Distributed permanence
-- **Tamper detection**: Automatic integrity checks
+All events are recorded in a hash-chained audit trail with:
+- **Cryptographic hashing**: each event carries the hash of the one before it
+- **IPFS copy**: optional, when the audit service is configured with an IPFS node
+- **Tamper detection**: integrity checks detect an edited or removed event in the middle of the chain
+
+External (blockchain) anchoring is not implemented.
 
 ## API Reference
 

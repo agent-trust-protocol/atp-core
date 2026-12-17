@@ -100,11 +100,18 @@ export interface PairwiseDIDRegistrationRequest {
   /** Hex-encoded 1952-byte ML-DSA-65 public key, derived client-side for this peer. */
   mlDsa65PublicKey: string;
   /**
-   * Hex-encoded signature over the recomputed did:atp identifier, proving
-   * control of the private key(s) matching the submitted public keys. Either
-   * an Ed25519 (64-byte) or ML-DSA-65 (3309-byte) signature is accepted.
+   * Hex-encoded signature over the recomputed did:atp identifier (its UTF-8
+   * bytes). Clients send the Ed25519 (64-byte) signature here and the
+   * ML-DSA-65 one in `pqProof`; the service accepts the two in either field.
    */
   proof: string;
+  /**
+   * Hex-encoded ML-DSA-65 (3309-byte) signature over the same DID string,
+   * proving possession of the submitted ML-DSA-65 key. Required unless the
+   * deployment sets ATP_PAIRWISE_PQ_PROOF=optional. Any proof that is sent
+   * must verify, whatever the setting.
+   */
+  pqProof?: string;
   /** Optional resolution domain; defaults to ATP_DID_DOMAIN. */
   domain?: string;
   services?: Service[];
