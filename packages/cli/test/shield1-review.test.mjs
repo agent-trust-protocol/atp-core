@@ -10,6 +10,7 @@ import test from 'node:test';
 import { runClaudeHook } from '../src/hook.mjs';
 import { callService, hookContext } from '../src/service/client.mjs';
 import { readServiceConfig } from '../src/service/layout.mjs';
+import { createIdentity } from '../src/identity.mjs';
 import { startService } from '../src/service/server.mjs';
 
 const sink = () => { const chunks = []; return { write: (c) => { chunks.push(String(c)); return true; }, text: () => chunks.join('') }; };
@@ -61,6 +62,7 @@ test('E2C-SHIELD-128: each record names the account whose socket the request arr
   const a = join(root, 'a.sock'); const b = join(root, 'b.sock');
   try {
     await withEnv({ ATP_HOME: serviceHome, CLAUDE_CONFIG_DIR: join(root, 'claude') }, async () => {
+      await createIdentity({}); // the service refuses to start without a signing identity
       const service = await startService({ sockets: [{ path: a, uid: 4101 }, { path: b, uid: 4102 }], socketMode: 0o600, log: () => {} });
       try {
         const ask = (socket, id) => {

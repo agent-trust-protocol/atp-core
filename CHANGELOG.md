@@ -5,6 +5,30 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Fixed (attacker check of 2026-12-13, not released)
+- **ATP service: one account can no longer park connections.** At most 32
+  connections per socket, and the whole request line must arrive by a fixed
+  deadline, so dripping bytes does not hold a connection open.
+- **Audit records are bounded as a whole**, not only per string, and only
+  strings are stored for the tool and event names.
+- **`atp audit verify`**: a stored line must be exactly what the writer
+  produces (shadowed duplicate keys and added whitespace are refused); a
+  malformed line is one reported problem and never stops the rest of the trail
+  being checked; an unknown flag is an error. The service will not start with
+  an identity that lacks an ML-DSA-65 key. Tests: E2C-SHIELD-174 to 179.
+
+### Fixed (premortem of 2026-12-13, not released)
+- **ATP CLI: decision records say what was asked.** Each decision carries
+  `inputHash`, a SHA-256 over the canonical JSON of the tool input. The input
+  itself is not stored.
+- **ATP service: no decisions without a signing key.** The service refuses to
+  start without an identity and refuses to write an unsigned record; `atp audit
+  verify` rejects an unsigned record that claims the service wrote it and no
+  longer reports service custody from unsigned records.
+- **`atp audit verify` reads the trail as a stream**, so a trail larger than a
+  single string can hold no longer makes verification fail. Tests:
+  E2C-SHIELD-170 to 173.
+
 ### Added
 - **`atp-sdk` 6.1.0: ML-DSA-87 signing, verification and key generation.**
   `CryptoUtils.generateMlDsa87KeyPair`, `signMlDsa87`, `verifyMlDsa87` (FIPS 204,
@@ -13,6 +37,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   ML-DSA-65 material is never accepted as ML-DSA-87 or the reverse.
 
 ### Fixed
+- **ATP CLI (Shield service hardening, not released): an audit record is whole or absent, and the service socket is rate limited.**
+  A record is appended with one write on an append descriptor; a write that
+  fails or stores only part of the line (full disk, file-size limit) is cut
+  back out so the trail is exactly what it was, the caller gets an
+  `AuditAppendError`, and the decision is not given. A stored record is
+  flushed (fsync) before the answer leaves. If the cut itself fails, the
+  earlier torn-line handling still applies. Each service socket (one per
+  enrolled account) has its own token bucket (default burst 60, refill 20 per
+  second; `startService({ rateLimit })`). A request over the limit gets the
+  error answer `rate limited`, so the hook blocks; it is not decided and not
+  recorded one for one. Instead at most one `kind: "rate-limited"` record per
+  account per window (default 60 s) carries the number refused. Tests:
+  E2C-SHIELD-141 to 149.
 - **`@atpdeveloper/atp-cli` 0.3.0: protected paths hold when a project remaps a file tool.**
   - In 0.2.0 and 0.2.1, a repository's `.atp/settings.json` could remap `Read`, `Write` or `Edit` to another category. Where that ranked stricter than the user's own policy it replaced it, and the check that protects ATP's own files and Claude Code settings files was skipped: a deny became an approval prompt.
   - The check now runs for every file tool whatever a settings layer maps it to, and the deny is reported under the user's profile.
