@@ -38,12 +38,17 @@ export class MTLSService {
   }
 
   createHTTPSServer(app: any): https.Server {
-    const tlsOptions = {
+    const tlsOptions: https.ServerOptions = {
       ca: this.config.ca,
       cert: this.config.cert,
       key: this.config.key,
       requestCert: this.config.requestCert,
       rejectUnauthorized: this.config.rejectUnauthorized,
+      // TLS 1.3 has no renegotiation. TLS 1.2 renegotiation can change the client
+      // certificate on a socket that is already marked authorized (Node.js
+      // CVE-2026-143942, fixed in 22.24.0 / 24.24.0 / 26.15.0). This closes that
+      // route on any runtime, patched or not.
+      minVersion: 'TLSv1.3',
     };
 
     return https.createServer(tlsOptions, app);
@@ -52,8 +57,14 @@ export class MTLSService {
   extractClientCertificate(req: IncomingMessage): ClientCertificate | null {
     const socket = req.socket as TLSSocket;
     
-    if (!socket.authorized && this.config.rejectUnauthorized) {
-      console.warn('Client certificate not authorized:', socket.authorizationError);
+    // A certificate that did not chain to a configured CA never authenticates,
+    // whatever rejectUnauthorized says. rejectUnauthorized only decides whether
+    // the TLS handshake itself is refused; it must not turn an unverified
+    // certificate into an identity.
+    if (!socket.authorized) {
+      if (socket.authorizationError) {
+        console.warn('Client certificate not authorized:', socket.authorizationError);
+      }
       return null;
     }
 
@@ -384,7 +395,8 @@ export class MTLSService {
         cert: fs.readFileSync(config.cert, 'utf8'),
         key: fs.readFileSync(config.key, 'utf8'),
         requestCert: config.requestCert ?? true,
-        rejectUnauthorized: config.rejectUnauthorized ?? false,
+        // Fail closed: a config that omits the field verifies client certificates.
+        rejectUnauthorized: config.rejectUnauthorized ?? true,
       };
     } catch (error) {
       console.error('Failed to load TLS configuration:', error);

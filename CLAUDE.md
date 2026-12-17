@@ -120,7 +120,7 @@ The public website lives in the separate `atp-website` repository; this repo no 
 - `packages/shared`: Shared types, security primitives (nonce service, rate limiting), utilities.
 - `packages/identity-service`: DID-based agent identity management.
 - `packages/vc-service`: Verifiable credentials issuance and verification.
-- `packages/audit-logger`: Blockchain-anchored immutable audit trail.
+- `packages/audit-logger`: Hash-chained audit trail (HMAC-signed when a key is set). No external or blockchain anchoring.
 - `packages/permission-service`: RBAC with hierarchical role inheritance and multi-tenant support.
 - `packages/monitoring-service`: Real-time metrics and performance monitoring.
 - `archive/openclaw-atp`: **Deprecated** OpenClaw/NemoClaw adapter (`@atpdevelopment/openclaw-atp`), archived and no longer built, tested or published. Kept for reference only; do not extend it.
@@ -214,7 +214,7 @@ The package is archived and excluded from CI. To run its old unit tests locally:
 ## Core Business Logic Components
 
 1. **Policy Evaluation Engine** (importance: 95) — Complex trust policy evaluation incorporating agent trust levels, verifiable credentials, context-aware conditions, and custom obligation handling.
-2. **Blockchain Audit System** (importance: 90) — Immutable audit trail using blockchain principles, Merkle tree verification, and validator consensus anchoring.
+2. **Blockchain Audit System** (importance: 90) — In-process simulated chain (`shared/src/security/blockchain-audit.ts`) with Merkle proofs. Not anchored to any external ledger and not used by the audit service.
 3. **Zero Knowledge Proof System** (importance: 88) — Selective disclosure proofs, range proofs, Merkle tree membership, and Pedersen commitment scheme.
 4. **Advanced Rate Limiting** (importance: 85) — Multi-strategy rate limiting with distributed Redis support and exponential backoff.
 5. **RBAC System** (importance: 85) — Organization-scoped permissions with hierarchical role inheritance and fine-grained ACLs.

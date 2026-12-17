@@ -10,7 +10,7 @@
 # that layout (/app/packages/<name>) in both stages so those links resolve.
 # Build order follows the dependency chain: did-atp -> shared -> vc-service.
 
-FROM node:20-alpine AS build
+FROM node:24-alpine AS build
 WORKDIR /app
 
 COPY tsconfig.base.json tsconfig.json ./
@@ -34,7 +34,7 @@ RUN cd packages/vc-service && npm prune --omit=dev --ignore-scripts --no-audit -
  && cd ../shared && npm prune --omit=dev --ignore-scripts --no-audit --no-fund \
  && cd ../did-atp && npm prune --omit=dev --ignore-scripts --no-audit --no-fund
 
-FROM node:20-alpine AS production
+FROM node:24-alpine AS production
 ENV NODE_ENV=production
 WORKDIR /app
 

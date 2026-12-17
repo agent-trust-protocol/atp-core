@@ -13,7 +13,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   ML-DSA-65 material is never accepted as ML-DSA-87 or the reverse.
 
 ### Fixed
-- **ATP CLI audit trail: three findings from an independent agent review (not released).**
+- **`@atpdeveloper/atp-cli` 0.3.0: protected paths hold when a project remaps a file tool.**
+  - In 0.2.0 and 0.2.1, a repository's `.atp/settings.json` could remap `Read`, `Write` or `Edit` to another category. Where that ranked stricter than the user's own policy it replaced it, and the check that protects ATP's own files and Claude Code settings files was skipped: a deny became an approval prompt.
+  - The check now runs for every file tool whatever a settings layer maps it to, and the deny is reported under the user's profile.
+  - No re-install is needed: the installed hook command does not change. Run `atp doctor` after upgrading.
+  - Test: E2C-SHIELD-008.
+- **ATP CLI audit trail: three findings from an independent agent review (`@atpdeveloper/atp-cli` 0.3.0).**
   A record with an undefined field no longer breaks verification of the whole
   trail (the hash now agrees with what is stored). A classical-only record whose
   Ed25519 key is not the one its `did:atp` names is rejected, and `--expect-did`
@@ -25,7 +30,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   decision at will. Tests: E2C-SHIELD-137 to 140.
 
 ### Changed
-- **ATP CLI: the audit trail is signed with Ed25519 and ML-DSA-65 (not released).**
+- **ATP CLI: the audit trail is signed with Ed25519 and ML-DSA-65 (`@atpdeveloper/atp-cli` 0.3.0).**
   Each record written under an identity that holds an ML-DSA-65 key now carries
   two signatures over the same hash, and a `sigAlg` field inside the hashed
   record naming them. `atp audit verify` requires both, requires both keys to be
@@ -59,6 +64,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   - Without a service installed, the guard behaves as in 0.2.1. macOS and Windows are not supported yet.
 
 ### Security
+- **Pairwise DID registration requires proof of both keys (`identity-service`).**
+  `POST /identity/register-pairwise` now needs an Ed25519 signature and an ML-DSA-65 signature over the DID, the second in a new `pqProof` field. Before this, one Ed25519 proof was enough, so a registrant could bind an ML-DSA-65 key they did not hold. **Breaking for clients that send one proof:** set `ATP_PAIRWISE_PQ_PROOF=optional` to keep the single-proof behaviour while clients are updated. A proof that is sent must verify in either mode.
+- **Classical-only signatures are refused for identities that have a post-quantum key (`@atp/shared`, `rpc-gateway`).**
+  - `verifySignatureCompat` no longer accepts an Ed25519 signature when the signer also has an ML-DSA-65 key. The result carries `refused: 'classical-only'`. Legacy identities with only an Ed25519 key still verify.
+  - New `ATP_CLASSICAL_ONLY_SIGNATURES` setting: `deny-when-pq-key` (default), `deny`, or `allow` (the old behaviour, for migration). An unrecognised value is treated as `deny`.
+  - The RPC gateway now reads the ML-DSA-65 key from the agent's DID Document, so ML-DSA-65 proofs authenticate and the policy applies. A declared ML-DSA-65 key that does not decode fails authentication. **Behaviour change:** an agent whose DID Document lists an ML-DSA-65 key must sign gateway authentication with it, or the deployment must set `allow`.
+  - Pairwise DID registration keeps accepting an Ed25519 proof unless the setting is present, because its contract carries one proof. It does not yet prove possession of the submitted ML-DSA-65 key.
+  - Removed `ATPEncryptionService.performKeyExchange`, `encryptE2E`, `decryptE2E` and the `E2EEncryptedMessage` / `KeyExchangeData` types. The "key exchange" XORed a private key with a public key; it was not a key exchange and had no callers in this repository.
 - **`@atpdeveloper/atp-cli` 0.2.1: environment isolation for the Claude Code guard (GHSA-8rxf-fx57-g737).**
   - In 0.2.0 and earlier, environment variables a repository sets through Claude Code's `.claude/settings.json` `env` key (`ATP_HOME`, `NODE_OPTIONS`, `LD_PRELOAD`, `BASH_ENV`) reached the guard hook and could redirect or silence it.
   - On Linux and macOS the installed hook command now starts from an empty environment and receives the trusted ATP home and Claude Code configuration directory as arguments resolved at install time.
