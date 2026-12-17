@@ -43,6 +43,24 @@ export function socketFor(uid, runDir = serviceLayout('linux').runDir) {
   return `${runDir}/u${uid}/atpd.sock`;
 }
 
+/**
+ * The optional audit key pin: `auditKey: { alg: 'ML-DSA-87', fingerprint }`,
+ * where the fingerprint is the SHA-256 of the service's ML-DSA-87 public key,
+ * base64url, as `atp identity` prints it. An administrator adds it by hand;
+ * the installer never invents it. Because the declaration is writable only by
+ * an administrator, it is a place to keep the fingerprint that the signing
+ * account cannot change. Returns null when absent; throws when present but
+ * malformed, so a damaged pin is never read as "no pin".
+ */
+export function parseAuditKey(value, file = 'declaration') {
+  if (value === undefined) return null;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new ServiceConfigError(`${file}: auditKey must be an object`);
+  if (Object.keys(value).sort().join() !== 'alg,fingerprint') throw new ServiceConfigError(`${file}: auditKey must have exactly alg and fingerprint`);
+  if (value.alg !== 'ML-DSA-87') throw new ServiceConfigError(`${file}: auditKey.alg must be ML-DSA-87`);
+  if (typeof value.fingerprint !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(value.fingerprint)) throw new ServiceConfigError(`${file}: auditKey.fingerprint must be the SHA-256 of the public key in base64url (43 characters)`);
+  return { alg: value.alg, fingerprint: value.fingerprint };
+}
+
 function readDeclaration(file, trustedUid) {
   let stat;
   try {
@@ -69,7 +87,7 @@ function readDeclaration(file, trustedUid) {
     if (!entry || typeof entry.socket !== 'string' || !isAbsolute(entry.socket)) throw new ServiceConfigError(`${file}: socket for ${key} must be an absolute path`);
     users.push({ uid: Number(key), name: typeof entry.name === 'string' ? entry.name : null, socket: entry.socket });
   }
-  return { file, users };
+  return { file, users, auditKey: parseAuditKey(value.auditKey, file) };
 }
 
 /**
@@ -84,7 +102,9 @@ export function readServiceDeclaration({ file = serviceConfigFile(), trustedUid 
 /**
  * What a hook needs: the socket for the account it is running as.
  *   - returns null when no service is declared (local mode);
- *   - returns { socket, file } when this account is enrolled;
+ *   - returns { socket, file } when this account is enrolled (the hook has no
+ *     use for the optional audit key pin; a malformed pin still makes the
+ *     declaration invalid here, and readServiceDeclaration exposes a valid one);
  *   - throws ServiceConfigError when a declaration exists but cannot be
  *     trusted or understood, or does not enrol this account. Callers must
  *     block on that, never fall back to local mode: a declaration means an
