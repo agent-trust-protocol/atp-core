@@ -1,21 +1,40 @@
-# CODEOWNERS — Agent Trust Protocol™
-# Requires review from @InnovationLarry before any changes can be merged
-# into main for the paths listed below.
+# CODEOWNERS for agent-trust-protocol/atp-core
 #
-# Docs: https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners
+# Every owner below must be a GitHub account or team with write access to this
+# repository. An owner that does not exist makes the line silently ineffective;
+# check Settings -> Code owners, or:
+#   gh api repos/agent-trust-protocol/atp-core/codeowners/errors
+#
+# Code owner review is only enforced once the branch ruleset in
+# .github/rulesets/ is applied. A pull request author cannot satisfy their own
+# code owner review, so the release paths below need a second owner before
+# that ruleset is turned on.
+#
+# The last matching pattern wins.
 
-# Default owner for everything in the repo
-*                           @InnovationLarry
+# Default owner
+*                                             @bigblackcoder
 
-# Whitepaper and all docs — Larry must approve any change
-docs/                        @InnovationLarry
-docs/white-paper-v2.1.pdf   @InnovationLarry
-docs/white-paper-v2.1.md    @InnovationLarry
+# Docs and core project files
+/docs/                                        @bigblackcoder
+/README.md                                    @bigblackcoder
+/VERSIONING.md                                @bigblackcoder
+/LICENSE                                      @bigblackcoder
 
-# README and core config
-README.md                   @InnovationLarry
-VERSIONING.md               @InnovationLarry
-LICENSE                     @InnovationLarry
-
-# GitHub Actions and workflows
-.github/                     @InnovationLarry
+# Release path: anything that decides what gets built, tested or published.
+/.github/                                     @bigblackcoder
+package.json                                  @bigblackcoder
+package-lock.json                             @bigblackcoder
+npm-shrinkwrap.json                           @bigblackcoder
+yarn.lock                                     @bigblackcoder
+pnpm-lock.yaml                                @bigblackcoder
+.npmrc                                        @bigblackcoder
+pyproject.toml                                @bigblackcoder
+uv.lock                                       @bigblackcoder
+/lerna.json                                   @bigblackcoder
+/scripts/publish/                             @bigblackcoder
+/scripts/security/                            @bigblackcoder
+/scripts/check-action-pins.mjs                @bigblackcoder
+/scripts/check-published-compatibility.mjs    @bigblackcoder
+/scripts/verify-published-entry-points.mjs    @bigblackcoder
+/packages/sdk/scripts/                        @bigblackcoder
