@@ -7,17 +7,22 @@ in Settings -> Rules -> Rulesets -> New ruleset -> Import a ruleset, or with
 
 | File | What it does |
 | --- | --- |
-| `main-and-release-branches.json` | `main` and `release/**`: pull request with one approval, stale approvals dismissed, approval of the most recent push, code owner review, required status checks, signed commits, no force push, no deletion, empty bypass list |
+| `main-and-release-branches.json` | `main` and `release/**`: pull request required; code owner approval from `@soweasydev` only when a release path in `.github/CODEOWNERS` is touched, with stale approvals dismissed and approval of the most recent push; no second approval for other pull requests; required status checks, signed commits, no force push, no deletion, empty bypass list |
 | `release-tags-immutable.json` | `v*` tags cannot be moved or deleted by anyone |
 | `release-tags-restricted-creation.json` | Only the repository admin role can create `v*` tags |
 
 ## Before applying
 
-- **A second account with write access is required.** One approval with an
-  empty bypass list means the author of a pull request can never merge it
-  alone, and code owner review cannot be satisfied by the author. With a
-  single maintainer, applying `main-and-release-branches.json` stops all
-  merges until a second reviewer exists and is listed in `.github/CODEOWNERS`.
+- **`@soweasydev` must exist and have write access to this repository first.**
+  It is the only code owner. Until it has write access, GitHub ignores every
+  line of `.github/CODEOWNERS` and the code owner rule protects nothing.
+  Confirm this returns no errors before importing
+  `main-and-release-branches.json`:
+  `gh api repos/agent-trust-protocol/atp-core/codeowners/errors`
+- Code owner approval is needed only when a pull request touches a release
+  path listed in `.github/CODEOWNERS`. Other pull requests need no second
+  approval. The author of a pull request cannot give its code owner approval,
+  so `@soweasydev` approves these changes and does not open them.
 - The required checks are the job names `Lint · Type-check · Test` (ci.yml)
   and `Semgrep (OSS)` (code-analysis.yml), reported by GitHub Actions
   (integration 15368). Renaming either job without updating the ruleset

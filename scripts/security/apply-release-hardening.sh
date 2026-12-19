@@ -13,7 +13,8 @@
 #   cleanup         Delete the unused npm_token environment and the stored
 #                   NPM_TOKEN and GIT_HUB secrets, and the empty "Protect one" ruleset.
 #   branches        Import the main and release/** ruleset. RUN LAST: from this
-#                   point no pull request merges without a second approver.
+#                   point a pull request touching a release path merges only
+#                   with the code owner's approval.
 #
 # REVIEWER is the GitHub login of the second approver. It must not be the
 # account that triggers releases, or "prevent self-review" blocks every release.
