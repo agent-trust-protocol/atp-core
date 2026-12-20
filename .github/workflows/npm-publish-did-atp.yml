@@ -19,13 +19,15 @@ permissions:
 
 jobs:
   did-atp:
-    if: github.ref == 'refs/heads/main' || inputs.dry_run == true
+    # Releases run from main only. The release environment adds its own
+    # branch restriction and reviewer approval in repository settings.
+    if: inputs.dry_run != true && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: npm-publish
     permissions:
       contents: read
       id-token: write
-    steps:
+    steps: &release_steps
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -59,3 +61,12 @@ jobs:
         working-directory: packages/did-atp
         # Authenticates with GitHub's OIDC token via npm trusted publishing; no stored npm token.
         run: npm publish --access public --provenance
+
+  # Dry runs reuse the release steps without the release environment or an
+  # OIDC token, so a dry run from any branch cannot reach the registry.
+  dry-run:
+    if: inputs.dry_run == true
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps: *release_steps

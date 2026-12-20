@@ -1,21 +1,35 @@
-# CODEOWNERS — Agent Trust Protocol™
-# Requires review from @InnovationLarry before any changes can be merged
-# into main for the paths listed below.
+# CODEOWNERS for agent-trust-protocol/atp-core
 #
-# Docs: https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners
+# Only the release paths below have an owner. A pull request that touches any
+# of them needs @soweasydev's approval before it can merge. Every other pull
+# request needs no second approval.
+#
+# @soweasydev approves; it never opens these pull requests and never triggers
+# a release. An author cannot satisfy their own code owner review, so a change
+# to these paths opened by @soweasydev could not be merged.
+#
+# The owner must be a GitHub account with write access to this repository. An
+# owner without it makes every line silently ineffective. Check Settings ->
+# Code owners, or:
+#   gh api repos/agent-trust-protocol/atp-core/codeowners/errors
+#
+# Code owner review is only enforced once the branch ruleset in
+# .github/rulesets/ is applied.
 
-# Default owner for everything in the repo
-*                           @InnovationLarry
-
-# Whitepaper and all docs — Larry must approve any change
-docs/                        @InnovationLarry
-docs/white-paper-v2.1.pdf   @InnovationLarry
-docs/white-paper-v2.1.md    @InnovationLarry
-
-# README and core config
-README.md                   @InnovationLarry
-VERSIONING.md               @InnovationLarry
-LICENSE                     @InnovationLarry
-
-# GitHub Actions and workflows
-.github/                     @InnovationLarry
+# Release path: anything that decides what gets built, tested or published.
+/.github/                                     @soweasydev
+package.json                                  @soweasydev
+package-lock.json                             @soweasydev
+npm-shrinkwrap.json                           @soweasydev
+yarn.lock                                     @soweasydev
+pnpm-lock.yaml                                @soweasydev
+.npmrc                                        @soweasydev
+pyproject.toml                                @soweasydev
+uv.lock                                       @soweasydev
+/lerna.json                                   @soweasydev
+/scripts/publish/                             @soweasydev
+/scripts/security/                            @soweasydev
+/scripts/check-action-pins.mjs                @soweasydev
+/scripts/check-published-compatibility.mjs    @soweasydev
+/scripts/verify-published-entry-points.mjs    @soweasydev
+/packages/sdk/scripts/                        @soweasydev

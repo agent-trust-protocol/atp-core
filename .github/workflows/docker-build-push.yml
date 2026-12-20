@@ -5,6 +5,9 @@ name: Build and Push Docker Images
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build-push:
     runs-on: ubuntu-latest
