@@ -22,7 +22,17 @@ A registered command does not prove matcher coverage, host consent, a restarted 
 
 ## The interactive shell
 
-Run `atp` with no arguments for an interactive session, in the spirit of Claude Code. The welcome screen shows the ATP shield logo in colour beside your working directory, profile and identity. Narrow terminals, `NO_COLOR` and piped output get a plain text panel. Then you get `/` commands with Tab completion, persistent history, and a status line showing your profile, identity and audit count after every command.
+Run `atp` with no arguments for an interactive session, in the spirit of Claude Code. The welcome screen shows the ATP shield logo beside your working directory, profile, identity and ATP Shield's state: **active** when the experimental ATP service (below) guards this account, **stopped**, **not enrolled** or **setup problem** when it is installed but this account's tool calls are blocked, **not installed**, or **Linux only for now**. Terminals too narrow for the logo and the text side by side, `NO_COLOR` and piped output get a plain text panel.
+
+| Terminal | Logo |
+| --- | --- |
+| iTerm2, WezTerm | Real image (iTerm2 inline images) |
+| Kitty, Ghostty | Real image (Kitty graphics protocol) |
+| Terminals that report Sixel support when asked, such as Windows Terminal 1.22+, foot and mlterm | Real image (Sixel) |
+| VS Code's terminal with `terminal.integrated.enableImages` on | Real image (iTerm2 inline images) |
+| Apple Terminal, tmux, screen, and anything else | Pixel-art shield |
+
+For terminals that aren't recognised from their environment, `atp` asks the terminal once at start-up (device attributes, Sixel geometry and cell size) and waits at most a quarter of a second for the answer. `ATP_LOGO` overrides the choice: `image` forces the image in the format that fits (`iterm`, `kitty` or `sixel` pick one), `pixel` always uses the pixel art, and `text` turns the logo off. Then you get `/` commands with Tab completion, persistent history, and a status line showing your profile, identity and audit count after every command.
 
 ```
 ❯ /profile check Bash
