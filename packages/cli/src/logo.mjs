@@ -144,6 +144,9 @@ export function shouldProbe(env = process.env) {
   const choice = (env.ATP_LOGO ?? '').toLowerCase();
   if (choice || multiplexed(env) || kittyLike(env) || itermLike(env)) return false;
   if (env.NO_COLOR || env.TERM_PROGRAM === 'Apple_Terminal' || env.TERM === 'dumb') return false;
+  // Over SSH the terminal's reply can take longer than the probe waits, and a
+  // late reply lands in the prompt ("62;4c/exit"). ATP_LOGO still forces an image.
+  if (env.SSH_TTY || env.SSH_CONNECTION) return false;
   return true;
 }
 

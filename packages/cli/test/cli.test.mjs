@@ -376,7 +376,7 @@ test('the welcome logo is the real image where the terminal can draw it (iTerm2,
   assert.equal(imageProtocol({ ATP_LOGO: 'sixel' }), 'sixel');
   assert.equal(shouldProbe({ WT_SESSION: 'x' }), true);
   assert.equal(shouldProbe({ TERM_PROGRAM: 'vscode' }), true);
-  for (const env of [{ TERM_PROGRAM: 'Apple_Terminal' }, { TERM_PROGRAM: 'iTerm.app' }, { TERM: 'xterm-kitty' }, { TMUX: '1' }, { ATP_LOGO: 'pixel' }, { NO_COLOR: '1' }]) {
+  for (const env of [{ TERM_PROGRAM: 'Apple_Terminal' }, { TERM_PROGRAM: 'iTerm.app' }, { TERM: 'xterm-kitty' }, { TMUX: '1' }, { ATP_LOGO: 'pixel' }, { NO_COLOR: '1' }, { WT_SESSION: 'x', SSH_TTY: '/dev/pts/1' }, { SSH_CONNECTION: '10.0.0.1 22 10.0.0.2 22' }]) {
     assert.equal(shouldProbe(env), false, JSON.stringify(env));
   }
   const sixel = logoImage('sixel');
