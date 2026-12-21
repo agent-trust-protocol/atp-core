@@ -116,6 +116,11 @@ test('guard.mjs acts only on an allow from the ATP CLI, and says why otherwise',
     assert.equal(old.allowed, false);
     assert.match(old.reason, /older than 0\.5\.0/);
 
+    // ATP_CLI may name the CLI's script, which then runs with this Node, not through a shell.
+    process.env.ATP_CLI = await fake('atp-script.mjs', `process.stdout.write(JSON.stringify({ decision: 'allow', reason: process.argv.slice(2).join(' ') }) + '\\n');`);
+    const script = askAtp({ actionType: 'filesystem' }, '/tmp/a b;$(x)/identity.json');
+    assert.deepEqual(script, { decision: 'allow', reason: 'guard hook agent --identity /tmp/a b;$(x)/identity.json', allowed: true });
+
     process.env.ATP_CLI = path.join(cwd, 'no-such-atp');
     const missing = askAtp({ actionType: 'filesystem' }, identity);
     assert.equal(missing.decision, 'unguarded');
