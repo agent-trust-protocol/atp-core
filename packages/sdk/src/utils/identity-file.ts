@@ -3,10 +3,11 @@
  * from one run to the next (Node only; imported from `atp-sdk/node`).
  *
  * The file uses the same format as the ATP CLI's `~/.atp/identity.json`
- * (version 1: the DID plus base64url Ed25519 and ML-DSA-65 key pairs). A
- * directory holding `identity.json` is therefore also an ATP home: point the
- * CLI at it with `ATP_HOME=<dir>` and `atp identity show`, `atp audit` and
- * `atp guard hook agent` all act as this identity.
+ * (version 1: the DID plus base64url Ed25519 and ML-DSA-65 key pairs), so
+ * `ATP_HOME=<dir> atp identity show` prints the same DID. Pass the file to the
+ * guard with `atp guard hook agent --identity <file>` rather than pointing
+ * ATP_HOME at a project folder: ATP_HOME also selects the CLI's trusted
+ * settings, and a project's `.atp/settings.json` must only ever tighten them.
  *
  * The file holds secret keys. It is written with owner-only permissions in an
  * owner-only directory, and on POSIX systems a file that other accounts can

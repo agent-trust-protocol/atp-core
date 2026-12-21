@@ -40,7 +40,7 @@ describe('loadOrCreateIdentity', () => {
     }
   });
 
-  test('writes the ATP CLI identity format, so the directory works as an ATP home', async () => {
+  test('writes the ATP CLI identity format', async () => {
     const file = join(dir, 'identity.json');
     const { did } = await loadOrCreateIdentity(file);
     const stored = JSON.parse(readFileSync(file, 'utf8'));

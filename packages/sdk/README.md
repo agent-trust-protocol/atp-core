@@ -49,7 +49,7 @@ const agent = await Agent.quickstart('my-agent', identity);
 console.log(agent.getDID()); // the same did:atp:localhost:my-agent:... every run
 ```
 
-The file holds secret keys: it is written owner-only (`0600`, in a `0700` folder), and a file other accounts can read is refused. Keep it out of version control. It uses the ATP CLI's identity format, so the folder is also an ATP home: `ATP_HOME=.atp atp identity show` prints the same DID, and the CLI's guard and audit trail act as this agent.
+The file holds secret keys: it is written owner-only (`0600`, in a `0700` folder), and a file other accounts can read is refused. Keep it out of version control. It uses the ATP CLI's identity format, so `ATP_HOME=.atp atp identity show` prints the same DID. Use `ATP_HOME=.atp` only to inspect the identity: the CLI reads its trusted settings from `$ATP_HOME/settings.json`, and inside a project that is the same file as the project's own `.atp/settings.json`, which may only tighten your policy. To have ATP decide for this agent, pass the file instead: `atp guard hook agent --identity .atp/identity.json` keeps your `~/.atp/settings.json` as the trusted policy. Owner-only protects the file from other accounts, not from programs running as you: a coding agent working in this project can read it unless ATP Shield blocks that.
 
 **What works without ATP services.** A standalone agent (a `did:atp:localhost:...` identifier, `isStandalone()` true) can create and load its identity, sign, and get policy decisions from profiles. Calls that are answered by an ATP service need that service running:
 
