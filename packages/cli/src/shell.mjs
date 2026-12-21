@@ -10,7 +10,7 @@ import { loadSettings } from './settings.mjs';
 import { ensureHome, paths } from './home.mjs';
 import { box, c } from './ui.mjs';
 import { tokenize } from './tokenize.mjs';
-import { logoBeside } from './logo.mjs';
+import { logoBeside, probeTerminal, shouldProbe } from './logo.mjs';
 
 // Completion entries: each usage line without its [optional] and <required> parts.
 const SLASH = [...new Set(COMMANDS.map(([usage]) => `/${usage.replace(/\[[^\]]*\]|<[^>]*>/g, ' ').split(/\s+/).filter((w) => w && !w.includes('|')).join(' ')}`)), '/exit', '/clear'];
@@ -36,7 +36,7 @@ function statusLine(cwd) {
  * pixel art otherwise) beside session details, or a text panel when the terminal
  * is colourless or too narrow for both side by side.
  */
-export function welcome(cwd, output = process.stdout, env = process.env) {
+export function welcome(cwd, output = process.stdout, env = process.env, { probe = null } = {}) {
   let settings = null;
   try { settings = loadSettings(cwd); } catch { /* shown by the status line */ }
   let identity = null;
@@ -53,7 +53,7 @@ export function welcome(cwd, output = process.stdout, env = process.env) {
     `${c.dim('try')} /status · /guard install claude-code`,
     `${c.dim('   ')} /profile check Bash · /help`,
   ];
-  return logoBeside(details, { columns: output.columns ?? 80, env, stream: output })
+  return logoBeside(details, { columns: output.columns ?? 80, env, stream: output, probe })
     ?? box(details.filter((line, i) => i > 0), { title: 'ATP' });
 }
 
@@ -67,7 +67,10 @@ function loadHistory() {
 
 export async function runShell({ input = process.stdin, output = process.stdout, cwd = process.cwd() } = {}) {
   ensureHome();
-  output.write(`${welcome(cwd, output)}\n${statusLine(cwd)}\n\n`);
+  // Ask the terminal whether it can draw images (Sixel, or VS Code with images
+  // on) before readline takes the input stream.
+  const probe = shouldProbe(process.env) ? await probeTerminal({ input, output }) : null;
+  output.write(`${welcome(cwd, output, process.env, { probe })}\n${statusLine(cwd)}\n\n`);
 
   const rl = createInterface({ input, output, prompt: `${c.magenta('❯')} `, completer, history: loadHistory(), historySize: 500 });
   rl.prompt();

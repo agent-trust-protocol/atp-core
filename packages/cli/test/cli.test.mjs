@@ -312,7 +312,7 @@ test('the ATP shield logo renders 12 aligned lines with ATP on the badge, and de
   assert.match(narrow, /Agent Trust Protocol™/);
 });
 
-test('the welcome logo is the real image on iTerm2, WezTerm, Kitty and Ghostty, pixel art elsewhere, and never wraps', async () => {
+test('the welcome logo is the real image where the terminal can draw it (iTerm2, WezTerm, Kitty, Ghostty, Sixel, VS Code), pixel art elsewhere, and never wraps', async () => {
   const { IMAGE_COLUMNS, LOGO_WIDTH, imageProtocol, logoBeside, logoImage, renderLogo } = await import('../src/logo.mjs');
   const { welcome } = await import('../src/shell.mjs');
   const strip = (s) => s.replace(/\u001b\[[0-9;]*m/g, '');
@@ -357,6 +357,50 @@ test('the welcome logo is the real image on iTerm2, WezTerm, Kitty and Ghostty, 
   assert.doesNotMatch(textRaw, /\u001b\[48;|1337/);
   const text = strip(textRaw);
   assert.match(text, /Agent Trust Protocol™/);
+
+  // Sixel (Windows Terminal, foot, Konsole, xterm) and VS Code come from asking the terminal.
+  const { parseProbe, probeTerminal, shouldProbe } = await import('../src/logo.mjs');
+  const da1Sixel = '\u001b[?61;4;6;7;14;21;22;23;24;28;32;42;52c';
+  const da1Plain = '\u001b[?1;2c';
+  assert.deepEqual(parseProbe(da1Sixel), { sixel: true, cellSize: null });
+  assert.deepEqual(parseProbe(da1Plain), { sixel: false, cellSize: null });
+  assert.deepEqual(parseProbe('\u001b[?14;22c'), { sixel: false, cellSize: null });
+  assert.deepEqual(parseProbe(`\u001b[?2;0;1000;1000S\u001b[6;17;8t${da1Plain}`), { sixel: true, cellSize: { height: 17, width: 8 } });
+  assert.equal(parseProbe('\u001b[?2;0;1000;1000S'), null, 'waits for DA1, which always comes last');
+  assert.equal(imageProtocol({ WT_SESSION: 'x' }, parseProbe(da1Sixel)), 'sixel');
+  assert.equal(imageProtocol({ WT_SESSION: 'x' }, parseProbe(da1Plain)), null);
+  assert.equal(imageProtocol({ WT_SESSION: 'x' }, null), null);
+  assert.equal(imageProtocol({ TERM_PROGRAM: 'vscode' }, parseProbe(`\u001b[6;17;8t${da1Plain}`)), 'iterm');
+  assert.equal(imageProtocol({ TERM_PROGRAM: 'vscode' }, parseProbe(da1Plain)), null);
+  assert.equal(imageProtocol({ WT_SESSION: 'x', ATP_LOGO: 'image' }), 'sixel');
+  assert.equal(imageProtocol({ ATP_LOGO: 'sixel' }), 'sixel');
+  assert.equal(shouldProbe({ WT_SESSION: 'x' }), true);
+  assert.equal(shouldProbe({ TERM_PROGRAM: 'vscode' }), true);
+  for (const env of [{ TERM_PROGRAM: 'Apple_Terminal' }, { TERM_PROGRAM: 'iTerm.app' }, { TERM: 'xterm-kitty' }, { TMUX: '1' }, { ATP_LOGO: 'pixel' }, { NO_COLOR: '1' }]) {
+    assert.equal(shouldProbe(env), false, JSON.stringify(env));
+  }
+  const sixel = logoImage('sixel');
+  assert.match(sixel, /^\u001bP0;1;0q"1;1;\d+;\d+#0;2;/);
+  assert.ok(sixel.endsWith('\u001b\\'));
+  assert.match(welcome('/p', tty, { WT_SESSION: 'x' }, { probe: parseProbe(da1Sixel) }), /\u001b7\u001bP0;1;0q/);
+
+  // The probe: one write of all three queries, raw mode restored, null on silence.
+  const { EventEmitter } = await import('node:events');
+  const fakeTerminal = (reply) => {
+    const input = new EventEmitter();
+    Object.assign(input, { isTTY: true, isRaw: false, modes: [], setRawMode(on) { this.isRaw = on; this.modes.push(on); }, resume() {}, pause() {} });
+    const output = { isTTY: true, written: '', write(s) { this.written += s; if (reply) setImmediate(() => input.emit('data', Buffer.from(reply, 'latin1'))); } };
+    return { input, output };
+  };
+  const answered = fakeTerminal(da1Sixel);
+  assert.deepEqual(await probeTerminal(answered), { sixel: true, cellSize: null });
+  assert.equal(answered.output.written, '\u001b[?2;1;0S\u001b[16t\u001b[c');
+  assert.deepEqual(answered.input.modes, [true, false]);
+  assert.equal(answered.input.listenerCount('data'), 0);
+  const silent = fakeTerminal(null);
+  assert.equal(await probeTerminal({ ...silent, timeout: 20 }), null);
+  assert.deepEqual(silent.input.modes, [true, false]);
+  assert.equal(await probeTerminal({ input: { isTTY: false }, output: { isTTY: true } }), null);
 
   // The logo only shows when it and the longest line fit side by side.
   const details = ['', 'x'.repeat(50)];
