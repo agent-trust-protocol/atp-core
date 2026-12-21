@@ -149,7 +149,7 @@ cd my-agent
 npm start
 ```
 
-Expect a local `did:atp:...` identifier and `Standalone: true`. The published starter CLI 1.6.1 installs **SDK 5.x**. For SDK 6 in an existing or scaffolded app, install it explicitly and follow the [migration guide](packages/sdk/docs/MIGRATION.md). Omit `--no-dashboard` to open the optional configuration UI, which writes metadata for your app to use. See the [CLI guide](packages/create-atp-agent/README.md) for terminal-only and existing-project flows.
+Expect a local `did:atp:...` identifier and `Standalone: true`. The published starter (1.7.0) installs **SDK 6**; the identifier is new on every run until you persist keys. Upgrading an older scaffolded app from SDK 5? Follow the [migration guide](packages/sdk/docs/MIGRATION.md). Omit `--no-dashboard` to open the optional configuration UI, which writes metadata for your app to use. See the [CLI guide](packages/create-atp-agent/README.md) for terminal-only and existing-project flows.
 
 ## Explore and test
 
