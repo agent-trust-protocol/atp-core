@@ -304,11 +304,141 @@ test('the ATP shield logo renders 12 aligned lines with ATP on the badge, and de
   assert.equal(colorMode({ COLORTERM: 'truecolor' }, { isTTY: true }), 'truecolor');
   assert.equal(colorMode({}, { isTTY: true }), '256');
   const wide = strip(welcome('/p', { columns: 100, isTTY: true }, { COLORTERM: 'truecolor' }));
-  assert.match(wide, /█.*Agent Trust Protocol™/);
+  assert.match(wide, new RegExp(`^.{${LOGO_WIDTH}}   Agent Trust Protocol™`, 'm'));
   assert.match(wide, /ATP/);
-  const narrow = strip(welcome('/p', { columns: 40, isTTY: true }, {}));
-  assert.doesNotMatch(narrow, /█/);
+  const narrowRaw = welcome('/p', { columns: 40, isTTY: true }, {});
+  assert.doesNotMatch(narrowRaw, /\u001b\[48;/);
+  const narrow = strip(narrowRaw);
   assert.match(narrow, /Agent Trust Protocol™/);
+});
+
+test('the welcome logo is the real image where the terminal can draw it (iTerm2, WezTerm, Kitty, Ghostty, Sixel, VS Code), pixel art elsewhere, and never wraps', async () => {
+  const { IMAGE_COLUMNS, LOGO_WIDTH, imageProtocol, logoBeside, logoImage, renderLogo } = await import('../src/logo.mjs');
+  const { welcome } = await import('../src/shell.mjs');
+  const strip = (s) => s.replace(/\u001b\[[0-9;]*m/g, '');
+  assert.equal(imageProtocol({ TERM_PROGRAM: 'iTerm.app' }), 'iterm');
+  assert.equal(imageProtocol({ LC_TERMINAL: 'iTerm2' }), 'iterm');
+  assert.equal(imageProtocol({ TERM_PROGRAM: 'WezTerm' }), 'iterm');
+  assert.equal(imageProtocol({ TERM: 'xterm-kitty' }), 'kitty');
+  assert.equal(imageProtocol({ TERM_PROGRAM: 'ghostty' }), 'kitty');
+  assert.equal(imageProtocol({ TERM_PROGRAM: 'Apple_Terminal' }), null);
+  assert.equal(imageProtocol({ TERM_PROGRAM: 'iTerm.app', TMUX: '/tmp/tmux' }), null);
+  assert.equal(imageProtocol({ TERM_PROGRAM: 'iTerm.app', ATP_LOGO: 'pixel' }), null);
+  assert.equal(imageProtocol({ TERM_PROGRAM: 'Apple_Terminal', ATP_LOGO: 'image' }), 'iterm');
+  assert.equal(imageProtocol({ TERM_PROGRAM: 'ghostty', ATP_LOGO: 'image' }), 'kitty');
+  assert.equal(imageProtocol({ TMUX: '/tmp/tmux', ATP_LOGO: 'kitty' }), 'kitty');
+
+  // Solid pixels are coloured spaces, never full-block glyphs, so line spacing
+  // or a font's short block glyphs can't open gaps inside the shield.
+  for (const mode of ['truecolor', '256']) assert.ok(renderLogo(mode).every((line) => !line.includes('█')), mode);
+
+  // iTerm2 inline image: the bundled PNG, sized in cells, aspect kept.
+  const iterm = logoImage('iterm');
+  assert.match(iterm, new RegExp(`^\u001b\\]1337;File=inline=1;size=\\d+;width=${IMAGE_COLUMNS};height=\\d+;preserveAspectRatio=1:iVBORw0KGgo`));
+  assert.ok(iterm.endsWith('\u0007'));
+  // Kitty: PNG in 4096-byte chunks, replies suppressed, cursor left in place.
+  const kitty = logoImage('kitty', 'A'.repeat(9000));
+  const chunks = kitty.split('\u001b\\').filter(Boolean);
+  assert.equal(chunks.length, 3);
+  assert.match(chunks[0], new RegExp(`^\u001b_Ga=T,f=100,q=2,C=1,c=${IMAGE_COLUMNS},m=1;A{4096}$`));
+  assert.match(chunks[1], /^\u001b_Gm=1;A{4096}$/);
+  assert.match(chunks[2], /^\u001b_Gm=0;A{808}$/);
+
+  const tty = { columns: 100, isTTY: true };
+  const image = welcome('/p', tty, { TERM_PROGRAM: 'iTerm.app' });
+  assert.match(image, /\u001b\]1337;File=/);
+  assert.match(image, new RegExp(`\u001b7\u001b\\]1337;[^\u0007]+\u0007\u001b8`));
+  assert.match(strip(image), new RegExp(`\u001b\\[${IMAGE_COLUMNS + 3}CAgent Trust Protocol™`));
+  assert.doesNotMatch(image, /\u001b\[48;/);
+  const pixel = welcome('/p', tty, { TERM_PROGRAM: 'iTerm.app', ATP_LOGO: 'pixel' });
+  assert.match(pixel, /\u001b\[48;/);
+  assert.match(strip(pixel), new RegExp(`^.{${LOGO_WIDTH}}   Agent Trust Protocol™`, 'm'));
+  const textRaw = welcome('/p', tty, { TERM_PROGRAM: 'iTerm.app', ATP_LOGO: 'text' });
+  assert.doesNotMatch(textRaw, /\u001b\[48;|1337/);
+  const text = strip(textRaw);
+  assert.match(text, /Agent Trust Protocol™/);
+
+  // Sixel (Windows Terminal, foot, Konsole, xterm) and VS Code come from asking the terminal.
+  const { parseProbe, probeTerminal, shouldProbe } = await import('../src/logo.mjs');
+  const da1Sixel = '\u001b[?61;4;6;7;14;21;22;23;24;28;32;42;52c';
+  const da1Plain = '\u001b[?1;2c';
+  assert.deepEqual(parseProbe(da1Sixel), { sixel: true, cellSize: null });
+  assert.deepEqual(parseProbe(da1Plain), { sixel: false, cellSize: null });
+  assert.deepEqual(parseProbe('\u001b[?14;22c'), { sixel: false, cellSize: null });
+  assert.deepEqual(parseProbe(`\u001b[?2;0;1000;1000S\u001b[6;17;8t${da1Plain}`), { sixel: true, cellSize: { height: 17, width: 8 } });
+  assert.equal(parseProbe('\u001b[?2;0;1000;1000S'), null, 'waits for DA1, which always comes last');
+  assert.equal(imageProtocol({ WT_SESSION: 'x' }, parseProbe(da1Sixel)), 'sixel');
+  assert.equal(imageProtocol({ WT_SESSION: 'x' }, parseProbe(da1Plain)), null);
+  assert.equal(imageProtocol({ WT_SESSION: 'x' }, null), null);
+  assert.equal(imageProtocol({ TERM_PROGRAM: 'vscode' }, parseProbe(`\u001b[6;17;8t${da1Plain}`)), 'iterm');
+  assert.equal(imageProtocol({ TERM_PROGRAM: 'vscode' }, parseProbe(da1Plain)), null);
+  assert.equal(imageProtocol({ WT_SESSION: 'x', ATP_LOGO: 'image' }), 'sixel');
+  assert.equal(imageProtocol({ ATP_LOGO: 'sixel' }), 'sixel');
+  assert.equal(shouldProbe({ WT_SESSION: 'x' }), true);
+  assert.equal(shouldProbe({ TERM_PROGRAM: 'vscode' }), true);
+  for (const env of [{ TERM_PROGRAM: 'Apple_Terminal' }, { TERM_PROGRAM: 'iTerm.app' }, { TERM: 'xterm-kitty' }, { TMUX: '1' }, { ATP_LOGO: 'pixel' }, { NO_COLOR: '1' }]) {
+    assert.equal(shouldProbe(env), false, JSON.stringify(env));
+  }
+  const sixel = logoImage('sixel');
+  assert.match(sixel, /^\u001bP0;1;0q"1;1;\d+;\d+#0;2;/);
+  assert.ok(sixel.endsWith('\u001b\\'));
+  assert.match(welcome('/p', tty, { WT_SESSION: 'x' }, { probe: parseProbe(da1Sixel) }), /\u001b7\u001bP0;1;0q/);
+
+  // The probe: one write of all three queries, raw mode restored, null on silence.
+  const { EventEmitter } = await import('node:events');
+  const fakeTerminal = (reply) => {
+    const input = new EventEmitter();
+    Object.assign(input, { isTTY: true, isRaw: false, modes: [], setRawMode(on) { this.isRaw = on; this.modes.push(on); }, resume() {}, pause() {} });
+    const output = { isTTY: true, written: '', write(s) { this.written += s; if (reply) setImmediate(() => input.emit('data', Buffer.from(reply, 'latin1'))); } };
+    return { input, output };
+  };
+  const answered = fakeTerminal(da1Sixel);
+  assert.deepEqual(await probeTerminal(answered), { sixel: true, cellSize: null });
+  assert.equal(answered.output.written, '\u001b[?2;1;0S\u001b[16t\u001b[c');
+  assert.deepEqual(answered.input.modes, [true, false]);
+  assert.equal(answered.input.listenerCount('data'), 0);
+  const silent = fakeTerminal(null);
+  assert.equal(await probeTerminal({ ...silent, timeout: 20 }), null);
+  assert.deepEqual(silent.input.modes, [true, false]);
+  assert.equal(await probeTerminal({ input: { isTTY: false }, output: { isTTY: true } }), null);
+
+  // The logo only shows when it and the longest line fit side by side.
+  const details = ['', 'x'.repeat(50)];
+  assert.equal(logoBeside(details, { columns: LOGO_WIDTH + 52, env: {}, stream: { isTTY: true } }), null);
+  assert.ok(logoBeside(details, { columns: LOGO_WIDTH + 53, env: {}, stream: { isTTY: true } }));
+  for (const columns of [62, 70, 75]) {
+    const lines = strip(welcome('/p', { columns, isTTY: true }, {})).split('\n');
+    assert.ok(lines.every((line) => line.length <= columns), `wraps at ${columns} columns`);
+  }
+});
+
+test('the welcome screen shows ATP Shield as active only when this account is enrolled and its socket is there', async () => {
+  const { shieldLine, shieldState } = await import('../src/shield-state.mjs');
+  const { ServiceConfigError } = await import('../src/service/layout.mjs');
+  const { welcome } = await import('../src/shell.mjs');
+  const strip = (s) => s.replace(/\u001b\[[0-9;]*m/g, '');
+  const enrolled = () => ({ socket: '/run/atp/u1000/atpd.sock' });
+  assert.equal(shieldState({ os: 'darwin' }), 'unsupported');
+  assert.equal(shieldState({ os: 'linux', readConfig: () => null }), 'not-installed');
+  assert.equal(shieldState({ os: 'linux', readConfig: enrolled, exists: () => true }), 'active');
+  assert.equal(shieldState({ os: 'linux', readConfig: enrolled, exists: () => false }), 'stopped');
+  assert.equal(shieldState({ os: 'linux', readConfig: () => { throw new ServiceConfigError('this account is not enrolled with the ATP service; ask an administrator'); } }), 'not-enrolled');
+  assert.equal(shieldState({ os: 'linux', readConfig: () => { throw new ServiceConfigError('/etc/atp/service.json: not owned by root'); } }), 'problem');
+  assert.equal(shieldState({ os: 'linux', readConfig: () => { throw new Error('EACCES'); } }), 'problem');
+
+  const plain = { dim: (t) => t, red: (t) => t, green: (t) => t };
+  assert.equal(shieldLine('active', plain), 'ATP Shield™ · ● active');
+  assert.equal(shieldLine('not-installed', plain), 'ATP Shield™ · not installed');
+  assert.equal(shieldLine('unsupported', plain), 'ATP Shield™ · Linux only for now');
+  assert.match(shieldLine('stopped', plain), /stopped · \/service status/);
+  assert.match(shieldLine('unknown-state', plain), /setup problem/);
+
+  // Beside the logo and in the plain panel alike.
+  for (const columns of [100, 40]) {
+    const text = strip(welcome('/p', { columns, isTTY: true }, {}, { shield: 'active' }));
+    assert.match(text, /shield\s+ATP Shield™ · ● active/, `${columns} columns`);
+  }
+  assert.match(strip(welcome('/p', { columns: 100, isTTY: true }, {}, { shield: 'not-installed' })), /ATP Shield™ · not installed/);
 });
 
 test('doctor is read-only, reports missing guards and never claims live enforcement', () => {
