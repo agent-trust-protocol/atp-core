@@ -20,6 +20,7 @@ import {
   verifyAuthResponse,
   isChallengeExpired
 } from './utils/zkp.js';
+import { ATPNetworkError, ATPServiceUnavailableError } from './types.js';
 import type {
   ATPConfig,
   ZKPChallenge,
@@ -113,6 +114,8 @@ export class Agent extends EventEmitter {
   private cachedCredentials: VerifiableCredential[] = [];
   // Local audit trail used when the audit service is unreachable (e.g. standalone mode)
   private localAuditTrail: Array<{ source: string; action: string; resource: string; actor: string; details?: any; timestamp: string }> = [];
+  // Where each ATP service was looked for, so an unreachable one can be named in the error.
+  private serviceUrls: { identity: string; credentials: string; permissions: string };
 
   private constructor(name: string, options?: SimpleAgentOptions) {
     super();
@@ -139,6 +142,7 @@ export class Agent extends EventEmitter {
     };
 
     this.client = new ATPClient(config);
+    this.serviceUrls = { identity: identityUrl, credentials: credentialsUrl, permissions: permissionsUrl };
 
     if (options?.did && options?.privateKey) {
       this.did = options.did;
@@ -226,6 +230,11 @@ export class Agent extends EventEmitter {
           this._standalone = true;
           console.log('⚡ Standalone mode: local keys and a non-resolvable did:atp identifier. Persist keys and publish a DID document for cross-system verification.');
         }
+      } else if (DidAtp.parse(this.did)?.domain === 'localhost') {
+        // Saved local keys (for example from `loadOrCreateIdentity` in atp-sdk/node).
+        // A localhost did:atp has no published DID document, so this agent is
+        // standalone, exactly as when the keys are generated on the spot.
+        this._standalone = true;
       }
 
       // Generate X25519 key pair for message encryption
@@ -267,6 +276,34 @@ export class Agent extends EventEmitter {
       await this.client.audit.logEvent(request);
     } catch {
       this.localAuditTrail.push({ ...request, timestamp: new Date().toISOString() });
+    }
+  }
+
+  /**
+   * Run a call that only an ATP service can answer. When nothing answers at
+   * the service's URL, throw an ATPServiceUnavailableError that says which
+   * service is needed and how to point the SDK at one, instead of a bare
+   * connection error. Other errors pass through unchanged.
+   */
+  private async needsService<T>(operation: string, service: string, url: string, envVar: string, call: () => Promise<T>): Promise<T> {
+    try {
+      return await call();
+    } catch (error) {
+      if (!(error instanceof ATPNetworkError) || error instanceof ATPServiceUnavailableError) throw error;
+      const why = error.cause?.message ?? error.message.replace(/^Network error: /, '');
+      const mode = this._standalone
+        ? 'This agent is standalone: identity, signing and policy decisions work locally, but this call needs the ATP services.'
+        : 'This call needs the ATP services running.';
+      throw new ATPServiceUnavailableError(
+        `${operation}() needs the ATP ${service} at ${url}, and nothing answered there (${why}). ${mode} ` +
+          `Start the services from an atp-core checkout with \`docker compose up -d\`, or set ${envVar} to a running ${service}. ` +
+          'See "Standalone and connected" in the atp-sdk README.',
+        service,
+        url,
+        envVar,
+        operation,
+        error.cause ?? error
+      );
     }
   }
 
@@ -499,13 +536,15 @@ export class Agent extends EventEmitter {
       throw new Error('Agent not initialized');
     }
 
-    await this.client.permissions.grantPermission({
-      subject: agentDid,
-      resource: `${this.did}:*`,
-      action: capability,
-      conditions: {},
-      expiresAt: new Date(Date.now() + 86400000).toISOString() // 24 hours
-    });
+    await this.needsService('grantCapability', 'permission-service', this.serviceUrls.permissions, 'ATP_PERMISSIONS_URL', () =>
+      this.client.permissions.grantPermission({
+        subject: agentDid,
+        resource: `${this.did}:*`,
+        action: capability,
+        conditions: {},
+        expiresAt: new Date(Date.now() + 86400000).toISOString() // 24 hours
+      })
+    );
   }
 
   /**
@@ -525,12 +564,14 @@ export class Agent extends EventEmitter {
       throw new Error('Agent not initialized');
     }
 
-    const credential = await this.client.credentials.issueCredential({
-      subjectDID: subjectDid,
-      credentialType,
-      claims,
-      expirationDate: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString() // 1 year
-    });
+    const credential = await this.needsService('issueCredential', 'vc-service', this.serviceUrls.credentials, 'ATP_CREDENTIALS_URL', () =>
+      this.client.credentials.issueCredential({
+        subjectDID: subjectDid,
+        credentialType,
+        claims,
+        expirationDate: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString() // 1 year
+      })
+    );
 
     return credential.data?.id || 'credential-id';
   }

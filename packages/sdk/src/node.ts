@@ -12,3 +12,5 @@ export async function resolveDidWithNodeEgress(did: string, options: NodeDidReso
   const { egress, ...resolverOptions } = options;
   return DidAtpResolver.resolve(did, { ...resolverOptions, fetch: createNodeDidFetch(egress) });
 }
+export { loadOrCreateIdentity, IdentityFileError, IDENTITY_FILE_VERSION } from './utils/identity-file.js';
+export type { LocalIdentity, LoadOrCreateIdentityOptions } from './utils/identity-file.js';

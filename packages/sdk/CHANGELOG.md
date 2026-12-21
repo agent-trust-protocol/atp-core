@@ -5,6 +5,29 @@ All notable changes to the ATP™ SDK will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [6.2.0]
+
+### Added
+
+- `atp-sdk/node`: `loadOrCreateIdentity(file, { domain, path })` saves a hybrid
+  Ed25519 + ML-DSA-65 identity on first use and loads the same one afterwards,
+  in the ATP CLI's `identity.json` format. The file is written owner-only, and
+  a file other accounts can read, whose DID does not name its keys, or whose
+  secret keys do not match is refused.
+- `ATPServiceUnavailableError` (exported as a value), thrown by
+  `issueCredential()` and `grantCapability()` when their ATP service does not
+  answer. It names the service, the URL tried and the variable that sets it,
+  replacing the bare `Network error: connect ECONNREFUSED 127.0.0.1:3002`.
+
+### Changed
+
+- `Agent.create(name, { did, privateKey })` with a `did:atp:localhost:...`
+  identifier reports `isStandalone()` true, as an agent with freshly generated
+  local keys does.
+- DNS failures, unreachable hosts and reset connections (`ENOTFOUND`,
+  `EAI_AGAIN`, `EHOSTUNREACH`, `ECONNRESET`) are reported as `ATPNetworkError`
+  like refused and timed-out connections, instead of a generic `ATPError`.
+
 ## [6.0.1]
 
 ### Documentation

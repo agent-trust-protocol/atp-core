@@ -132,7 +132,7 @@ export abstract class BaseClient {
   }
 
   private handleError(error: any): ATPError {
-    if (error.code === 'ECONNREFUSED' || error.code === 'ETIMEDOUT') {
+    if (['ECONNREFUSED', 'ETIMEDOUT', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ECONNRESET'].includes(error.code)) {
       return new ATPNetworkError(`Network error: ${error.message}`, error);
     }
 

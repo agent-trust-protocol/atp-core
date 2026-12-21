@@ -30,11 +30,35 @@ console.log(agent.getDID());       // did:atp:...
 console.log(agent.isStandalone()); // true: no hosted service needed
 ```
 
-This runs without a hosted ATP service. Standalone identity material is local and ephemeral by default, and the identifier is not publicly resolvable. Persist keys securely and connect the services and policies your application needs before relying on it for consequential actions.
+This runs without a hosted ATP service. Standalone identity material is local and ephemeral by default, and the identifier is not publicly resolvable. Persist keys securely (see [Standalone and connected](#standalone-and-connected)) and connect the services and policies your application needs before relying on it for consequential actions.
 
 Got a `did:atp:...` identifier and `true` from `isStandalone()`? If the quickstart helped, [star ATP Core](https://github.com/agent-trust-protocol/atp-core) to follow the project.
 
 Prefer a scaffold? The [starter CLI](https://github.com/agent-trust-protocol/atp-core/blob/main/packages/create-atp-agent/README.md) sets up a runnable project. Version 1.7.0 generates projects on SDK 6.x (minimum 6.0.2).
+
+## Standalone and connected
+
+**Keep the same identity across runs (Node, 6.2+).** Save the keys once and load them on every start:
+
+```js
+import { Agent } from 'atp-sdk';
+import { loadOrCreateIdentity } from 'atp-sdk/node';
+
+const identity = await loadOrCreateIdentity('.atp/identity.json', { path: ['my-agent'] });
+const agent = await Agent.quickstart('my-agent', identity);
+console.log(agent.getDID()); // the same did:atp:localhost:my-agent:... every run
+```
+
+The file holds secret keys: it is written owner-only (`0600`, in a `0700` folder), and a file other accounts can read is refused. Keep it out of version control. It uses the ATP CLI's identity format, so the folder is also an ATP home: `ATP_HOME=.atp atp identity show` prints the same DID, and the CLI's guard and audit trail act as this agent.
+
+**What works without ATP services.** A standalone agent (a `did:atp:localhost:...` identifier, `isStandalone()` true) can create and load its identity, sign, and get policy decisions from profiles. Calls that are answered by an ATP service need that service running:
+
+| Call | Service | Default URL | Set with |
+| --- | --- | --- | --- |
+| `agent.issueCredential()` | vc-service | `http://localhost:3002` | `ATP_CREDENTIALS_URL` |
+| `agent.grantCapability()` | permission-service | `http://localhost:3003` | `ATP_PERMISSIONS_URL` |
+
+When nothing answers, these calls throw `ATPServiceUnavailableError` (a subclass of `ATPNetworkError`, code `NETWORK_ERROR`) with `service`, `url`, `envVar` and `operation` set, and a message that says which service to start. To run the services locally, clone [atp-core](https://github.com/agent-trust-protocol/atp-core), set `POSTGRES_PASSWORD` and `SESSION_SECRET` in `.env`, and run `docker compose up -d`; or point the variable at services you already run.
 
 ## Feedback and support
 
