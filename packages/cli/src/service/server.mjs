@@ -27,6 +27,8 @@ import { atpHome, paths } from '../home.mjs';
 import { claudeDecisionRecord, claudeOutcomeRecord, OUTCOME_EVENTS } from '../hook.mjs';
 import { composeSettings, readLayer, SettingsError } from '../settings.mjs';
 import { SERVICE_PROTOCOL } from './client.mjs';
+import { AgentRequestError, agentDecisionRecord, decideAgent, verifyAgentRequest } from '../guard-agent.mjs';
+import { recentEvents } from '../watch-events.mjs';
 
 export const MAX_REQUEST_BYTES = 1024 * 1024;
 export const CONNECTION_TIMEOUT_MS = 5000;
@@ -142,6 +144,44 @@ async function outcome(params, requester) {
   return { recorded: true };
 }
 
+/**
+ * An agent's signed request (see guard-agent.mjs). The service checks the
+ * signatures itself, decides with its own policy (a project layer from the
+ * agent's working directory can only tighten it) and records under its key.
+ */
+async function agentDecide(params, requester) {
+  if (!isObject(params) || !isObject(params.request)) throw new RequestError('agent.decide needs request');
+  if (params.context !== undefined && !isObject(params.context)) throw new RequestError('context must be an object');
+  let statement;
+  try {
+    statement = await verifyAgentRequest(params.request);
+  } catch (error) {
+    if (error instanceof AgentRequestError) throw new RequestError(error.message);
+    throw error;
+  }
+  const settings = composeSettings(
+    { file: paths.settings(), value: readLayer(paths.settings()) },
+    projectLayer(params.context?.project),
+  );
+  const result = decideAgent(statement, settings);
+  await recordDecision({ ...agentDecisionRecord(statement, result), custody: 'service', ...requester });
+  return { exitCode: result.exitCode, decision: result.decision, reason: result.reason, profile: result.profile };
+}
+
+export const MAX_RECENT = 200;
+
+/**
+ * For Agent Watch: this account's own recent decisions, as watch events. A
+ * record goes back only to the socket whose requester it carries, so an
+ * enrolled account never sees another account's activity.
+ */
+function auditRecent(params, requester) {
+  if (params !== undefined && !isObject(params)) throw new RequestError('audit.recent params must be an object');
+  const limit = params?.limit ?? 50;
+  if (!Number.isInteger(limit) || limit < 1 || limit > MAX_RECENT) throw new RequestError(`limit must be a whole number from 1 to ${MAX_RECENT}`);
+  return { events: recentEvents({ limit, keep: (record) => record?.requester === requester.requester }) };
+}
+
 /** Handle one parsed request; resolves with the response object. Never throws. */
 export const UNVERIFIED = Object.freeze({ requester: 'unverified' });
 
@@ -152,6 +192,8 @@ export async function handleRequest(request, serviceHome, onInternalError = () =
     if (request.method === 'ping') return reply({ result: { ok: true } });
     if (request.method === 'claude.decide') return reply({ result: await decide(request.params, serviceHome, requester) });
     if (request.method === 'claude.outcome') return reply({ result: await outcome(request.params, requester) });
+    if (request.method === 'agent.decide') return reply({ result: await agentDecide(request.params, requester) });
+    if (request.method === 'audit.recent') return reply({ result: auditRecent(request.params, requester) });
     return reply({ error: 'unknown method' });
   } catch (error) {
     // The message goes to the guarded account; keep it to what that account sent or already knows.
