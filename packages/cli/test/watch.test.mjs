@@ -17,22 +17,25 @@ test('watch server serves only bundled loopback assets with restrictive headers'
     const req = request(new URL(path, url), options, res => {
       const chunks = [];
       res.on('data', chunk => chunks.push(chunk));
-      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks).toString() }));
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks) }));
     });
     req.on('error', reject);
     req.end();
   });
-  for (const [path, file, type] of [['/', 'index.html', 'text/html'], ['/watch.css', 'watch.css', 'text/css'], ['/watch.js', 'watch.js', 'text/javascript']]) {
+  for (const [path, file, type] of [['/', 'index.html', 'text/html'], ['/watch.css', 'watch.css', 'text/css'], ['/watch.js', 'watch.js', 'text/javascript'], ['/atp-mark.png', 'atp-mark.png', 'image/png']]) {
     const response = await get(path);
     assert.equal(response.status, 200);
-    assert.equal(response.body, await readFile(new URL(`../src/watch/${file}`, import.meta.url), 'utf8'));
+    assert.ok(response.body.equals(await readFile(new URL(`../src/watch/${file}`, import.meta.url))), path);
     assert.ok(response.headers['content-type'].startsWith(type));
     assert.match(response.headers['content-security-policy'], /default-src 'none'/);
     assert.match(response.headers['content-security-policy'], /frame-ancestors 'none'/);
+    // The logo is the page's only image, served from the same loopback origin.
+    assert.match(response.headers['content-security-policy'], /img-src 'self';/);
+    assert.doesNotMatch(response.headers['content-security-policy'], /https?:|data:|\*/);
     assert.equal(response.headers['x-content-type-options'], 'nosniff');
     assert.equal(response.headers['cache-control'], 'no-store');
   }
-  assert.equal((await get('/', { method: 'HEAD' })).body, '');
+  assert.equal((await get('/', { method: 'HEAD' })).body.length, 0);
   assert.equal((await get('/', { headers: { Host: 'untrusted.invalid' } })).status, 403);
   const post = await get('/', { method: 'POST' });
   assert.equal(post.status, 405);
@@ -66,6 +69,10 @@ test('watch rejects unsupported flags and JSON instead of launching a server', (
 });
 
 test('replay controls preserve selection, pause at the end, and honor reduced motion', async () => {
+  // A small stand-in for the browser: enough DOM, SVG geometry and Web
+  // Animations for watch.js, with animations that finish at once and timers
+  // that run only when the test ticks them.
+  const animations = [];
   class Element {
     textContent = '';
     dataset = {};
@@ -75,15 +82,28 @@ test('replay controls preserve selection, pause at the end, and honor reduced mo
     disabled = false;
     checked = false;
     classes = new Set();
-    classList = { toggle: (name, force) => {
-      const enabled = force ?? !this.classes.has(name);
-      if (enabled) this.classes.add(name); else this.classes.delete(name);
-      return enabled;
-    } };
+    style = { values: {}, setProperty: (name, value) => { this.style.values[name] = value; } };
+    classList = {
+      toggle: (name, force) => {
+        const enabled = force ?? !this.classes.has(name);
+        if (enabled) this.classes.add(name); else this.classes.delete(name);
+        return enabled;
+      },
+      add: (name) => this.classes.add(name),
+      remove: (name) => this.classes.delete(name),
+    };
     addEventListener(name, fn) { this.handlers[name] = fn; }
     append(child) { this.children.push(child); }
     setAttribute(name, value) { this.attributes[name] = value; }
     click() { this.handlers.click(); }
+    querySelector() { return element('gate-body'); }
+    getTotalLength() { return 230; }
+    getPointAtLength(at) { return { x: at, y: 0 }; }
+    animate(frames, options) {
+      const animation = { frames, options, cancel() {}, finished: Promise.resolve() };
+      animations.push(animation);
+      return animation;
+    }
   }
   const elements = new Map();
   const element = id => { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id); };
@@ -93,46 +113,91 @@ test('replay controls preserve selection, pause at the end, and honor reduced mo
   const context = vm.createContext({
     document: { getElementById: element, createElement: () => new Element(), querySelector: () => element('layout'), documentElement },
     matchMedia: () => ({ matches: true }),
-    setInterval: fn => { timers.set(++timerId, fn); return timerId; },
-    clearInterval: id => timers.delete(id),
+    setTimeout: (fn) => { timers.set(++timerId, fn); return timerId; },
+    Promise,
   });
   vm.runInContext(await readFile(new URL('../src/watch/watch.js', import.meta.url), 'utf8'), context);
-  const tick = () => { for (const fn of [...timers.values()]) fn(); };
-  assert.equal(element('outcome').textContent, 'Ready');
+  const settled = () => new Promise((resolve) => setImmediate(resolve));
+  const tick = async () => {
+    await settled();
+    const due = [...timers.values()];
+    timers.clear();
+    for (const fn of due) fn();
+    await settled();
+  };
+  const outcome = () => element('outcome').textContent;
+
+  // Starts at rest; the system's reduced-motion setting is picked up.
+  assert.equal(outcome(), 'Ready');
+  assert.equal(element('gate').dataset.state, 'idle');
   assert.ok(documentElement.classes.has('reduced'));
+
+  // Reduced motion: steps settle straight away and nothing is animated.
+  element('step').click();
+  await settled();
+  assert.equal(element('eventId').textContent, 'DEMO-001');
+  assert.equal(element('gate').dataset.state, 'pending');
+  assert.equal(animations.length, 0);
+
+  // With motion: a step plays its transition (the request travels and the
+  // route draws in) and ends on the step's resting pose.
   element('motion').checked = false;
   element('motion').handlers.change();
   assert.ok(!documentElement.classes.has('reduced'));
   element('step').click();
-  assert.equal(element('eventId').textContent, 'DEMO-001');
+  await tick(); // the gate's short pause before the request moves on
+  assert.equal(element('eventId').textContent, 'DEMO-002');
+  assert.equal(element('gate').dataset.state, 'allow');
+  assert.ok(element('segB').classes.has('on'));
+  assert.ok(animations.some((a) => a.frames.some((f) => 'strokeDashoffset' in f)), 'route draws in');
+  assert.ok(animations.some((a) => a.frames.some((f) => String(f.transform).startsWith('translate('))), 'packet travels');
+
+  // Play advances one step per hold; pausing stops it, including a wait in flight.
   element('play').click();
-  tick();
-  assert.equal(element('outcome').textContent, 'Read allowed');
+  await settled();
+  assert.equal(outcome(), 'Read completed');
+  assert.equal(element('vault').dataset.lit, 'true');
   element('play').click();
-  tick();
-  assert.equal(element('outcome').textContent, 'Read allowed');
+  assert.equal(element('play').textContent, 'Play replay');
+  await tick();
+  assert.equal(outcome(), 'Read completed');
+
+  // List view keeps the selection.
   element('view').click();
   assert.equal(element('view').attributes['aria-pressed'], 'true');
-  assert.equal(element('eventId').textContent, 'DEMO-002');
+  assert.equal(element('eventId').textContent, 'DEMO-003');
   element('view').click();
   assert.equal(element('view').attributes['aria-pressed'], 'false');
+
+  // The timeline jumps to a step and stops playback.
   element('play').click();
   element('events').children[3].children[0].click();
   assert.equal(element('eventId').textContent, 'DEMO-004');
-  assert.equal(timers.size, 0);
   assert.equal(element('events').children[3].children[0].attributes['aria-current'], 'true');
+  await tick();
+  assert.equal(element('eventId').textContent, 'DEMO-004');
+
+  // Playing to the end lands on the deny, with the gate reacting, then stops.
   element('play').click();
-  tick();
-  assert.equal(element('outcome').textContent, 'Write denied');
+  await settled();
+  assert.equal(outcome(), 'Write denied');
+  assert.equal(element('gate').dataset.state, 'deny');
+  assert.equal(element('segA').dataset.tone, 'deny');
+  assert.ok(animations.some((a) => a.frames.some((f) => String(f.transform).startsWith('translateX('))), 'gate shakes');
   assert.equal(element('step').disabled, true);
   assert.equal(element('play').textContent, 'Replay');
-  assert.equal(timers.size, 0);
+  await tick();
+  assert.equal(outcome(), 'Write denied');
+
+  // Replay starts over from Ready.
   element('play').click();
-  assert.equal(element('outcome').textContent, 'Ready');
-  tick();
+  assert.equal(outcome(), 'Ready');
+  await tick();
   assert.equal(element('eventId').textContent, 'DEMO-001');
   element('reset').click();
-  assert.equal(element('outcome').textContent, 'Ready');
+  assert.equal(outcome(), 'Ready');
+  assert.equal(element('gate').dataset.state, 'idle');
   assert.equal(element('step').disabled, false);
-  assert.equal(timers.size, 0);
+  await tick();
+  assert.equal(outcome(), 'Ready');
 });

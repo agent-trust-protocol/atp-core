@@ -5,17 +5,58 @@
 <title>ATP Agent Watch</title>
 <link rel="stylesheet" href="./watch.css">
 <script src="./watch.js" defer></script>
-<header class="top"><span class="brand">◆ &nbsp; Agent Trust Protocol™</span><span class="badge">● &nbsp; SIMULATION</span></header>
+<header class="top">
+  <span class="brand"><img src="./atp-mark.png" alt="" width="30" height="28">Agent Trust Protocol™</span>
+  <span class="badge">● &nbsp; SIMULATION</span>
+</header>
 <main>
-  <div class="intro"><div><p class="eyebrow">ATP / DEVELOPER TOOLS</p><h1>Agent Watch</h1><p>Follow an agent from request to policy decision.</p></div><div class="controls"><button id="play">Play replay</button><button id="step">Step</button><button id="reset">Reset</button><button id="view" aria-pressed="false" aria-controls="floor">List view</button></div></div>
+  <div class="intro">
+    <div><p class="eyebrow">ATP / DEVELOPER TOOLS</p><h1>Agent Watch</h1><p>Follow an agent from request to policy decision.</p></div>
+    <div class="controls"><button id="play">Play replay</button><button id="step">Step</button><button id="reset">Reset</button><button id="view" aria-pressed="false" aria-controls="floor">List view</button></div>
+  </div>
   <div class="layout">
     <section class="scene" id="floor" aria-label="Command floor animation" aria-hidden="true">
       <div class="scene-title">COMMAND FLOOR <span>01 / READ-ONLY POLICY</span></div>
-      <div class="grid"></div><div class="route" id="route"></div>
-      <div class="station desk"><i></i><span>Workspace</span></div>
-      <div class="station gate"><i></i><span>Policy gate</span></div>
-      <div class="station vault"><i></i><span>Protected file</span></div>
-      <div class="agent" id="agent"><div class="robot"><i></i></div><span>Agent 01</span></div>
+      <div class="grid"></div>
+      <svg id="stage" viewBox="0 0 800 420" preserveAspectRatio="xMidYMid meet">
+        <defs>
+          <filter id="glow" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+          <linearGradient id="deskFace" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4a75bf"/><stop offset=".85" stop-color="#102956"/></linearGradient>
+        </defs>
+
+        <path class="route-base" d="M175 262 L400 205"/>
+        <path class="route-base" d="M400 205 L640 148"/>
+        <path id="segA" class="route-fill" d="M175 262 L400 205"/>
+        <path id="segB" class="route-fill" d="M400 205 L640 148"/>
+
+        <g class="station" id="desk" transform="translate(175 262)">
+          <path class="desk-top" d="M-34 -30 L26 -42 L34 -6 L-26 6 Z" fill="url(#deskFace)"/>
+          <g class="label" transform="translate(0 36)"><rect x="-44" y="-12" width="88" height="22" rx="4"/><text>Workspace</text></g>
+        </g>
+
+        <g class="station" id="vault" transform="translate(640 148)">
+          <g class="vault-body"><rect x="-30" y="-58" width="60" height="58" rx="6"/><path d="M-18 -54 V-4 M-6 -54 V-4 M6 -54 V-4 M18 -54 V-4"/></g>
+          <g class="label" transform="translate(0 26)"><rect x="-50" y="-12" width="100" height="22" rx="4"/><text>Protected file</text></g>
+        </g>
+
+        <g class="station" id="gate" data-state="idle" transform="translate(400 205)">
+          <circle class="ring" r="44"/>
+          <g class="gate-body">
+            <path class="shield" d="M0 -66 C18 -56 34 -54 46 -56 L46 -16 C46 14 26 36 0 50 C-26 36 -46 14 -46 -16 L-46 -56 C-34 -54 -18 -56 0 -66 Z"/>
+            <image href="./atp-mark.png" x="-30" y="-46" width="60" height="56"/>
+          </g>
+          <g class="verdict allow" transform="translate(40 -58)"><circle r="13"/><path d="M-6 0 L-2 5 L7 -5"/></g>
+          <g class="verdict deny" transform="translate(40 -58)"><circle r="13"/><path d="M-5 -5 L5 5 M5 -5 L-5 5"/></g>
+          <g class="label" transform="translate(0 74)"><rect x="-42" y="-12" width="84" height="22" rx="4"/><text>Policy gate</text></g>
+        </g>
+
+        <g id="agent" transform="translate(95 330)">
+          <g class="robot"><rect x="-22" y="-18" width="44" height="32" rx="11"/><rect class="visor" x="-14" y="-10" width="28" height="15" rx="6"/><circle class="eye" cx="-5" cy="-3" r="2.2"/><circle class="eye" cx="5" cy="-3" r="2.2"/></g>
+          <g class="label" transform="translate(0 34)"><rect x="-36" y="-12" width="72" height="22" rx="4"/><text>Agent 01</text></g>
+        </g>
+
+        <g id="packet" class="packet" data-kind="read"><circle class="halo" r="13"/><circle class="core" r="6"/></g>
+      </svg>
       <p class="scene-note" id="sceneNote">Ready at workspace</p>
     </section>
     <section class="evidence" aria-labelledby="evidenceTitle"><p class="eyebrow">INSPECT</p><h2 id="evidenceTitle">Decision evidence</h2>

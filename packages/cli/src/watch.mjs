@@ -6,6 +6,7 @@ const assets = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
   ['/watch.css', ['watch.css', 'text/css; charset=utf-8']],
   ['/watch.js', ['watch.js', 'text/javascript; charset=utf-8']],
+  ['/atp-mark.png', ['atp-mark.png', 'image/png']],
 ]);
 
 export async function watchDemo({ open = true } = {}) {
@@ -29,7 +30,7 @@ export async function watchDemo({ open = true } = {}) {
     }
     res.writeHead(200, {
       'Content-Type': file.type,
-      'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+      'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
       'X-Content-Type-Options': 'nosniff',
       'Cache-Control': 'no-store',
     }).end(req.method === 'HEAD' ? undefined : file.body);
