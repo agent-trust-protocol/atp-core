@@ -16,14 +16,26 @@ test('terminal-only scaffold creates a runnable ESM starter without an invented 
     const run = spawnSync(process.execPath, [path.join(packageRoot, 'dist/index.js'), 'test-agent', '--no-dashboard', '--skip-install'], { cwd, encoding: 'utf8' });
     assert.equal(run.status, 0, run.stderr);
     assert.match(run.stdout, /npm install && npm start/);
+    assert.match(run.stdout, /npm install -g @atpdeveloper\/atp-cli/);
     const agent = await readFile(path.join(cwd, 'test-agent/agent.mjs'), 'utf8');
-    assert.match(agent, /Agent.quickstart\('test-agent'\)/);
+    // One saved identity, named after the project, handed to the agent.
+    assert.match(agent, /import \{ loadOrCreateIdentity \} from 'atp-sdk\/node'/);
+    assert.match(agent, /loadOrCreateIdentity\(identityFile, \{ path: \['test-agent'\] \}\)/);
+    assert.match(agent, /\.\/\.atp\/identity\.json/);
+    assert.match(agent, /Agent.quickstart\('test-agent', identity\)/);
+    assert.doesNotMatch(agent, /__AGENT_NAME__/);
     assert.doesNotMatch(agent, /getTrustScore/);
-    assert.match(agent, /evaluateActionWithProfile/);
-    assert.match(agent, /'filesystem', 'shell', 'unmapped'/);
-    assert.match(agent, /no tools are executed/);
+    // It asks the guard and acts only on allow; the example runs no tools.
+    assert.match(agent, /askAtp\(action, identityFile\)/);
+    assert.match(agent, /No tools are executed/);
+    assert.match(await readFile(path.join(cwd, 'test-agent/guard.mjs'), 'utf8'), /'guard', 'hook', 'agent', '--identity'/);
+    // The agent's keys stay out of version control, and npm's dropped-.gitignore problem is handled.
+    const ignore = await readFile(path.join(cwd, 'test-agent/.gitignore'), 'utf8');
+    assert.match(ignore, /^\.atp\/$/m);
+    assert.match(ignore, /^node_modules\/$/m);
+    assert.deepEqual((await readdir(path.join(cwd, 'test-agent'))).filter(n => n === 'gitignore'), []);
     const pkg = JSON.parse(await readFile(path.join(cwd, 'test-agent/package.json'), 'utf8'));
-    assert.equal(pkg.dependencies['atp-sdk'], '^6.0.2');
+    assert.equal(pkg.dependencies['atp-sdk'], '^6.2.0');
     assert.equal(pkg.engines.node, '>=20.0.0');
     assert.deepEqual((await readdir(path.join(cwd, 'test-agent'))).filter(n => n === '.atp.json'), []);
   } finally { await rm(cwd, { recursive: true, force: true }); }
@@ -67,4 +79,50 @@ test('starter template tracks the repository SDK major', async () => {
   const sdkMajor = sdk.version.split('.')[0];
   assert.ok(template.dependencies['atp-sdk'].startsWith(`^${sdkMajor}.`),
     `Starter dependency ${template.dependencies['atp-sdk']} must track SDK major ${sdkMajor}`);
+});
+
+test('guard.mjs acts only on an allow from the ATP CLI, and says why otherwise', async () => {
+  const { askAtp } = await import(path.join(packageRoot, 'template/guard.mjs'));
+  const cwd = await tempDir();
+  const saved = process.env.ATP_CLI;
+  try {
+    const fake = async (name, body) => {
+      const file = path.join(cwd, name);
+      await writeFile(file, `#!${process.execPath}\n${body}\n`, { mode: 0o755 });
+      return file;
+    };
+    const identity = path.join(cwd, '.atp', 'identity.json');
+    const echo = await fake('atp-echo', `
+      const args = process.argv.slice(2);
+      let input = ''; process.stdin.on('data', c => input += c).on('end', () => {
+        const action = JSON.parse(input);
+        const allow = action.actionType === 'filesystem';
+        process.stdout.write(JSON.stringify({ decision: allow ? 'allow' : 'require_approval', reason: allow ? 'allowed_by_profile' : 'control_blocked', args }) + '\\n');
+        process.exit(allow ? 0 : 2);
+      });`);
+    process.env.ATP_CLI = echo;
+    const allowed = askAtp({ actionType: 'filesystem', name: 'read' }, identity);
+    assert.deepEqual(allowed, { decision: 'allow', reason: 'allowed_by_profile', allowed: true });
+    const blocked = askAtp({ actionType: 'shell', name: 'rm -rf build' }, identity);
+    assert.deepEqual(blocked, { decision: 'require_approval', reason: 'control_blocked', allowed: false });
+
+    // An allow with a failing exit code is not an allow.
+    process.env.ATP_CLI = await fake('atp-mixed', `process.stdout.write('{"decision":"allow","reason":"x"}\\n'); process.exit(2);`);
+    assert.equal(askAtp({ actionType: 'filesystem' }, identity).allowed, false);
+
+    process.env.ATP_CLI = await fake('atp-old', `process.stderr.write('ATP: unknown hook target; blocking\\n'); process.exit(2);`);
+    const old = askAtp({ actionType: 'filesystem' }, identity);
+    assert.equal(old.decision, 'unguarded');
+    assert.equal(old.allowed, false);
+    assert.match(old.reason, /older than 0\.5\.0/);
+
+    process.env.ATP_CLI = path.join(cwd, 'no-such-atp');
+    const missing = askAtp({ actionType: 'filesystem' }, identity);
+    assert.equal(missing.decision, 'unguarded');
+    assert.equal(missing.allowed, false);
+    assert.match(missing.reason, /npm install -g @atpdeveloper\/atp-cli/);
+  } finally {
+    if (saved === undefined) delete process.env.ATP_CLI; else process.env.ATP_CLI = saved;
+    await rm(cwd, { recursive: true, force: true });
+  }
 });

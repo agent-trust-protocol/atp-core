@@ -53,6 +53,8 @@ program
 
     const templateDir = path.join(__dirname, '../template');
     await fs.copy(templateDir, targetDir);
+    // npm leaves .gitignore out of published packages, so the template ships it as `gitignore`.
+    await fs.move(path.join(targetDir, 'gitignore'), path.join(targetDir, '.gitignore'));
 
     const pkgPath = path.join(targetDir, 'package.json');
     const pkg = (await fs.readJson(pkgPath)) as Record<string, unknown>;
@@ -84,6 +86,7 @@ program
 
     if (!opts.dashboard) {
       console.log(chalk.blue(`Next: cd ${finalName} && ${opts.skipInstall ? 'npm install && ' : ''}npm start`));
+      console.log(chalk.dim('The agent asks the ATP CLI before it acts: npm install -g @atpdeveloper/atp-cli (0.5.0 or newer), then atp watch to see each decision.'));
       return;
     }
 

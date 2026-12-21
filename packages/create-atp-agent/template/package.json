@@ -9,6 +9,6 @@
     "start": "node agent.mjs"
   },
   "dependencies": {
-    "atp-sdk": "^6.0.2"
+    "atp-sdk": "^6.2.0"
   }
 }
