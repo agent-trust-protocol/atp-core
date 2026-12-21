@@ -9,7 +9,8 @@
 //    square on a normal 1:2 terminal cell; the badge's text band prints real
 //    letters.
 //
-// ATP_LOGO=pixel skips the image and ATP_LOGO=text skips the logo entirely.
+// ATP_LOGO=image (or iterm, kitty) forces the image, ATP_LOGO=pixel skips it
+// and ATP_LOGO=text skips the logo entirely.
 //
 // Legend: . transparent  N navy  C cream  R red  K lens black  T badge text band
 import { readFileSync } from 'node:fs';
@@ -84,7 +85,10 @@ export function renderLogo(mode = colorMode()) {
       } else if (b === '.') {
         line += sgr([fg(mode, t)], '▀');
       } else if (t === b) {
-        line += sgr([fg(mode, t)], '█');
+        // A coloured space, not a full-block glyph: the cell background fills the
+        // whole line height, so fonts whose block glyphs stop short and line
+        // spacing above 1.0 (Apple Terminal) leave no stripes.
+        line += sgr([bg(mode, t)], ' ');
       } else {
         line += sgr([fg(mode, t), bg(mode, b)], '▀');
       }
@@ -107,6 +111,9 @@ export const IMAGE_ROWS = 12;
 export function imageProtocol(env = process.env) {
   const choice = (env.ATP_LOGO ?? '').toLowerCase();
   if (choice === 'pixel' || choice === 'text') return null;
+  // Forced on, for terminals this list misses (or a tmux set up for passthrough).
+  if (choice === 'iterm' || choice === 'kitty') return choice;
+  if (choice === 'image') return env.TERM === 'xterm-kitty' || env.KITTY_WINDOW_ID || env.TERM_PROGRAM === 'ghostty' || env.TERM === 'xterm-ghostty' ? 'kitty' : 'iterm';
   if (env.TMUX || env.STY || /^(screen|tmux)/.test(env.TERM ?? '')) return null;
   if (env.TERM === 'xterm-kitty' || env.KITTY_WINDOW_ID) return 'kitty';
   if (env.TERM_PROGRAM === 'ghostty' || env.TERM === 'xterm-ghostty') return 'kitty';

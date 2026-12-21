@@ -304,15 +304,16 @@ test('the ATP shield logo renders 12 aligned lines with ATP on the badge, and de
   assert.equal(colorMode({ COLORTERM: 'truecolor' }, { isTTY: true }), 'truecolor');
   assert.equal(colorMode({}, { isTTY: true }), '256');
   const wide = strip(welcome('/p', { columns: 100, isTTY: true }, { COLORTERM: 'truecolor' }));
-  assert.match(wide, /█.*Agent Trust Protocol™/);
+  assert.match(wide, new RegExp(`^.{${LOGO_WIDTH}}   Agent Trust Protocol™`, 'm'));
   assert.match(wide, /ATP/);
-  const narrow = strip(welcome('/p', { columns: 40, isTTY: true }, {}));
-  assert.doesNotMatch(narrow, /█/);
+  const narrowRaw = welcome('/p', { columns: 40, isTTY: true }, {});
+  assert.doesNotMatch(narrowRaw, /\u001b\[48;/);
+  const narrow = strip(narrowRaw);
   assert.match(narrow, /Agent Trust Protocol™/);
 });
 
 test('the welcome logo is the real image on iTerm2, WezTerm, Kitty and Ghostty, pixel art elsewhere, and never wraps', async () => {
-  const { IMAGE_COLUMNS, LOGO_WIDTH, imageProtocol, logoBeside, logoImage } = await import('../src/logo.mjs');
+  const { IMAGE_COLUMNS, LOGO_WIDTH, imageProtocol, logoBeside, logoImage, renderLogo } = await import('../src/logo.mjs');
   const { welcome } = await import('../src/shell.mjs');
   const strip = (s) => s.replace(/\u001b\[[0-9;]*m/g, '');
   assert.equal(imageProtocol({ TERM_PROGRAM: 'iTerm.app' }), 'iterm');
@@ -323,6 +324,13 @@ test('the welcome logo is the real image on iTerm2, WezTerm, Kitty and Ghostty, 
   assert.equal(imageProtocol({ TERM_PROGRAM: 'Apple_Terminal' }), null);
   assert.equal(imageProtocol({ TERM_PROGRAM: 'iTerm.app', TMUX: '/tmp/tmux' }), null);
   assert.equal(imageProtocol({ TERM_PROGRAM: 'iTerm.app', ATP_LOGO: 'pixel' }), null);
+  assert.equal(imageProtocol({ TERM_PROGRAM: 'Apple_Terminal', ATP_LOGO: 'image' }), 'iterm');
+  assert.equal(imageProtocol({ TERM_PROGRAM: 'ghostty', ATP_LOGO: 'image' }), 'kitty');
+  assert.equal(imageProtocol({ TMUX: '/tmp/tmux', ATP_LOGO: 'kitty' }), 'kitty');
+
+  // Solid pixels are coloured spaces, never full-block glyphs, so line spacing
+  // or a font's short block glyphs can't open gaps inside the shield.
+  for (const mode of ['truecolor', '256']) assert.ok(renderLogo(mode).every((line) => !line.includes('█')), mode);
 
   // iTerm2 inline image: the bundled PNG, sized in cells, aspect kept.
   const iterm = logoImage('iterm');
@@ -341,11 +349,13 @@ test('the welcome logo is the real image on iTerm2, WezTerm, Kitty and Ghostty, 
   assert.match(image, /\u001b\]1337;File=/);
   assert.match(image, new RegExp(`\u001b7\u001b\\]1337;[^\u0007]+\u0007\u001b8`));
   assert.match(strip(image), new RegExp(`\u001b\\[${IMAGE_COLUMNS + 3}CAgent Trust Protocol™`));
-  assert.doesNotMatch(image, /█/);
-  const pixel = strip(welcome('/p', tty, { TERM_PROGRAM: 'iTerm.app', ATP_LOGO: 'pixel' }));
-  assert.match(pixel, /█.*Agent Trust Protocol™/);
-  const text = strip(welcome('/p', tty, { TERM_PROGRAM: 'iTerm.app', ATP_LOGO: 'text' }));
-  assert.doesNotMatch(text, /█|1337/);
+  assert.doesNotMatch(image, /\u001b\[48;/);
+  const pixel = welcome('/p', tty, { TERM_PROGRAM: 'iTerm.app', ATP_LOGO: 'pixel' });
+  assert.match(pixel, /\u001b\[48;/);
+  assert.match(strip(pixel), new RegExp(`^.{${LOGO_WIDTH}}   Agent Trust Protocol™`, 'm'));
+  const textRaw = welcome('/p', tty, { TERM_PROGRAM: 'iTerm.app', ATP_LOGO: 'text' });
+  assert.doesNotMatch(textRaw, /\u001b\[48;|1337/);
+  const text = strip(textRaw);
   assert.match(text, /Agent Trust Protocol™/);
 
   // The logo only shows when it and the longest line fit side by side.
