@@ -22,7 +22,7 @@ A registered command does not prove matcher coverage, host consent, a restarted 
 
 ## The interactive shell
 
-Run `atp` with no arguments for an interactive session, in the spirit of Claude Code. The welcome screen shows the ATP shield logo in colour beside your working directory, profile and identity. Narrow terminals, `NO_COLOR` and piped output get a plain text panel. Then you get `/` commands with Tab completion, persistent history, and a status line showing your profile, identity and audit count after every command.
+Run `atp` with no arguments for an interactive session, in the spirit of Claude Code. The welcome screen shows the ATP shield logo beside your working directory, profile and identity: the real logo image in iTerm2, WezTerm, Kitty and Ghostty, and a pixel-art version of it in other colour terminals (set `ATP_LOGO=pixel` to always use the pixel art, or `ATP_LOGO=text` for no logo). Terminals too narrow for the logo and the text side by side, `NO_COLOR` and piped output get a plain text panel. Then you get `/` commands with Tab completion, persistent history, and a status line showing your profile, identity and audit count after every command.
 
 ```
 ❯ /profile check Bash

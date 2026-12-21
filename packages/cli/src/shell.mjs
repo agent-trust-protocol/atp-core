@@ -10,7 +10,7 @@ import { loadSettings } from './settings.mjs';
 import { ensureHome, paths } from './home.mjs';
 import { box, c } from './ui.mjs';
 import { tokenize } from './tokenize.mjs';
-import { LOGO_WIDTH, colorMode, renderLogo } from './logo.mjs';
+import { logoBeside } from './logo.mjs';
 
 // Completion entries: each usage line without its [optional] and <required> parts.
 const SLASH = [...new Set(COMMANDS.map(([usage]) => `/${usage.replace(/\[[^\]]*\]|<[^>]*>/g, ' ').split(/\s+/).filter((w) => w && !w.includes('|')).join(' ')}`)), '/exit', '/clear'];
@@ -31,7 +31,11 @@ function statusLine(cwd) {
   }
 }
 
-/** Welcome screen: the ATP shield beside session details, or a text panel on narrow or colourless terminals. */
+/**
+ * Welcome screen: the ATP shield (the real image where the terminal can draw it,
+ * pixel art otherwise) beside session details, or a text panel when the terminal
+ * is colourless or too narrow for both side by side.
+ */
 export function welcome(cwd, output = process.stdout, env = process.env) {
   let settings = null;
   try { settings = loadSettings(cwd); } catch { /* shown by the status line */ }
@@ -49,11 +53,8 @@ export function welcome(cwd, output = process.stdout, env = process.env) {
     `${c.dim('try')} /status · /guard install claude-code`,
     `${c.dim('   ')} /profile check Bash · /help`,
   ];
-  const columns = output.columns ?? 80;
-  const logo = columns >= LOGO_WIDTH + 40 ? renderLogo(colorMode(env, output)) : null;
-  if (!logo) return box(details.filter((line, i) => i > 0), { title: 'ATP' });
-  const rows = Math.max(logo.length, details.length);
-  return Array.from({ length: rows }, (_, i) => `${logo[i] ?? ' '.repeat(LOGO_WIDTH)}   ${details[i] ?? ''}`.trimEnd()).join('\n');
+  return logoBeside(details, { columns: output.columns ?? 80, env, stream: output })
+    ?? box(details.filter((line, i) => i > 0), { title: 'ATP' });
 }
 
 function loadHistory() {

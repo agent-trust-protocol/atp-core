@@ -311,6 +311,53 @@ test('the ATP shield logo renders 12 aligned lines with ATP on the badge, and de
   assert.match(narrow, /Agent Trust Protocol™/);
 });
 
+test('the welcome logo is the real image on iTerm2, WezTerm, Kitty and Ghostty, pixel art elsewhere, and never wraps', async () => {
+  const { IMAGE_COLUMNS, LOGO_WIDTH, imageProtocol, logoBeside, logoImage } = await import('../src/logo.mjs');
+  const { welcome } = await import('../src/shell.mjs');
+  const strip = (s) => s.replace(/\u001b\[[0-9;]*m/g, '');
+  assert.equal(imageProtocol({ TERM_PROGRAM: 'iTerm.app' }), 'iterm');
+  assert.equal(imageProtocol({ LC_TERMINAL: 'iTerm2' }), 'iterm');
+  assert.equal(imageProtocol({ TERM_PROGRAM: 'WezTerm' }), 'iterm');
+  assert.equal(imageProtocol({ TERM: 'xterm-kitty' }), 'kitty');
+  assert.equal(imageProtocol({ TERM_PROGRAM: 'ghostty' }), 'kitty');
+  assert.equal(imageProtocol({ TERM_PROGRAM: 'Apple_Terminal' }), null);
+  assert.equal(imageProtocol({ TERM_PROGRAM: 'iTerm.app', TMUX: '/tmp/tmux' }), null);
+  assert.equal(imageProtocol({ TERM_PROGRAM: 'iTerm.app', ATP_LOGO: 'pixel' }), null);
+
+  // iTerm2 inline image: the bundled PNG, sized in cells, aspect kept.
+  const iterm = logoImage('iterm');
+  assert.match(iterm, new RegExp(`^\u001b\\]1337;File=inline=1;size=\\d+;width=${IMAGE_COLUMNS};height=\\d+;preserveAspectRatio=1:iVBORw0KGgo`));
+  assert.ok(iterm.endsWith('\u0007'));
+  // Kitty: PNG in 4096-byte chunks, replies suppressed, cursor left in place.
+  const kitty = logoImage('kitty', 'A'.repeat(9000));
+  const chunks = kitty.split('\u001b\\').filter(Boolean);
+  assert.equal(chunks.length, 3);
+  assert.match(chunks[0], new RegExp(`^\u001b_Ga=T,f=100,q=2,C=1,c=${IMAGE_COLUMNS},m=1;A{4096}$`));
+  assert.match(chunks[1], /^\u001b_Gm=1;A{4096}$/);
+  assert.match(chunks[2], /^\u001b_Gm=0;A{808}$/);
+
+  const tty = { columns: 100, isTTY: true };
+  const image = welcome('/p', tty, { TERM_PROGRAM: 'iTerm.app' });
+  assert.match(image, /\u001b\]1337;File=/);
+  assert.match(image, new RegExp(`\u001b7\u001b\\]1337;[^\u0007]+\u0007\u001b8`));
+  assert.match(strip(image), new RegExp(`\u001b\\[${IMAGE_COLUMNS + 3}CAgent Trust Protocol™`));
+  assert.doesNotMatch(image, /█/);
+  const pixel = strip(welcome('/p', tty, { TERM_PROGRAM: 'iTerm.app', ATP_LOGO: 'pixel' }));
+  assert.match(pixel, /█.*Agent Trust Protocol™/);
+  const text = strip(welcome('/p', tty, { TERM_PROGRAM: 'iTerm.app', ATP_LOGO: 'text' }));
+  assert.doesNotMatch(text, /█|1337/);
+  assert.match(text, /Agent Trust Protocol™/);
+
+  // The logo only shows when it and the longest line fit side by side.
+  const details = ['', 'x'.repeat(50)];
+  assert.equal(logoBeside(details, { columns: LOGO_WIDTH + 52, env: {}, stream: { isTTY: true } }), null);
+  assert.ok(logoBeside(details, { columns: LOGO_WIDTH + 53, env: {}, stream: { isTTY: true } }));
+  for (const columns of [62, 70, 75]) {
+    const lines = strip(welcome('/p', { columns, isTTY: true }, {})).split('\n');
+    assert.ok(lines.every((line) => line.length <= columns), `wraps at ${columns} columns`);
+  }
+});
+
 test('doctor is read-only, reports missing guards and never claims live enforcement', () => {
   const s = sandbox();
   try {
