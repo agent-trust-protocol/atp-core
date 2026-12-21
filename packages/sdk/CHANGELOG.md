@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [6.2.0]
 
+
+### Security
+
+- `JWTUtils.verifyDIDJWT()` (and `verifyCapabilityToken()`, which uses it)
+  accepted a forged token: the hex public key was passed to jose as raw bytes,
+  which jose treats as an HMAC secret, so anyone who knew the public key could
+  sign an HS256 token that verified. Verification now imports the key as an
+  Ed25519 key and accepts only `EdDSA`. `createDIDJWT()` signs with an
+  imported Ed25519 key (it threw before) and accepts a bare 32-byte key or the
+  SDK's hybrid form. Earlier published versions have this flaw.
 ### Added
 
 - `atp-sdk/node`: `loadOrCreateIdentity(file, { domain, path })` saves a hybrid
