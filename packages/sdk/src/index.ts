@@ -12,7 +12,7 @@
  * - Policy-based access control
  * - Blockchain-anchored audit trails
  *
- * @version 6.1.0
+ * @version 6.2.0
  * @author Agent Trust Protocol™ Team
  * @license Apache-2.0
  */
@@ -86,6 +86,9 @@ export {
   // Behavior Tracking
   BehaviorMerkleTree
 } from './utils/zkp.js';
+
+// Thrown when a call needs an ATP service that is not running (exported as a value for instanceof checks)
+export { ATPServiceUnavailableError } from './types.js';
 
 // ZKP Proof Type Enum (exported as value for use in comparisons)
 export { ZKProofType } from './types.js';
@@ -237,7 +240,7 @@ export type {
 } from './profiles/index.js';
 
 // Version information
-export const VERSION = '6.1.0';
+export const VERSION = '6.2.0';
 export const PROTOCOL_VERSION = '1.0';
 
 // Constants
