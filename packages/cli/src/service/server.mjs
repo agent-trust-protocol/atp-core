@@ -110,11 +110,14 @@ function pathContextFrom(context, serviceHome) {
   const table = new Map();
   for (const [raw, real] of Object.entries(context.realPaths)) table.set(absolute(raw, 'context.realPaths key'), absolute(real, 'context.realPaths value'));
   table.set(serviceHome, serviceHome);
+  if (context.agentIdentityRoots !== undefined && !Array.isArray(context.agentIdentityRoots)) throw new RequestError('context.agentIdentityRoots must be an array');
+  const roots = new Set((context.agentIdentityRoots ?? []).map((p) => absolute(p, 'context.agentIdentityRoots entry')));
   return {
     home: absolute(context.home, 'context.home'),
     atpHome: absolute(context.atpHome, 'context.atpHome'),
     claudeConfigDir: absolute(context.claudeConfigDir, 'context.claudeConfigDir'),
     protectedRoots: [serviceHome],
+    agentIdentityUnder: (path) => roots.has(path),
     real: (path) => {
       if (!table.has(path)) throw new RequestError('context.realPaths is missing a path this decision needs');
       return table.get(path);

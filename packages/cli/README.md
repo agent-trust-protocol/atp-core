@@ -73,7 +73,7 @@ Tools are classified explicitly rather than skipped:
 | session (recorded, left to Claude Code's permissions) | task-list tools, `AskUserQuestion`, plan-mode tools, `ToolSearch`, `Agent`/`Task` (their subagents' tool calls are hooked again), `Skill` (its shell commands are hooked by `PreSkillShellCommand`), listing and search tools |
 | anything else | the profile's rule for unrecognised actions (`deny` in `safe-default`, `ask` in `dev-mode`) |
 
-File tools may not read or write ATP's own directory (`~/.atp`, which holds the signing key, audit trail and trusted settings), and may not write Claude Code settings files (`~/.claude/settings*.json`, `<project>/.claude/settings*.json`, managed settings) or `<project>/.atp/settings.json`. A `Grep` rooted above `~/.atp` is denied because it would read the key.
+File tools may not read or write ATP's own directory (`~/.atp`, which holds the signing key, audit trail and trusted settings), and may not write Claude Code settings files (`~/.claude/settings*.json`, `<project>/.claude/settings*.json`, managed settings) or `<project>/.atp/settings.json`. A `Grep` rooted above `~/.atp` is denied because it would read the key. An agent's own identity file, `.atp/identity.json` (where `create-atp-agent` starters keep the agent's keys), may not be read or written by a file tool, and a `Grep` rooted in a folder that holds one is denied. `ATP_HOME` may not be a project's own `.atp` folder: the trusted settings would then be the project layer, so the CLI refuses and the guard blocks. Pass an agent identity with `--identity` instead.
 
 **ATP only tightens Claude Code; it never loosens it.**
 
