@@ -9,10 +9,12 @@
  * ATP_HOME at a project folder: ATP_HOME also selects the CLI's trusted
  * settings, and a project's `.atp/settings.json` must only ever tighten them.
  *
- * The file holds secret keys. It is written with owner-only permissions in an
- * owner-only directory, and on POSIX systems a file that other accounts can
- * read is refused rather than used.
+ * The file holds secret keys. On POSIX systems it is written owner-only (0600),
+ * a directory this call creates is 0700, and a file that another account owns
+ * or can read is refused rather than used. On Windows the file gets the
+ * folder's default permissions and none of this is checked.
  */
+import { randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, linkSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { CryptoUtils } from './crypto.js';
@@ -72,9 +74,16 @@ function toLocalIdentity(stored: StoredIdentity, file: string, created: boolean)
 
 async function readIdentity(file: string): Promise<LocalIdentity> {
   if (process.platform !== 'win32') {
-    const mode = statSync(file).mode & 0o777;
+    const info = statSync(file);
+    const mode = info.mode & 0o777;
+    // Someone else's key file would give this agent an identity whose keys
+    // they know, so a file you did not create is never "fixed" into use.
+    const notYours = 'If you did not create this file (for example, it came with a project you cloned), delete it and a new identity will be created.';
+    if (typeof process.getuid === 'function' && info.uid !== process.getuid()) {
+      throw new IdentityFileError(`${file} holds secret keys but belongs to another account (uid ${info.uid}). ${notYours}`, file);
+    }
     if ((mode & 0o077) !== 0) {
-      throw new IdentityFileError(`${file} holds secret keys but other accounts can read it (mode 0${mode.toString(8)}); run: chmod 600 ${file}`, file);
+      throw new IdentityFileError(`${file} holds secret keys but other accounts can read it (mode 0${mode.toString(8)}). If you created it, run: chmod 600 ${file}. ${notYours}`, file);
     }
   }
   let stored: StoredIdentity;
@@ -93,7 +102,12 @@ async function readIdentity(file: string): Promise<LocalIdentity> {
     throw new IdentityFileError(`${file}: the DID does not name the public keys stored with it`, file);
   }
   // The secret keys must belong to the public keys the DID names.
-  const edOk = await CryptoUtils.verifyEd25519(PROBE, await CryptoUtils.signEd25519(PROBE, unb64(stored.ed25519.secretKey)), edPublic);
+  let edOk = false;
+  try {
+    edOk = await CryptoUtils.verifyEd25519(PROBE, await CryptoUtils.signEd25519(PROBE, unb64(stored.ed25519.secretKey)), edPublic);
+  } catch {
+    edOk = false;
+  }
   let pqOk = false;
   try {
     pqOk = CryptoUtils.verifyMlDsa65(PROBE, CryptoUtils.signMlDsa65(PROBE, unb64(stored.mlDsa65.secretKey)), pqPublic);
@@ -136,7 +150,9 @@ export async function loadOrCreateIdentity(file: string, options: LoadOrCreateId
   // never sees half a key file. The link fails if another process saved an
   // identity first; keep theirs, because replacing it would discard keys that
   // may already be in use.
-  const tmp = `${file}.${process.pid}.tmp`;
+  // A random name, so a file left by a run that stopped here (PID 1 again in a
+  // container) cannot block the next one.
+  const tmp = `${file}.${randomBytes(8).toString('hex')}.tmp`;
   writeFileSync(tmp, `${JSON.stringify(stored, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
   try {
     if (process.platform !== 'win32') chmodSync(tmp, 0o600);

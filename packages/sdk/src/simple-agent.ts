@@ -97,6 +97,10 @@ export class Agent extends EventEmitter {
   private initialized = false;
   private _quantumSafe: boolean = false;
   private _standalone: boolean = false;
+  // True only when registration with the identity service failed at start-up.
+  // Audit and trust scoring then skip the services; a saved localhost identity
+  // is standalone but still uses an audit service that answers.
+  private _servicesUnreachable: boolean = false;
   private eventHandlers: Map<AgentEventType, Set<(data: any) => void>> = new Map();
   // X25519 key pair for message encryption (separate from signing keys)
   private encryptionPublicKey: string | null = null;
@@ -228,12 +232,14 @@ export class Agent extends EventEmitter {
           this.privateKey = privateKeyHex;
           this._quantumSafe = true;
           this._standalone = true;
+          this._servicesUnreachable = true;
           console.log('⚡ Standalone mode: local keys and a non-resolvable did:atp identifier. Persist keys and publish a DID document for cross-system verification.');
         }
       } else if (DidAtp.parse(this.did)?.domain === 'localhost') {
         // Saved local keys (for example from `loadOrCreateIdentity` in atp-sdk/node).
         // A localhost did:atp has no published DID document, so this agent is
-        // standalone, exactly as when the keys are generated on the spot.
+        // standalone, as when the keys are generated on the spot. Audit events
+        // still go to an audit service that answers (see recordAudit).
         this._standalone = true;
       }
 
@@ -267,7 +273,7 @@ export class Agent extends EventEmitter {
     actor: string;
     details?: any;
   }): Promise<void> {
-    if (this._standalone) {
+    if (this._servicesUnreachable) {
       this.localAuditTrail.push({ ...request, timestamp: new Date().toISOString() });
       return;
     }
@@ -291,6 +297,16 @@ export class Agent extends EventEmitter {
     } catch (error) {
       if (!(error instanceof ATPNetworkError) || error instanceof ATPServiceUnavailableError) throw error;
       const why = error.cause?.message ?? error.message.replace(/^Network error: /, '');
+      const code = (error.cause as { code?: string } | undefined)?.code;
+      if (code === 'ECONNRESET' || code === 'ETIMEDOUT') {
+        // The connection may have dropped after the service received the call,
+        // so "nothing answered" could be wrong and a retry could repeat it.
+        throw new ATPNetworkError(
+          `${operation}() lost its connection to the ATP ${service} at ${url} (${why}). ` +
+            `The ${service} may have completed the call before the connection dropped, so check before retrying.`,
+          error.cause ?? error
+        );
+      }
       const mode = this._standalone
         ? 'This agent is standalone: identity, signing and policy decisions work locally, but this call needs the ATP services.'
         : 'This call needs the ATP services running.';
@@ -430,11 +446,13 @@ export class Agent extends EventEmitter {
       throw new Error('Agent not initialized');
     }
 
-    if (this._standalone) {
-      const interactionCount = this.localAuditTrail.filter(
-        (event) => event.actor === this.did && event.resource === agentDid
-      ).length;
-      return TrustScoring.levelFromCount(interactionCount);
+    const localScore = (): number =>
+      TrustScoring.levelFromCount(
+        this.localAuditTrail.filter((event) => event.actor === this.did && event.resource === agentDid).length
+      );
+
+    if (this._servicesUnreachable) {
+      return localScore();
     }
 
     try {
@@ -450,8 +468,9 @@ export class Agent extends EventEmitter {
       // Use backward-compatible scoring for simple getTrustScore
       return TrustScoring.levelFromCount(interactionCount);
     } catch {
-      // Default to unknown trust level if query fails
-      return 0;
+      // A standalone agent keeps its events locally when the audit service is
+      // down, so score from those; otherwise default to unknown.
+      return this._standalone ? localScore() : 0;
     }
   }
 

@@ -1,6 +1,7 @@
 import axios, { AxiosInstance, AxiosRequestConfig, AxiosResponse } from 'axios';
 import { createJWT } from 'did-jwt';
 import { ATPConfig, ATPError, ATPNetworkError, ATPAuthenticationError, ATPResponse } from '../types.js';
+import { CryptoUtils } from '../utils/crypto.js';
 
 export abstract class BaseClient {
   protected http: AxiosInstance;
@@ -118,10 +119,18 @@ export abstract class BaseClient {
         nbf: Math.floor(Date.now() / 1000)
       };
 
-      // Sign JWT with DID private key
+      // Sign the JWT with the Ed25519 key. The private key string is hex of the
+      // Ed25519 secret key (32 bytes), followed by the ML-DSA-65 secret key for a
+      // hybrid identity. The signer must return a signature: whatever it returns
+      // becomes the token's third segment and is sent with every request.
+      const edSecretKey = BaseClient.ed25519SecretKey(this.config.auth.privateKey);
       const jwt = await createJWT(
         payload,
-        { issuer: this.config.auth.did!, signer: () => Promise.resolve(this.config.auth.privateKey!) },
+        {
+          issuer: this.config.auth.did!,
+          signer: async (data: string | Uint8Array) =>
+            Buffer.from(await CryptoUtils.signEd25519(data, edSecretKey)).toString('base64url')
+        },
         { alg: 'EdDSA' }
       );
 
@@ -129,6 +138,14 @@ export abstract class BaseClient {
     } catch (error) {
       throw new ATPAuthenticationError(`Failed to generate JWT: ${error}`);
     }
+  }
+
+  /** The Ed25519 secret key: the first 32 bytes of the hex private key string. */
+  private static ed25519SecretKey(privateKey: string): Uint8Array {
+    if (!/^(?:[0-9a-fA-F]{2}){32,}$/.test(privateKey)) {
+      throw new Error('the private key is not hex of an Ed25519 secret key (at least 64 hex characters)');
+    }
+    return new Uint8Array(Buffer.from(privateKey.slice(0, 64), 'hex'));
   }
 
   private handleError(error: any): ATPError {

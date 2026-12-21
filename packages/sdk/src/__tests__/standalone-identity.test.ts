@@ -4,10 +4,12 @@
  */
 import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'fs';
 import { createServer, type Server } from 'net';
+import { createServer as createHttpServer, type IncomingMessage } from 'http';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { Agent } from '../simple-agent';
 import { ATPNetworkError, ATPServiceUnavailableError } from '../types';
+import { CryptoUtils } from '../utils/crypto';
 import { IdentityFileError, loadOrCreateIdentity } from '../utils/identity-file';
 import * as sdk from '../index';
 import * as node from '../node';
@@ -78,7 +80,16 @@ describe('loadOrCreateIdentity', () => {
     await loadOrCreateIdentity(file);
     chmodSync(file, 0o644);
     await expect(loadOrCreateIdentity(file)).rejects.toThrow(IdentityFileError);
-    await expect(loadOrCreateIdentity(file)).rejects.toThrow(/chmod 600/);
+    await expect(loadOrCreateIdentity(file)).rejects.toThrow(/If you created it, run: chmod 600/);
+    await expect(loadOrCreateIdentity(file)).rejects.toThrow(/If you did not create this file .* delete it/);
+  });
+
+  test('refuses an Ed25519 secret key of the wrong length with an IdentityFileError', async () => {
+    const file = join(dir, 'identity.json');
+    await loadOrCreateIdentity(file);
+    const stored = JSON.parse(readFileSync(file, 'utf8'));
+    writeFileSync(file, JSON.stringify({ ...stored, ed25519: { ...stored.ed25519, secretKey: 'AAAA' } }), { mode: 0o600 });
+    await expect(loadOrCreateIdentity(file)).rejects.toThrow(/secret key does not match/);
   });
 
   test('refuses something that is not an identity file', async () => {
@@ -135,6 +146,25 @@ describe('calls that need an ATP service that is not running', () => {
     expect(e.message).not.toMatch(/^Network error/);
   });
 
+  test('a dropped connection says the call may have gone through, not that nothing answered', async () => {
+    // Reads the request, then drops the connection without answering: the
+    // service got the call, and the client sees ECONNRESET.
+    const dropper: Server = createServer((socket) => { socket.once('data', () => socket.destroy()); });
+    await new Promise<void>((resolve) => dropper.listen(0, '127.0.0.1', resolve));
+    try {
+      const { port } = dropper.address() as { port: number };
+      process.env.ATP_CREDENTIALS_URL = `http://127.0.0.1:${port}`;
+      const agent = await Agent.create('issuer', { ...(await loadOrCreateIdentity(join(dir, 'identity.json'))), serverUrl: `http://127.0.0.1:${await closedPort()}` });
+      const error = await agent.issueCredential('did:atp:localhost:subject', 'verified-partner', { level: 'gold' }).then(() => null, (e: unknown) => e);
+      expect(error).toBeInstanceOf(ATPNetworkError);
+      expect(error).not.toBeInstanceOf(ATPServiceUnavailableError);
+      expect((error as Error).message).toContain('issueCredential() lost its connection to the ATP vc-service');
+      expect((error as Error).message).toContain('check before retrying');
+    } finally {
+      await new Promise<void>((resolve) => dropper.close(() => resolve()));
+    }
+  });
+
   test('grantCapability names the permission-service', async () => {
     const port = await closedPort();
     process.env.ATP_PERMISSIONS_URL = `http://127.0.0.1:${port}`;
@@ -142,5 +172,42 @@ describe('calls that need an ATP service that is not running', () => {
     await expect(agent.grantCapability('did:atp:localhost:other', 'read')).rejects.toMatchObject({
       name: 'ATPServiceUnavailableError', service: 'permission-service', envVar: 'ATP_PERMISSIONS_URL', operation: 'grantCapability',
     });
+  });
+});
+
+describe('a saved standalone identity with an audit service running', () => {
+  const saved = { ...process.env };
+  afterEach(() => { process.env = { ...saved }; });
+
+  test('sends audit events to the audit service, with a signed token that does not carry the key', async () => {
+    const seen: Array<{ method?: string; url?: string; authorization?: string }> = [];
+    const audit = createHttpServer((req: IncomingMessage, res) => {
+      seen.push({ method: req.method, url: req.url, authorization: req.headers.authorization });
+      req.resume();
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify({ success: true, data: { events: [] } }));
+    });
+    await new Promise<void>((resolve) => audit.listen(0, '127.0.0.1', resolve));
+    try {
+      const { port } = audit.address() as { port: number };
+      process.env.ATP_AUDIT_URL = `http://127.0.0.1:${port}`;
+      const file = join(dir, 'identity.json');
+      const identity = await loadOrCreateIdentity(file);
+      const agent = await Agent.create('audited', { ...identity, serverUrl: `http://127.0.0.1:${await closedPort()}` });
+      expect(agent.isStandalone()).toBe(true);
+
+      await agent.establishTrust('did:atp:localhost:other', 0.5);
+
+      const posted = seen.filter((r) => r.method === 'POST' && r.url?.includes('/audit/log'));
+      expect(posted).toHaveLength(1);
+      const token = posted[0].authorization!.replace(/^Bearer /, '');
+      expect(token).not.toContain(identity.privateKey.slice(0, 64));
+      const [header, payload, signature] = token.split('.');
+      const stored = JSON.parse(readFileSync(file, 'utf8'));
+      const edPublic = new Uint8Array(Buffer.from(stored.ed25519.publicKey, 'base64url'));
+      expect(await CryptoUtils.verifyEd25519(`${header}.${payload}`, new Uint8Array(Buffer.from(signature, 'base64url')), edPublic)).toBe(true);
+    } finally {
+      await new Promise<void>((resolve) => audit.close(() => resolve()));
+    }
   });
 });

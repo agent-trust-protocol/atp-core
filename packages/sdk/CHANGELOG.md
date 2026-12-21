@@ -23,10 +23,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `Agent.create(name, { did, privateKey })` with a `did:atp:localhost:...`
   identifier reports `isStandalone()` true, as an agent with freshly generated
-  local keys does.
+  local keys does. Its audit events still go to an audit service that answers,
+  and stay in memory when none does.
 - DNS failures, unreachable hosts and reset connections (`ENOTFOUND`,
   `EAI_AGAIN`, `EHOSTUNREACH`, `ECONNRESET`) are reported as `ATPNetworkError`
   like refused and timed-out connections, instead of a generic `ATPError`.
+- `issueCredential()` and `grantCapability()` report a reset or timed-out
+  connection as an `ATPNetworkError` that says the service may have completed
+  the call, not as `ATPServiceUnavailableError`, because a retry could repeat it.
+
+### Security
+
+- The DID-JWT that the SDK sends to ATP services was "signed" with a signer
+  that returned the hex private key, so every request's `Authorization` header
+  carried the agent's Ed25519 and ML-DSA-65 secret keys as the token's
+  signature. The token is now signed with the Ed25519 key. Replace any
+  identity whose agent has called an ATP service with an earlier SDK, because
+  its keys may have been seen by whatever answered (or listened on) the
+  service's port.
+- `loadOrCreateIdentity` refuses a key file that another account owns, and its
+  error no longer suggests `chmod 600` for a file you did not create.
 
 ## [6.0.1]
 
