@@ -596,7 +596,11 @@ test('E2C-SHIELD-165: classical-only and two-signature trails written before thi
     assert.equal(verify.pqSigned, 4);
     assert.equal(verify.pq87Signed, 2);
     assert.equal(verify.mlDsa87, 'partial');
-    assert.equal(s.json(['audit', 'verify', '--expect-did', id.did]).ok, true);
+    // Expecting a DID that names an ML-DSA-65 key expects that signature on every record (as --require-pq does),
+    // so the two classical-only records from before hybrid signing are reported, and nothing else is.
+    const expected = s.json(['audit', 'verify', '--expect-did', id.did]);
+    assert.equal(expected.ok, false);
+    assert.deepEqual(expected.problems, ['line 1: no ML-DSA-65 signature', 'line 2: no ML-DSA-65 signature']);
     assert.equal(s.json(['audit', 'verify', '--require-pq']).ok, false);
     assert.equal(s.json(['audit', 'verify', '--require-ml-dsa-87']).ok, false);
   } finally { s.cleanup(); }

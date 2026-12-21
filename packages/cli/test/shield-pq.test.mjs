@@ -273,3 +273,34 @@ test('E2C-SHIELD-140: record size is bounded and appending does not re-read the 
     } finally { if (old === undefined) delete process.env.ATP_HOME; else process.env.ATP_HOME = old; }
   } finally { s.cleanup(); }
 });
+
+test('E2C-SHIELD-190: --expect-did with a hybrid DID rejects a trail rewritten with only the Ed25519 key', async () => {
+  const s = sandbox();
+  try {
+    s.run(['identity', 'create']);
+    s.decide(2);
+    const id = s.identity();
+    // Someone who holds only the Ed25519 secret key rebuilds the trail from the first record on,
+    // so hybrid signing never "starts" and the per-trail downgrade rule has nothing to compare with.
+    const first = await classicalEntry(id, 'genesis', { decision: 'allow', tool: 'Bash' });
+    const second = await classicalEntry(id, first.hash, { decision: 'allow', tool: 'Bash' });
+    s.write([first, second]);
+    const expected = s.json(['audit', 'verify', '--expect-did', id.did]);
+    assert.equal(expected.ok, false);
+    assert.deepEqual(expected.problems, ['line 1: no ML-DSA-65 signature', 'line 2: no ML-DSA-65 signature']);
+  } finally { s.cleanup(); }
+});
+
+test('E2C-SHIELD-191: --expect-did fails when the records\' DID names no key, since any key could have signed them', async () => {
+  const s = sandbox();
+  try {
+    s.run(['identity', 'create']);
+    const attacker = s.identity();
+    const unbound = 'did:atp:victim.example:agent';
+    const forged = { ...(await classicalEntry(attacker, 'genesis')), did: unbound };
+    s.write([forged]);
+    const expected = s.json(['audit', 'verify', '--expect-did', unbound]);
+    assert.equal(expected.ok, false);
+    assert.ok(expected.problems.some((p) => p.includes('names no Ed25519 key')), expected.problems.join('; '));
+  } finally { s.cleanup(); }
+});

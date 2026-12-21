@@ -142,7 +142,7 @@ Both signatures are needed for an entry to verify, both keys must be the ones th
 
 ```bash
 atp audit verify --require-pq              # fail unless every entry has a valid ML-DSA-65 signature
-atp audit verify --expect-did <did:atp:…>  # fail unless every signed entry was signed by this identity
+atp audit verify --expect-did <did:atp:…>  # fail unless every entry was signed by this identity (with ML-DSA-65 too, when the DID names that key)
 ```
 
 The post-quantum check is only as strong as your knowledge of who should have signed. `audit verify` prints the signing identifier; compare it with the one `atp identity` showed when the identity was created, or pass it with `--expect-did`. A hybrid entry is about 7.7 KB, most of it the ML-DSA-65 signature and public key.
@@ -218,7 +218,7 @@ Linux with systemd, Claude Code only. "Live run" means a run against Claude Code
 | `disableAllHooks` in project or user Claude Code settings does not turn the guard off. | Live run; relies on Claude Code's handling of managed hooks |
 | Environment variables set by a repository do not redirect or silence the guard (GHSA-8rxf-fx57-g737). | E2C-SHIELD-007, 101; live run |
 | The guarded account cannot read the signing key, change the policy, or stop the service, including from a shell the policy allows. | Operating-system permissions; live run. No automated test installs the service and checks these permissions. |
-| A forged or edited record in the audit trail is detected by `atp audit verify` when it is given the identity that should have signed (`--expect-did`) and `--require-pq`. | `test/shield-pq.test.mjs`, `test/shield1-review.test.mjs`, `test/shield1-attack.test.mjs` |
+| A forged or edited record in the audit trail is detected by `atp audit verify` when it is given the identity that should have signed (`--expect-did`); for a DID that names an ML-DSA-65 key, `--expect-did` also requires that signature on every record. | `test/shield-pq.test.mjs`, `test/shield1-review.test.mjs`, `test/shield1-attack.test.mjs` |
 | No answer from the service means the tool call is blocked: service stopped, frozen, or sending a malformed answer. | E2C-SHIELD-104, 105, 114; live run |
 | A decision is recorded before it is given, and every record names the account that asked. | E2C-SHIELD-118, 121, 122 |
 | An account that is not enrolled is blocked on a machine where the service is installed. | E2C-SHIELD-122 |

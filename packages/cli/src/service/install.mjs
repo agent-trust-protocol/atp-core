@@ -12,7 +12,7 @@
 // planInstall() is pure and returns the full list of changes; applyInstall()
 // carries it out. `sudo atp service install --dry-run` prints the plan.
 import { spawnSync } from 'node:child_process';
-import { chmodSync, chownSync, cpSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, chownSync, closeSync, constants, cpSync, existsSync, fchmodSync, fchownSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, unlinkSync, writeFileSync, writeSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BUILTIN_PROFILES } from 'atp-profiles';
@@ -65,6 +65,69 @@ export function untrustedAncestor(path, trustedUid = 0) {
     if (parent === current) return null;
     current = parent;
   }
+}
+
+/**
+ * Paths the service account can change (its home, the socket directories under
+ * a run directory it owns) are handled here without following links. The
+ * installer runs as an administrator: a chown, chmod or write that followed a
+ * link planted by the service account would hand that account any file on the
+ * machine. Every change below is made through a file descriptor opened with
+ * O_NOFOLLOW, after checking what was opened.
+ */
+export function ownDirectory(dir, uid, gid, mode) {
+  try {
+    mkdirSync(dir, { mode });
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+  }
+  let fd;
+  try {
+    fd = openSync(dir, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+  } catch (error) {
+    throw new InstallError(`${dir} is not a plain directory (${error.code ?? error.message}); remove it and run the installer again`);
+  }
+  try {
+    if (!fstatSync(fd).isDirectory()) throw new InstallError(`${dir} is not a directory`);
+    fchownSync(fd, uid, gid);
+    fchmodSync(fd, mode);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** Read a regular file in a directory the service account controls; undefined when absent. Never follows a link. */
+export function readOwnedFile(file) {
+  let fd;
+  try {
+    fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  } catch (error) {
+    if (error.code === 'ENOENT') return undefined;
+    throw new InstallError(`${file} is not a plain file (${error.code ?? error.message}); remove it and run the installer again`);
+  }
+  try {
+    const stat = fstatSync(fd);
+    if (!stat.isFile() || stat.nlink !== 1) throw new InstallError(`${file} is not a plain file with a single link; remove it and run the installer again`);
+    return readFileSync(fd, 'utf8');
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** Replace a file in a directory the service account controls: a new file, then a rename over the old name. */
+export function writeOwnedFile(file, text, uid, gid, mode = 0o600) {
+  const temporary = `${file}.atp-install-${process.pid}`;
+  try { unlinkSync(temporary); } catch { /* absent */ }
+  const fd = openSync(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, mode);
+  try {
+    writeSync(fd, text);
+    fchownSync(fd, uid, gid);
+    fchmodSync(fd, mode);
+  } finally {
+    closeSync(fd);
+  }
+  // rename replaces whatever is at `file` (a link included) and never writes through it.
+  renameSync(temporary, file);
 }
 
 export function unitText({ node, layout }) {
@@ -196,15 +259,19 @@ export function applyInstall(plan, { start = true, log = () => {} } = {}) {
   step(`installed the CLI to ${layout.cliDir} (administrator-owned)`);
 
   // 3. Service home: policy, signing key, audit trail.
-  mkdirSync(layout.home, { recursive: true, mode: 0o700 });
-  chownSync(layout.home, service.uid, service.gid);
-  chmodSync(layout.home, 0o700);
+  // The home's parent belongs to the administrator; the home itself and everything in it belong to
+  // the service account, so nothing in it is followed (see ownDirectory and writeOwnedFile).
+  mkdirSync(dirname(layout.home), { recursive: true });
+  ownDirectory(layout.home, service.uid, service.gid, 0o700);
   const settingsFile = join(layout.home, 'settings.json');
-  const current = existsSync(settingsFile) ? JSON.parse(readFileSync(settingsFile, 'utf8')) : {};
-  if (plan.profile !== undefined || !existsSync(settingsFile)) {
-    writeFileSync(settingsFile, `${JSON.stringify({ ...current, profile: plan.profile ?? current.profile }, null, 2)}\n`, { mode: 0o600 });
-    chownSync(settingsFile, service.uid, service.gid);
-    chmodSync(settingsFile, 0o600);
+  const currentText = readOwnedFile(settingsFile);
+  let current = {};
+  if (currentText !== undefined) {
+    try { current = JSON.parse(currentText); } catch (error) { throw new InstallError(`${settingsFile}: ${error.message}`); }
+    if (!current || typeof current !== 'object' || Array.isArray(current)) throw new InstallError(`${settingsFile}: must be a JSON object`);
+  }
+  if (plan.profile !== undefined || currentText === undefined) {
+    writeOwnedFile(settingsFile, `${JSON.stringify({ ...current, profile: plan.profile ?? current.profile }, null, 2)}\n`, service.uid, service.gid, 0o600);
     step(`service policy: ${plan.profile ?? current.profile} (${settingsFile})`);
   }
   if (!existsSync(join(layout.home, 'identity.json'))) {
@@ -238,12 +305,8 @@ export function applyInstall(plan, { start = true, log = () => {} } = {}) {
   mkdirSync(layout.runDir, { recursive: true });
   chownSync(layout.runDir, service.uid, service.gid);
   chmodSync(layout.runDir, 0o755);
-  for (const account of enrolled) {
-    const dir = dirname(socketFor(account.uid, layout.runDir));
-    mkdirSync(dir, { recursive: true });
-    chownSync(dir, service.uid, account.gid);
-    chmodSync(dir, 0o750);
-  }
+  // The run directory belongs to the service account, so each socket directory is set up without following links.
+  for (const account of enrolled) ownDirectory(dirname(socketFor(account.uid, layout.runDir)), service.uid, account.gid, 0o750);
   step(`socket directories under ${layout.runDir}, one per account`);
 
   // 6. systemd unit.

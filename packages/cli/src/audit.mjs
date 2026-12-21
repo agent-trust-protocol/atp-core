@@ -74,6 +74,12 @@ export function digestOf(value) {
   return `sha256:${createHash('sha256').update(canonical(value)).digest('hex')}`;
 }
 
+/** True when a did:atp identifier ends with a pq1_ fingerprint, i.e. names an ML-DSA-65 key. */
+function namesPqKey(did) {
+  const parts = String(did).split(':');
+  return parts.length >= 3 && parts[parts.length - 1].startsWith('pq1_') && parts[parts.length - 2].startsWith('e1_');
+}
+
 /** SHA-256 over the record itself; signature metadata (did, signer, sig and the post-quantum signatures) and the hash are excluded. */
 export function entryHash(entry) {
   const { hash, sig, signer, did, pqSig, pqSigner, pq87Sig, ...body } = entry;
@@ -427,6 +433,10 @@ export async function verifyAudit({ requirePq = false, expectDid = null, require
   const pq87KeyOf = new Map();
   const signerKeys = (e) => (typeof e.signer === 'string' && typeof e.pqSigner === 'string' ? `${e.signer}|${e.pqSigner}` : undefined);
   const signerDids = new Set();
+  // An identity whose DID names an ML-DSA-65 key signs every record with it. Expecting such a DID
+  // therefore expects that signature on every record, as --require-pq does: without this, someone
+  // holding only the Ed25519 key could rewrite the whole trail as classical-only records under it.
+  const requirePqForDid = requirePq || (expectDid !== null && namesPqKey(expectDid));
   for (const { line, entry } of eachEntry(blockBytes)) {
     total += 1;
     // An unreadable line is reported and skipped; the next record must still chain to the last readable one.
@@ -447,7 +457,11 @@ export async function verifyAudit({ requirePq = false, expectDid = null, require
       if (classicalOk) signed += 1;
       else problems.push(`line ${line}: invalid signature`);
       if (entry.did) signerDids.add(entry.did);
-      if (expectDid && entry.did !== expectDid) problems.push(`line ${line}: signed by ${entry.did ?? 'an unnamed signer'}, expected ${expectDid}`);      if (entry.did && didNamesClassicalKey(entry.did, entry.signer) === false) problems.push(`line ${line}: the Ed25519 signing key is not the one its DID names`);
+      if (expectDid && entry.did !== expectDid) problems.push(`line ${line}: signed by ${entry.did ?? 'an unnamed signer'}, expected ${expectDid}`);
+      const namesSigner = entry.did ? didNamesClassicalKey(entry.did, entry.signer) : null;
+      if (namesSigner === false) problems.push(`line ${line}: the Ed25519 signing key is not the one its DID names`);
+      // A DID that names no key says nothing about who signed: any key could have. --expect-did cannot rest on it.
+      else if (expectDid && namesSigner !== true) problems.push(`line ${line}: its DID names no Ed25519 key, so the signer cannot be tied to ${expectDid}`);
     } else if (expectDid) {
       problems.push(`line ${line}: unsigned, expected a record signed by ${expectDid}`);
     }
@@ -463,7 +477,7 @@ export async function verifyAudit({ requirePq = false, expectDid = null, require
       else if (classicalOk) { pqSigned += 1; hybridOk = true; }
     } else {
       if (hybridStarted) problems.push(`line ${line}: downgrade: no ML-DSA-65 signature after hybrid signing had started`);
-      else if (requirePq) problems.push(`line ${line}: no ML-DSA-65 signature`);
+      else if (requirePqForDid) problems.push(`line ${line}: no ML-DSA-65 signature`);
     }
     // The third signature. The ML-DSA-87 key is not named by the DID, so it counts only when a key
     // statement signed by both DID-named keys vouches for it, and that statement is in this trail.

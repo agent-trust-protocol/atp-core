@@ -5,6 +5,23 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Fixed (independent review of Shield-1 before 0.4.0, 2026-12-20, not released)
+- **`atp service install` no longer follows links in paths the service
+  account owns.** The installer runs as an administrator, but the service home
+  (`settings.json`) and the socket directories under `/run/atp` belong to the
+  `atpd` account. Before this change, a link planted there by that account was
+  followed by the installer's write, chown and chmod, which would give the
+  service account any file or directory on the machine the next time an
+  administrator ran the installer (for example to enroll another account).
+  Those paths are now opened with `O_NOFOLLOW`, checked, and changed through
+  the file descriptor; `settings.json` is replaced by rename.
+- **`atp audit verify --expect-did` binds the signer.** A DID that names an
+  ML-DSA-65 key now requires that signature on every record, as
+  `--require-pq` does, so a trail rewritten from the first record with only the
+  Ed25519 key no longer passes. A record whose DID names no Ed25519 key fails
+  `--expect-did`, since any key could have signed it. Verification without
+  `--expect-did` is unchanged, and older classical-only records still verify.
+
 ### Fixed (attacker check of 2026-12-13, not released)
 - **ATP service: one account can no longer park connections.** At most 32
   connections per socket, and the whole request line must arrive by a fixed
