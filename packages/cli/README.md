@@ -22,7 +22,7 @@ A registered command does not prove matcher coverage, host consent, a restarted 
 
 ## The interactive shell
 
-Run `atp` with no arguments for an interactive session, in the spirit of Claude Code. The welcome screen shows the ATP shield logo beside your working directory, profile and identity. Terminals too narrow for the logo and the text side by side, `NO_COLOR` and piped output get a plain text panel.
+Run `atp` with no arguments for an interactive session, in the spirit of Claude Code. The welcome screen shows the ATP shield logo beside your working directory, profile, identity and ATP Shield's state: **active** when the experimental ATP service (below) guards this account, **stopped**, **not enrolled** or **setup problem** when it is installed but this account's tool calls are blocked, **not installed**, or **Linux only for now**. Terminals too narrow for the logo and the text side by side, `NO_COLOR` and piped output get a plain text panel.
 
 | Terminal | Logo |
 | --- | --- |

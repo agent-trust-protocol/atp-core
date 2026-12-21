@@ -11,6 +11,7 @@ import { ensureHome, paths } from './home.mjs';
 import { box, c } from './ui.mjs';
 import { tokenize } from './tokenize.mjs';
 import { logoBeside, probeTerminal, shouldProbe } from './logo.mjs';
+import { shieldLine, shieldState } from './shield-state.mjs';
 
 // Completion entries: each usage line without its [optional] and <required> parts.
 const SLASH = [...new Set(COMMANDS.map(([usage]) => `/${usage.replace(/\[[^\]]*\]|<[^>]*>/g, ' ').split(/\s+/).filter((w) => w && !w.includes('|')).join(' ')}`)), '/exit', '/clear'];
@@ -36,7 +37,7 @@ function statusLine(cwd) {
  * pixel art otherwise) beside session details, or a text panel when the terminal
  * is colourless or too narrow for both side by side.
  */
-export function welcome(cwd, output = process.stdout, env = process.env, { probe = null } = {}) {
+export function welcome(cwd, output = process.stdout, env = process.env, { probe = null, shield = shieldState() } = {}) {
   let settings = null;
   try { settings = loadSettings(cwd); } catch { /* shown by the status line */ }
   let identity = null;
@@ -49,6 +50,7 @@ export function welcome(cwd, output = process.stdout, env = process.env, { probe
     `${c.dim('cwd     ')} ${cwd}`,
     `${c.dim('profile ')} ${settings ? `${settings.profile} · ${settings.state}` : c.red('settings error')}`,
     `${c.dim('identity')} ${identity ? identity.did.split(':').slice(0, 4).join(':') : c.dim('none · /identity create')}`,
+    `${c.dim('shield  ')} ${shieldLine(shield, c)}`,
     '',
     `${c.dim('try')} /status · /guard install claude-code`,
     `${c.dim('   ')} /profile check Bash · /help`,

@@ -412,6 +412,35 @@ test('the welcome logo is the real image where the terminal can draw it (iTerm2,
   }
 });
 
+test('the welcome screen shows ATP Shield as active only when this account is enrolled and its socket is there', async () => {
+  const { shieldLine, shieldState } = await import('../src/shield-state.mjs');
+  const { ServiceConfigError } = await import('../src/service/layout.mjs');
+  const { welcome } = await import('../src/shell.mjs');
+  const strip = (s) => s.replace(/\u001b\[[0-9;]*m/g, '');
+  const enrolled = () => ({ socket: '/run/atp/u1000/atpd.sock' });
+  assert.equal(shieldState({ os: 'darwin' }), 'unsupported');
+  assert.equal(shieldState({ os: 'linux', readConfig: () => null }), 'not-installed');
+  assert.equal(shieldState({ os: 'linux', readConfig: enrolled, exists: () => true }), 'active');
+  assert.equal(shieldState({ os: 'linux', readConfig: enrolled, exists: () => false }), 'stopped');
+  assert.equal(shieldState({ os: 'linux', readConfig: () => { throw new ServiceConfigError('this account is not enrolled with the ATP service; ask an administrator'); } }), 'not-enrolled');
+  assert.equal(shieldState({ os: 'linux', readConfig: () => { throw new ServiceConfigError('/etc/atp/service.json: not owned by root'); } }), 'problem');
+  assert.equal(shieldState({ os: 'linux', readConfig: () => { throw new Error('EACCES'); } }), 'problem');
+
+  const plain = { dim: (t) => t, red: (t) => t, green: (t) => t };
+  assert.equal(shieldLine('active', plain), 'ATP Shield™ · ● active');
+  assert.equal(shieldLine('not-installed', plain), 'ATP Shield™ · not installed');
+  assert.equal(shieldLine('unsupported', plain), 'ATP Shield™ · Linux only for now');
+  assert.match(shieldLine('stopped', plain), /stopped · \/service status/);
+  assert.match(shieldLine('unknown-state', plain), /setup problem/);
+
+  // Beside the logo and in the plain panel alike.
+  for (const columns of [100, 40]) {
+    const text = strip(welcome('/p', { columns, isTTY: true }, {}, { shield: 'active' }));
+    assert.match(text, /shield\s+ATP Shield™ · ● active/, `${columns} columns`);
+  }
+  assert.match(strip(welcome('/p', { columns: 100, isTTY: true }, {}, { shield: 'not-installed' })), /ATP Shield™ · not installed/);
+});
+
 test('doctor is read-only, reports missing guards and never claims live enforcement', () => {
   const s = sandbox();
   try {
