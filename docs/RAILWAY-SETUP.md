@@ -206,11 +206,19 @@ node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
 
 ## 10. CI/CD Auto-Deploy
 
-The `.github/workflows/deploy.yml` workflow automatically deploys all services on push to `main` using the `RAILWAY_TOKEN` secret.
+The `.github/workflows/deploy.yml` workflow deploys all services when you run it by hand from the Actions tab (**Deploy → Run workflow**, branch `main`). It runs only from `main`, and each run waits for a reviewer's approval before it gets the token.
 
 To set it up:
-1. Go to Railway → **Account Settings** → **Tokens** → create a new token.
-2. Add it as `RAILWAY_TOKEN` in your GitHub repository's **Settings → Secrets and variables → Actions**.
+1. In Railway, open the project → **Settings → Tokens** and create a **project token**. Do not use an account token: it reaches every project in the account, and the CLI reads account tokens from `RAILWAY_API_TOKEN`, not `RAILWAY_TOKEN`.
+2. Store it as `RAILWAY_TOKEN` in the **`railway-production`** environment, never as a repository secret (a repository secret can be read by a workflow on any branch). A repository admin runs:
+   ```bash
+   REVIEWER=<second-approver-login> scripts/security/apply-release-hardening.sh railway
+   ```
+   This restricts the environment to `main`, requires the reviewer's approval with self-review blocked, and asks for the token on stdin.
+3. After one good deploy from `main`, remove the old repository-level secret:
+   ```bash
+   scripts/security/apply-release-hardening.sh railway-cleanup
+   ```
 
 Each service is deployed in parallel via a matrix strategy in the workflow.
 

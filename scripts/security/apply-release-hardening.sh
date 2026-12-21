@@ -8,6 +8,12 @@
 #   show            Print current rulesets, environments and secrets. Changes nothing.
 #   environment     npm-publish: required reviewer, no self-review, main only.
 #   pypi            pypi: required reviewer, no self-review (already main only).
+#   railway         railway-production: required reviewer, no self-review,
+#                   main only. Then stores RAILWAY_TOKEN in that environment,
+#                   read from stdin (paste a NEW Railway project token).
+#   railway-cleanup Delete the repository-level RAILWAY_TOKEN secret, which any
+#                   branch can read. Run only after `railway` and one good
+#                   deploy from main.
 #   actions         Require every action to be pinned to a full commit SHA.
 #   tags            Import the two v* tag rulesets.
 #   cleanup         Delete the unused npm_token environment and the stored
@@ -64,6 +70,18 @@ case "$step" in
     ;;
   environment) protect_environment npm-publish ;;
   pypi)        protect_environment pypi ;;
+  railway)
+    protect_environment railway-production
+    echo "Paste the new Railway project token, then press Ctrl-D:" >&2
+    gh secret set RAILWAY_TOKEN -R "$REPO" --env railway-production
+    ;;
+  railway-cleanup)
+    if ! gh secret list -R "$REPO" --env railway-production | grep -q '^RAILWAY_TOKEN'; then
+      echo "railway-production has no RAILWAY_TOKEN yet; run the railway step first." >&2
+      exit 1
+    fi
+    gh secret delete RAILWAY_TOKEN -R "$REPO"
+    ;;
   actions)
     gh api -X PUT "repos/$REPO/actions/permissions" \
       -F enabled=true -f allowed_actions=all -F sha_pinning_required=true
@@ -84,7 +102,7 @@ case "$step" in
     import_ruleset main-and-release-branches.json
     ;;
   *)
-    sed -n '2,20p' "$0" >&2
+    sed -n '2,26p' "$0" >&2
     exit 2
     ;;
 esac
