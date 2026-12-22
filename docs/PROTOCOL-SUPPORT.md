@@ -10,7 +10,7 @@ Core code does not establish Studio support.
 | --- | --- | --- | --- |
 | Custom adapters | `packages/sdk/src/protocols/base/adapter.ts` | Extension contract; signing/audit reject until implemented; default verification denies | Requires a reviewed server-owned action adapter |
 | MCP | SDK adapter and `packages/protocol-integrations/src/mcp` | Experimental; SDK monitor emits synthetic events and inherits fail-closed security defaults | Full protocol support not established |
-| A2A | `packages/protocol-integrations/src/a2a` | Source exists; current specification/version interoperability not established | Planned validation |
+| A2A | `packages/protocol-integrations/src/a2a` | Source exists but serves ATP's own endpoints (`/a2a/discover`, `/a2a/handshake`, `/a2a/message`), not the A2A 1.0 Agent Card and operations, so a standard A2A agent cannot use it. Interoperability not established | Planned validation |
 | IBM/BeeAI ACP | `packages/protocol-integrations/src/acp` | Legacy integration source; ACP incorporated into A2A | No verified coverage claim |
 | ANP (Agent Network Protocol) | `packages/protocol-integrations/src/anp-agent/README.md` | Explicit planned adaptation; directory is a planning document, not an executable ANP adapter | Planned after Core wire and enforcement tests |
 | AGP | `packages/protocol-integrations/src/agp` | Source labels Agent Gateway Protocol; not proof of Agent Governance Protocol compatibility | Unverified |
