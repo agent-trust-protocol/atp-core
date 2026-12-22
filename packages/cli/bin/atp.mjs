@@ -6,7 +6,7 @@
 //   --json                      print machine-readable output
 import { runCommand } from '../src/commands.mjs';
 import { applyHookEnv } from '../src/guard-claude.mjs';
-import { runClaudeHook, runHermesHook } from '../src/hook.mjs';
+import { runAgentHook, runClaudeHook, runHermesHook } from '../src/hook.mjs';
 import { runShell } from '../src/shell.mjs';
 import { tokenize } from '../src/tokenize.mjs';
 
@@ -18,6 +18,10 @@ async function main(argv) {
     applyHookEnv(argv);
     if (argv[2] === 'claude-code') return runClaudeHook();
     if (argv[2] === 'hermes') return runHermesHook();
+    if (argv[2] === 'agent') {
+      const at = argv.indexOf('--identity');
+      return runAgentHook({ identityFile: at === -1 ? undefined : argv[at + 1] });
+    }
     process.stderr.write('ATP: unknown hook target; blocking\n');
     return 2;
   }
@@ -65,12 +69,15 @@ async function main(argv) {
   if (args[0] === '--help' || args[0] === '-h') args = ['help'];
 
   if (args[0] === 'watch') {
-    if (!json && args[1] === '--demo' && (args.length === 2 || (args.length === 3 && args[2] === '--no-open'))) {
-      const { watchDemo } = await import('../src/watch.mjs');
-      await watchDemo({ open: args.length === 2 });
+    const flags = args.slice(1);
+    const known = flags.every((flag) => flag === '--demo' || flag === '--no-open') && new Set(flags).size === flags.length;
+    if (!json && known) {
+      const { watchDemo, watchLive } = await import('../src/watch.mjs');
+      const open = !flags.includes('--no-open');
+      await (flags.includes('--demo') ? watchDemo({ open }) : watchLive({ open }));
       return 0;
     }
-    process.stderr.write('Usage: atp watch --demo [--no-open]\n');
+    process.stderr.write('Usage: atp watch [--demo] [--no-open]\n');
     return 2;
   }
 

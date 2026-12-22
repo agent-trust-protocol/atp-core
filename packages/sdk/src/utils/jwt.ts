@@ -1,4 +1,36 @@
-import { SignJWT, jwtVerify, JWTPayload } from 'jose';
+import { SignJWT, jwtVerify, importJWK, JWTPayload } from 'jose';
+import * as ed25519 from '@noble/ed25519';
+// Sets the synchronous SHA-512 that @noble/ed25519's getPublicKey needs.
+import './crypto.js';
+
+const ED25519_KEY_BYTES = 32;
+const ML_DSA_65_PUBLIC_KEY_BYTES = 1952;
+const ML_DSA_65_SECRET_KEY_BYTES = 4032;
+
+/**
+ * The Ed25519 part of a hex key: either a bare 32-byte Ed25519 key, or the
+ * SDK's hybrid form (Ed25519 key followed by the ML-DSA-65 key).
+ */
+function ed25519Part(hex: string, pqBytes: number, what: string): Uint8Array {
+  if (typeof hex !== 'string' || !/^(?:[0-9a-fA-F]{2})+$/.test(hex)) throw new Error(`${what} must be hex`);
+  const bytes = new Uint8Array(Buffer.from(hex, 'hex'));
+  if (bytes.length !== ED25519_KEY_BYTES && bytes.length !== ED25519_KEY_BYTES + pqBytes) {
+    throw new Error(`${what} must be a 32-byte Ed25519 key, or one followed by its ML-DSA-65 key`);
+  }
+  return bytes.slice(0, ED25519_KEY_BYTES);
+}
+const b64url = (bytes: Uint8Array): string => Buffer.from(bytes).toString('base64url');
+
+/** An Ed25519 public key as a jose key object, so it can only ever verify EdDSA. */
+async function ed25519PublicKey(publicKeyHex: string) {
+  return importJWK({ kty: 'OKP', crv: 'Ed25519', x: b64url(ed25519Part(publicKeyHex, ML_DSA_65_PUBLIC_KEY_BYTES, 'publicKey')) }, 'EdDSA');
+}
+
+/** An Ed25519 private key as a jose key object. */
+async function ed25519PrivateKey(privateKeyHex: string) {
+  const d = ed25519Part(privateKeyHex, ML_DSA_65_SECRET_KEY_BYTES, 'privateKey');
+  return importJWK({ kty: 'OKP', crv: 'Ed25519', d: b64url(d), x: b64url(ed25519.getPublicKey(d)) }, 'EdDSA');
+}
 
 /**
  * JWT utilities for ATP™ SDK
@@ -17,7 +49,7 @@ export class JWTUtils {
       issuer?: string;
     }
   ): Promise<string> {
-    const privateKeyBuffer = Buffer.from(privateKey, 'hex');
+    const signingKey = await ed25519PrivateKey(privateKey);
 
     const jwt = new SignJWT({
       ...payload,
@@ -42,7 +74,7 @@ export class JWTUtils {
       jwt.setExpirationTime('1h'); // Default 1 hour
     }
 
-    return jwt.sign(privateKeyBuffer);
+    return jwt.sign(signingKey);
   }
 
   /**
@@ -62,9 +94,11 @@ export class JWTUtils {
     error?: string;
   }> {
     try {
-      const publicKeyBuffer = Buffer.from(publicKey, 'hex');
-
-      const { payload } = await jwtVerify(token, publicKeyBuffer, {
+      // The key is imported as an Ed25519 key and only EdDSA is accepted. Passing
+      // the raw bytes made jose treat the public key as an HMAC secret, so anyone
+      // who knew the public key could forge an HS256 token that verified.
+      const { payload } = await jwtVerify(token, await ed25519PublicKey(publicKey), {
+        algorithms: ['EdDSA'],
         audience: options?.audience,
         issuer: options?.issuer,
         clockTolerance: options?.clockTolerance || 30 // 30 seconds

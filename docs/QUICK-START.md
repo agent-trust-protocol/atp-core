@@ -148,6 +148,8 @@ await agent.issueCredential('did:atp:user', 'payment_authorized', {
 });
 ```
 
+Issuing a credential needs the ATP vc-service (`http://localhost:3002`, or `ATP_CREDENTIALS_URL`). A standalone agent without it gets an `ATPServiceUnavailableError` that says so. See [Standalone and connected](../packages/sdk/README.md#standalone-and-connected) for what works without services and how to start them.
+
 ---
 
 **Ready to build?** Check out the [full examples](./packages/sdk/examples/) or [API reference](./packages/sdk/docs/API-SURFACE.md).

@@ -136,6 +136,13 @@ function globBase(pattern, cwd, home) {
 
 const CLAUDE_SETTINGS_FILE = /(^|[\\/])\.claude[\\/]settings(\.local)?\.json$/i;
 const ATP_PROJECT_SETTINGS = /(^|[\\/])\.atp[\\/]settings\.json$/i;
+/** An agent's own identity file, as create-atp-agent starters save it: holds secret keys. */
+const AGENT_IDENTITY_FILE = /(^|[\\/])\.atp[\\/]identity\.json$/i;
+
+/** True when a directory holds an agent identity: <dir>/.atp/identity.json, or <dir> is that .atp folder. */
+export function hasAgentIdentity(dir) {
+  return existsSync(join(dir, '.atp', 'identity.json')) || (basename(dir) === '.atp' && existsSync(join(dir, 'identity.json')));
+}
 
 /**
  * Where paths are resolved. Locally this is the current process. The ATP
@@ -151,6 +158,7 @@ export function pathContext() {
     claudeConfigDir: resolve(process.env.CLAUDE_CONFIG_DIR || join(home, '.claude')),
     protectedRoots: [],
     real: realish,
+    agentIdentityUnder: hasAgentIdentity,
   };
 }
 
@@ -180,6 +188,10 @@ export function protectedPathReason(tool, mode, input, cwd, ctx = pathContext())
       // A recursive content search rooted above ATP home would read the signing key.
       if (tool === 'Grep' && inside(target, home)) return 'protected_path_atp_home';
     }
+    // An agent's identity file anywhere (a starter keeps it in <project>/.atp/): never read or written
+    // by a file tool, and no content search rooted where one sits.
+    if (AGENT_IDENTITY_FILE.test(raw) || AGENT_IDENTITY_FILE.test(target)) return 'protected_path_agent_identity';
+    if (tool === 'Grep' && ctx.agentIdentityUnder?.(target)) return 'protected_path_agent_identity';
     if (mode === 'write') {
       const claudeDir = ctx.real(ctx.claudeConfigDir);
       const managed = realish(claudeSettingsFile('managed'));

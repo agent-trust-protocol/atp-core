@@ -6,7 +6,7 @@
 // rejects, and the hook turns a rejection into a block.
 import { createConnection } from 'node:net';
 import { readFileSync } from 'node:fs';
-import { pathCandidates, pathContext } from '../guard-claude.mjs';
+import { hasAgentIdentity, pathCandidates, pathContext } from '../guard-claude.mjs';
 import { settingsLayers } from '../settings.mjs';
 
 export const SERVICE_PROTOCOL = 1;
@@ -71,8 +71,11 @@ export function hookContext(payload) {
   }
   const realPaths = {};
   const tool = typeof payload?.tool_name === 'string' ? payload.tool_name : '';
-  for (const raw of [ctx.atpHome, ctx.claudeConfigDir, ...pathCandidates(tool, payload?.tool_input, cwd, ctx.home)]) {
+  const candidates = pathCandidates(tool, payload?.tool_input, cwd, ctx.home);
+  for (const raw of [ctx.atpHome, ctx.claudeConfigDir, ...candidates]) {
     realPaths[raw] = ctx.real(raw);
   }
-  return { cwd, home: ctx.home, atpHome: ctx.atpHome, claudeConfigDir: ctx.claudeConfigDir, project, realPaths };
+  // The service cannot read this user's folders, so the hook says which Grep roots hold an agent identity.
+  const agentIdentityRoots = tool === 'Grep' ? [...new Set(candidates.map((raw) => realPaths[raw]).filter(hasAgentIdentity))] : [];
+  return { cwd, home: ctx.home, atpHome: ctx.atpHome, claudeConfigDir: ctx.claudeConfigDir, project, realPaths, agentIdentityRoots };
 }
