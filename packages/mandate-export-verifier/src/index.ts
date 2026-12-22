@@ -1,3 +1,10 @@
+export {
+  AUDIT_EVIDENCE_EXPORT_TYPE,
+  AUDIT_EXPORT_STATEMENT_TYPE,
+  type AuditEvidenceOptions,
+  type AuditEvidenceResult,
+  verifyAuditEvidenceExport,
+} from './audit-evidence.js';
 export { jcsCanonicalize } from './jcs.js';
 export { AUDIT_MERKLE_PROFILE, buildTree, hashLeaf, hashNode, verifyInclusion } from './merkle.js';
 export {

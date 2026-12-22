@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "EXPERIMENTAL independent verifier for ATP mandate authority exports (atp.mandate-authority-export.v1). Reads one bundle and one pinned attestation key; no database, no network.",
+  "description": "EXPERIMENTAL independent verifier for ATP mandate authority exports (atp.mandate-authority-export.v1) and signed audit evidence (atp.audit-evidence-export.v1). Reads one bundle and the attestation keys you pin; no database, no network.",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "bin": {
