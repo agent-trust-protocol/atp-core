@@ -5,6 +5,7 @@
 import axios from 'axios';
 import { BaseClient } from '../../client/base';
 import { ATPConfig, ATPError, ATPNetworkError, ATPAuthenticationError } from '../../types';
+import { CryptoUtils } from '../../utils/crypto';
 
 // Mock axios
 jest.mock('axios');
@@ -156,6 +157,26 @@ describe('BaseClient', () => {
       const result = await requestInterceptor.onFulfilled(requestConfig);
 
       expect(result.headers.Authorization).toBe('Bearer test-token');
+    });
+
+    it('signs the DID-JWT with the Ed25519 key and never sends the private key', async () => {
+      const keyPair = await CryptoUtils.generateHybridKeyPair();
+      const privateKey = Buffer.concat([keyPair.ed25519.secretKey, keyPair.mlDsa65.secretKey]).toString('hex');
+      new TestClient({ baseUrl: 'http://localhost', auth: { did: 'did:atp:localhost:agent:x', privateKey } });
+
+      const result = await requestInterceptor.onFulfilled({ headers: {} as any });
+      const token: string = result.headers.Authorization.replace(/^Bearer /, '');
+      const [header, payload, signature] = token.split('.');
+
+      expect(token).not.toContain(privateKey.slice(0, 64));
+      expect(Buffer.from(signature, 'base64url')).toHaveLength(64);
+      expect(await CryptoUtils.verifyEd25519(`${header}.${payload}`, new Uint8Array(Buffer.from(signature, 'base64url')), keyPair.ed25519.publicKey)).toBe(true);
+    });
+
+    it('refuses to build a DID-JWT from a private key that is not hex', async () => {
+      new TestClient({ baseUrl: 'http://localhost', auth: { did: 'did:atp:test', privateKey: 'not-a-key' } });
+
+      await expect(requestInterceptor.onFulfilled({ headers: {} as any })).rejects.toThrow(ATPAuthenticationError);
     });
 
     it('should not add authorization when no auth provided', async () => {

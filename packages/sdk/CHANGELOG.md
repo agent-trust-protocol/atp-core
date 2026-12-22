@@ -5,6 +5,55 @@ All notable changes to the ATP™ SDK will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [6.2.0]
+
+
+### Security
+
+- `JWTUtils.verifyDIDJWT()` (and `verifyCapabilityToken()`, which uses it)
+  accepted a forged token: the hex public key was passed to jose as raw bytes,
+  which jose treats as an HMAC secret, so anyone who knew the public key could
+  sign an HS256 token that verified. Verification now imports the key as an
+  Ed25519 key and accepts only `EdDSA`. `createDIDJWT()` signs with an
+  imported Ed25519 key (it threw before) and accepts a bare 32-byte key or the
+  SDK's hybrid form. Earlier published versions have this flaw.
+### Added
+
+- `atp-sdk/node`: `loadOrCreateIdentity(file, { domain, path })` saves a hybrid
+  Ed25519 + ML-DSA-65 identity on first use and loads the same one afterwards,
+  in the ATP CLI's `identity.json` format. The file is written owner-only, and
+  a file other accounts can read, whose DID does not name its keys, or whose
+  secret keys do not match is refused.
+- `ATPServiceUnavailableError` (exported as a value), thrown by
+  `issueCredential()` and `grantCapability()` when their ATP service does not
+  answer. It names the service, the URL tried and the variable that sets it,
+  replacing the bare `Network error: connect ECONNREFUSED 127.0.0.1:3002`.
+
+### Changed
+
+- `Agent.create(name, { did, privateKey })` with a `did:atp:localhost:...`
+  identifier reports `isStandalone()` true, as an agent with freshly generated
+  local keys does. Its audit events still go to an audit service that answers,
+  and stay in memory when none does.
+- DNS failures, unreachable hosts and reset connections (`ENOTFOUND`,
+  `EAI_AGAIN`, `EHOSTUNREACH`, `ECONNRESET`) are reported as `ATPNetworkError`
+  like refused and timed-out connections, instead of a generic `ATPError`.
+- `issueCredential()` and `grantCapability()` report a reset or timed-out
+  connection as an `ATPNetworkError` that says the service may have completed
+  the call, not as `ATPServiceUnavailableError`, because a retry could repeat it.
+
+### Security
+
+- The DID-JWT that the SDK sends to ATP services was "signed" with a signer
+  that returned the hex private key, so every request's `Authorization` header
+  carried the agent's Ed25519 and ML-DSA-65 secret keys as the token's
+  signature. The token is now signed with the Ed25519 key. Replace any
+  identity whose agent has called an ATP service with an earlier SDK, because
+  its keys may have been seen by whatever answered (or listened on) the
+  service's port.
+- `loadOrCreateIdentity` refuses a key file that another account owns, and its
+  error no longer suggests `chmod 600` for a file you did not create.
+
 ## [6.0.1]
 
 ### Documentation
