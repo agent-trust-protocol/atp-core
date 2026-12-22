@@ -57,7 +57,8 @@ function packageVersion(name) {
 export function doctor({ cwd = process.cwd() } = {}) {
   const checks = [];
   const add = (id, status, message, next = null) => checks.push({ id, status, message, next });
-  add('node', Number(process.versions.node.split('.')[0]) >= 20 ? 'pass' : 'fail', `Node ${process.versions.node}`, 'Use Node 20 or newer.');
+  const nodeOk = Number(process.versions.node.split('.')[0]) >= 20;
+  add('node', nodeOk ? 'pass' : 'fail', `Node ${process.versions.node}`, nodeOk ? null : 'Use Node 20 or newer.');
   for (const [name, major, minor] of [['atp-sdk', 6, 0], ['atp-profiles', 3, 0], ['atp-hermes-hook', 0, 2]]) {
     try {
       const version = packageVersion(name);

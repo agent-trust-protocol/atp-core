@@ -35,8 +35,8 @@ export async function createIdentity({ domain = 'localhost', name = 'agent', for
   return describeIdentity();
 }
 
-export function loadIdentity() {
-  const file = paths.identity();
+/** The identity in this ATP home, or in `file` when given (an agent's own identity.json). */
+export function loadIdentity(file = paths.identity()) {
   const value = readJson(file);
   if (!value) return null;
   if (!value.did || !value.ed25519?.publicKey || !value.ed25519?.secretKey) throw new IdentityError(`${file} is not a valid ATP identity`);
@@ -118,8 +118,8 @@ export function identityKeyStatement() {
  * an ML-DSA-87 key also returns an ML-DSA-87 signature and the hash of the
  * key statement that vouches for that key.
  */
-export async function signWithIdentity(text) {
-  const identity = loadIdentity();
+export async function signWithIdentity(text, file = undefined) {
+  const identity = loadIdentity(file);
   if (!identity) return null;
   const signature = await CryptoUtils.signEd25519(text, unb64(identity.ed25519.secretKey));
   const result = { did: identity.did, signer: identity.ed25519.publicKey, sig: b64(signature) };

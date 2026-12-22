@@ -450,6 +450,9 @@ test('doctor is read-only, reports missing guards and never claims live enforcem
     assert.equal(d.readOnly, true);
     assert.equal(d.liveEnforcement, 'unverified');
     assert.ok(d.checks.some(c => c.id === 'guards' && c.status === 'warn'));
+    // A passing check gives no next step to take.
+    assert.equal(d.checks.find(c => c.id === 'node').next, null);
+    assert.doesNotMatch(s.run(['doctor']).stdout, /PASS {2}Node [^\n]*\n {2}Next:/);
     assert.throws(() => statSync(s.env.ATP_HOME), /ENOENT/);
     assert.equal(s.run(['doctor', '--fix']).status, 1);
     mkdirSync(s.env.ATP_HOME);

@@ -73,7 +73,7 @@ Tools are classified explicitly rather than skipped:
 | session (recorded, left to Claude Code's permissions) | task-list tools, `AskUserQuestion`, plan-mode tools, `ToolSearch`, `Agent`/`Task` (their subagents' tool calls are hooked again), `Skill` (its shell commands are hooked by `PreSkillShellCommand`), listing and search tools |
 | anything else | the profile's rule for unrecognised actions (`deny` in `safe-default`, `ask` in `dev-mode`) |
 
-File tools may not read or write ATP's own directory (`~/.atp`, which holds the signing key, audit trail and trusted settings), and may not write Claude Code settings files (`~/.claude/settings*.json`, `<project>/.claude/settings*.json`, managed settings) or `<project>/.atp/settings.json`. A `Grep` rooted above `~/.atp` is denied because it would read the key.
+File tools may not read or write ATP's own directory (`~/.atp`, which holds the signing key, audit trail and trusted settings), and may not write Claude Code settings files (`~/.claude/settings*.json`, `<project>/.claude/settings*.json`, managed settings) or `<project>/.atp/settings.json`. A `Grep` rooted above `~/.atp` is denied because it would read the key. An agent's own identity file, `.atp/identity.json` (where `create-atp-agent` starters keep the agent's keys), may not be read or written by a file tool, and a `Grep` rooted in a folder that holds one is denied. `ATP_HOME` may not be a project's own `.atp` folder: the trusted settings would then be the project layer, so the CLI refuses and the guard blocks. Pass an agent identity with `--identity` instead.
 
 **ATP only tightens Claude Code; it never loosens it.**
 
@@ -107,6 +107,24 @@ Use the generated `matcher: ".*"` so every tool call reaches ATP. Unmapped tools
 such as `execute_code`, browser automation and delegation are blocked. Earlier
 four-tool matchers left alternate execution tools outside the gate; updating
 the package alone does not update YAML already installed in a Hermes profile.
+
+## Guard your own agent
+
+An agent you write asks before it acts. It runs `atp guard hook agent` with its own identity file and one JSON line on stdin, and acts only on exit code `0`:
+
+```bash
+echo '{"actionType":"shell","name":"rm -rf build"}' \
+  | atp guard hook agent --identity ./my-agent/.atp/identity.json
+# {"decision":"require_approval","reason":"control_blocked; approval required and this hook has no one to ask, so the action is blocked","profile":"safe-default","agent":"did:atp:localhost:my-agent:e1_...:pq1_..."}
+# exit code 2
+```
+
+- **Input:** `actionType` (an ATP category: `filesystem`, `shell`, `network`, `credentials`, `messaging`), optional `state`, optional `name` (a short label kept in the record), optional `input` (kept only as a hash).
+- **Identity:** the agent's own `identity.json`, the file `create-atp-agent` starters save in `.atp/` and the same format as `~/.atp/identity.json`. It must be readable only by its owner. Every request is signed with its Ed25519 and ML-DSA-65 keys, and the decider checks both signatures against the keys the DID names, so a record names a DID only when that DID's keys signed the request.
+- **Who decides:** in local mode, your ATP settings (`~/.atp/settings.json`, tightened but never loosened by `<cwd>/.atp/settings.json`) decide, and the record goes to your audit trail, signed by your `~/.atp` identity. With [ATP Shield](#atp-service-mode-experimental-linux) installed, the service decides under its own policy and keeps the record under its key. Either way the record carries `"agent": "<the agent's did:atp>"`.
+- **Answer:** one JSON line, `{ decision, reason, profile, agent }`. Exit `0` only for `allow`. `deny`, `require_approval` (an agent has no one to ask) and every error exit `2`.
+
+This is cooperative: your code must ask before each action and honor the answer. Claude Code and Hermes are guarded by hooks their runtime runs; your own agent is guarded only where it asks.
 
 ## Profiles
 
@@ -238,7 +256,7 @@ Linux with systemd, Claude Code only. "Live run" means a run against Claude Code
 - It does not defend against an administrator, or against code running as the service account.
 - Verification does not notice records removed from the end of the audit trail, and an empty or missing trail passes. The trail is evidence of what it contains, not proof that nothing is missing.
 - An enrolled account can send the service requests of its own making. They are recorded under that account's id, and no other account can do so in its name, but a record does not prove Claude Code sent it. A decision with no matching outcome means "not known to have run".
-- It covers Claude Code only. Hermes and other agents are not on the service.
+- It guards Claude Code through managed hooks. Your own agent reaches it through `atp guard hook agent`, which only works where the agent asks (see [Guard your own agent](#guard-your-own-agent)). Hermes is not on the service.
 - macOS and Windows are not supported; they stay in local mode.
 - A custom `CLAUDE_CONFIG_DIR` is not covered by the protected-path check.
 - After boot, the service takes a few seconds to start listening. Tool calls are blocked in that window.
@@ -256,11 +274,15 @@ A profile is a category and state gate, not a sandbox. It does not inspect comma
 
 Apache-2.0. Part of [ATP Core](https://github.com/agent-trust-protocol/atp-core).
 
-## Agent Watch demo
+## Agent Watch
+
+`atp watch` opens a local page that follows decisions as they are recorded: your own audit trail in local mode, or, with ATP Shield installed, the decisions the service recorded for your account (no other account's). Each new decision plays through the scene, the timeline lists the last 50, and the evidence panel shows the agent's did:atp, the action, the profile, the reason and who decided. The page polls a same-origin `events.json` every 1.5 seconds; nothing is sent anywhere else. Use `--no-open` to print the URL without launching a browser.
+
+### Demo
 
 Run `atp watch --demo` from a build containing Agent Watch. It opens a local browser view with a built-in simulation. Use `--no-open` to print the URL without launching a browser.
 
-One-shot mode also accepts `atp -p '/watch --demo --no-open'`. In the interactive shell, `/watch --demo` prints the terminal command to run in a separate terminal so the shell remains available. The persistent demo server does not support `--json`.
+One-shot mode also accepts `atp -p '/watch --demo --no-open'` and `atp -p '/watch --no-open'`. In the interactive shell, `/watch --demo` prints the terminal command to run in a separate terminal so the shell remains available. The persistent server does not support `--json`.
 
 Select **Play replay** to follow the agent through an allowed read and a denied write. Each request travels from the agent's workspace to the policy gate, drawn as the ATP shield, which pulses while it evaluates. On an allow the gate turns teal, the request goes on to the protected file and the data flows back; on a deny it turns red, shakes, and the request bounces back. Use **Pause**, **Step**, **Reset**, or select a timeline entry to inspect the same decision record. **List view** preserves the selected event and **Reduce motion** (on by default when the system asks for reduced motion) skips the movement and keeps the colour changes. Press Ctrl+C in the terminal to stop the local server.
 
