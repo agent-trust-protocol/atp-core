@@ -1,10 +1,19 @@
 # Getting Started with Agent Trust Protocol
 
-This guide will help you get ATP up and running in just a few minutes.
+**Start here:** the quickest way to try ATP is the starter, which creates an agent project on the SDK. From starter 1.8.0, the agent saves its own `did:atp` and asks ATP before each action:
+
+```bash
+npx create-atp-agent my-agent
+cd my-agent && npm install && npm start
+```
+
+See the [create-atp-agent README](../packages/create-atp-agent/README.md) and the [SDK quickstart](../packages/sdk/README.md#quickstart).
+
+The rest of this page covers the older service stack: identity, credential and permission services behind an RPC gateway.
 
 ## Prerequisites
 
-- Node.js 18+ 
+- Node.js 20+
 - Docker & Docker Compose (recommended)
 - Git
 
@@ -16,8 +25,8 @@ This is the fastest way to get all ATP services running:
 
 ```bash
 # Clone the repository
-git clone https://github.com/agent-trust-protocol/atp.git
-cd agent-trust-protocol
+git clone https://github.com/agent-trust-protocol/atp-core.git
+cd atp-core
 
 # Start all services
 docker-compose up -d
@@ -67,6 +76,8 @@ curl -X POST http://localhost:3001/identity/register
 
 # Should return a new DID and private key
 ```
+
+> **Key custody:** with no `publicKey` in the request body, the identity service generates the key pair itself, stores an encrypted copy of the private key, and returns it. Anyone who can read that response, or the stored copy together with the service's encryption key, has the private key. Use this only for local testing. To keep the private key off the service, generate the key pair yourself and send only the public key, as `{"publicKey": "..."}`. The service then stores no private key.
 
 ## Your First Agent
 
@@ -181,7 +192,7 @@ new MyAgent().start().catch(console.error);
 node agent.js
 
 # Output:
-# 🆔 Registered DID: did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK
+# 🆔 Registered DID: did:atp:…
 # 🔌 Connected to ATP Gateway  
 # 📨 Received: {"type":"notification","payload":{"event":"connected"}}
 # 📨 Received: {"type":"notification","payload":{"event":"authenticated","success":true}}
@@ -194,7 +205,7 @@ Congratulations! You've created your first ATP agent.
 
 ### 1. Weather Data Provider
 
-Create an agent that provides weather data with verifiable credentials:
+Create an agent that provides weather data with verifiable credentials. In this older service API, `vc.issue` takes the issuer's private key in the request, so the credential service sees it. Run it only against services you control, for local testing.
 
 ```javascript
 // Register a weather data schema
@@ -273,7 +284,7 @@ For your own Hermes profile, install the configurable [`atp-hermes-hook`](../pac
 - **Build Multi-Agent Workflows**: See [Integration Guide](integration.md)
 - **Understand Security**: Review [Security Model](security.md)
 - **Deploy to Production**: Check [Deployment Guide](deployment.md)
-- **Join the Community**: [Discord](https://discord.gg/atp-dev) | [GitHub](https://github.com/agent-trust-protocol/atp)
+- **Join the Community**: [Discord](https://discord.gg/atp-dev) | [GitHub](https://github.com/agent-trust-protocol/atp-core)
 
 ## Troubleshooting
 

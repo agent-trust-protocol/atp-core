@@ -40,7 +40,7 @@ npm search atp-sdk
 
 **Issue: Version conflicts**
 ```bash
-npm ERR! peer dep missing: atp-sdk@^1.0.0
+npm ERR! peer dep missing: atp-sdk@^6.2.0
 ```
 
 **Solution:**
@@ -49,7 +49,7 @@ npm ERR! peer dep missing: atp-sdk@^1.0.0
 npm ls atp-sdk
 
 # Update to compatible version
-npm install atp-sdk@^1.0.0
+npm install atp-sdk@^6.2.0
 
 # Clear npm cache if needed
 npm cache clean --force
@@ -69,8 +69,11 @@ SyntaxError: Cannot use import statement outside a module
   "type": "module"
 }
 
-// Option 2: Use CommonJS require
-const { ATPClient } = require('atp-sdk');
+// Option 2: From a CommonJS file, use a dynamic import.
+// atp-sdk is an ES module only: require('atp-sdk') fails.
+import('atp-sdk').then(({ ATPClient }) => {
+  // use ATPClient here
+});
 
 // Option 3: Use .mjs extension
 // file: app.mjs
@@ -84,11 +87,10 @@ TS2307: Cannot find module 'atp-sdk' or its corresponding type declarations
 
 **Solution:**
 ```bash
-# Install TypeScript types
-npm install --save-dev @types/atp__sdk
-
-# Or ensure TypeScript version compatibility
-npm install typescript@^4.5.0
+# atp-sdk ships its own type declarations; there is no @types package.
+# They are found through the package's "exports", so set
+# "moduleResolution" to "nodenext" or "bundler" in tsconfig.json.
+npm install --save-dev typescript@^5
 ```
 
 ## Connection Problems
