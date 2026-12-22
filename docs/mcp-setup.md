@@ -6,14 +6,11 @@
 
 ATP's MCP server is source code in `packages/protocol-integrations/src/mcp`, part of the private `@atp/protocol-integrations` package. It is not published to npm and has not been independently reviewed. `docker-compose.yml` starts it as the `protocol-integrations` service, with the MCP WebSocket on port 3007.
 
-## What it does not do yet
+## Before you run it
 
-- **It does not verify who a client is.** The server reads the client's DID and trust level from the `x-atp-did`, `x-atp-trust-level`, `x-atp-auth-method` and `x-atp-session-id` headers and trusts them as sent (`extractAuthContext` in `server.ts`). Any client can claim any DID and any trust level.
-- **It does not check signatures.** The message and tool signature checks in `quantum-safe-server.ts` are placeholders that accept every signature, and `docker-compose.yml` does not start that server.
-- **It does not encrypt MCP traffic.** Put TLS in front of it if it runs anywhere but your own machine.
-- **There is no standalone `atp-mcp-server.js`.** Earlier versions of this page configured that file and the `ATP_TRUST_LEVEL`, `ATP_MIN_TRUST_SCORE` and `ATP_REQUIRE_QUANTUM_SAFE` variables. The file does not exist and no code reads those variables.
-
-Until client authentication is built, keep port 3007 on localhost and do not base access decisions on the trust level a client sends.
+- It has not been independently security reviewed. Do not rely on it for access decisions.
+- It does not encrypt MCP traffic. Keep it on your own machine, and port 3007 on localhost.
+- There is no standalone `atp-mcp-server.js`. Earlier versions of this page configured that file and the `ATP_TRUST_LEVEL`, `ATP_MIN_TRUST_SCORE` and `ATP_REQUIRE_QUANTUM_SAFE` variables. The file does not exist and no code reads those variables.
 
 ## Running it locally
 
