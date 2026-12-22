@@ -1,6 +1,7 @@
 // Hook entry points invoked by agent runtimes:
 //   atp guard hook claude-code   (Claude Code PreToolUse)
 //   atp guard hook hermes        (Hermes pre_tool_call)
+//   atp guard hook agent --identity <file>   (your own agent, see guard-agent.mjs)
 //   (the same Claude Code command also receives PreSkillShellCommand,
 //    PostToolUse and PostToolUseFailure events)
 // They read one JSON event on stdin and must never fail open.
@@ -10,7 +11,8 @@ import { decideClaude } from './guard-claude.mjs';
 import { callService, hookContext } from './service/client.mjs';
 import { readServiceConfig } from './service/layout.mjs';
 import { decideHermes } from './guard-hermes.mjs';
-import { loadSettings } from './settings.mjs';
+import { AgentRequestError, agentDecisionRecord, decideAgent, signAgentRequest, verifyAgentRequest } from './guard-agent.mjs';
+import { loadSettings, settingsLayers } from './settings.mjs';
 
 function readStdin() {
   return readFileSync(0, 'utf8');
@@ -174,4 +176,78 @@ export async function runHermesHook({ stdout = process.stdout, stderr = process.
   }, stderr);
   stdout.write(`${JSON.stringify(result.directive)}\n`);
   return result.exitCode;
+}
+
+/** What an agent reads from the hook: one JSON line, and exit code 0 (go ahead) or 2 (don't). */
+function emitAgent(result, stdout, stderr) {
+  stdout.write(`${JSON.stringify({ decision: result.decision, reason: result.reason, profile: result.profile ?? null, agent: result.agent ?? null })}\n`);
+  if (result.exitCode !== 0) stderr.write(`ATP: ${result.decision}: ${result.reason}\n`);
+  return result.exitCode === 0 ? 0 : 2;
+}
+
+function blockAgent(reason, stdout, stderr) {
+  return emitAgent({ decision: 'deny', reason, exitCode: 2 }, stdout, stderr);
+}
+
+/** The project settings layer as raw text, for the service, which cannot read this user's files. */
+function projectContext(cwd) {
+  const [, projectLayer] = settingsLayers(cwd);
+  const project = { file: projectLayer.file };
+  try {
+    project.text = readFileSync(projectLayer.file, 'utf8');
+  } catch (error) {
+    if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') project.error = error.code ?? error.message;
+  }
+  return { cwd, project };
+}
+
+/**
+ * `atp guard hook agent --identity <file>`: an agent asks before it acts.
+ * Input: one JSON object `{ actionType, state?, name?, input? }` on stdin.
+ * Output: one JSON line `{ decision, reason, profile, agent }`; exit 0 to go
+ * ahead, 2 for anything else, including every error.
+ */
+export async function runAgentHook({ stdout = process.stdout, stderr = process.stderr, input, identityFile, serviceConfig, cwd = process.cwd() } = {}) {
+  let payload;
+  try {
+    payload = JSON.parse(input ?? readStdin());
+  } catch {
+    return blockAgent('invalid hook input', stdout, stderr);
+  }
+  let request;
+  try {
+    request = await signAgentRequest(payload, identityFile);
+  } catch (error) {
+    if (error instanceof AgentRequestError) return blockAgent(error.message, stdout, stderr);
+    return blockAgent(`could not sign the request (${error.message})`, stdout, stderr);
+  }
+  let service;
+  try {
+    service = typeof serviceConfig === 'function' ? serviceConfig() : serviceConfig !== undefined ? serviceConfig : readServiceConfig();
+  } catch (error) {
+    return blockAgent(`service configuration unreadable (${error.message})`, stdout, stderr);
+  }
+  if (service) {
+    let response;
+    try {
+      response = await callService(service, 'agent.decide', { request, context: projectContext(cwd) });
+    } catch (error) {
+      return blockAgent(`ATP Shield unavailable (${error.message})`, stdout, stderr);
+    }
+    const result = response?.result;
+    if (!result || ![0, 2].includes(result.exitCode) || typeof result.decision !== 'string' || typeof result.reason !== 'string') return blockAgent('malformed service response', stdout, stderr);
+    return emitAgent({ ...result, agent: request.statement.did }, stdout, stderr);
+  }
+  let result;
+  try {
+    // The same check the service makes, so local mode never records a request a decider would refuse.
+    const statement = await verifyAgentRequest(request);
+    const settings = loadSettings(cwd);
+    result = decideAgent(statement, settings);
+    // A decision that cannot be recorded is not given.
+    await recordDecision(agentDecisionRecord(statement, result));
+  } catch (error) {
+    return blockAgent(error.message, stdout, stderr);
+  }
+  return emitAgent({ ...result, agent: request.statement.did }, stdout, stderr);
 }

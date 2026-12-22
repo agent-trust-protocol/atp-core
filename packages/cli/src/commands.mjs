@@ -16,6 +16,7 @@ export const VERSION = JSON.parse(readFileSync(new URL('../package.json', import
 
 export const COMMANDS = [
   ['help', 'Show commands'],
+  ['watch [--no-open]', 'Follow guard decisions live in your browser (this account\'s audit trail, or ATP Shield\'s)'],
   ['watch --demo [--no-open]', 'Replay a simulated agent policy decision in your browser'],
   ['doctor', 'Check local versions and settings; show guard verification gaps'],
   ['status', 'Profile, identity, guards and audit at a glance'],
@@ -28,6 +29,7 @@ export const COMMANDS = [
   ['profile check <tool|category> [--state s] [--profile p]', 'What the active profile decides for an action'],
   ['guard install claude-code [--scope user|project|local|managed]', 'Run ATP before every Claude Code tool call (PreToolUse, PreSkillShellCommand; outcomes via PostToolUse)'],
   ['guard install hermes [--read dir] [--write dir] [--escalate]', 'Configure ATP for Hermes Agent and print the hook to add'],
+  ['guard hook agent --identity <file>', 'For your own agent: decide one action read as JSON on stdin; exit 0 to go ahead, 2 to stop'],
   ['guard uninstall claude-code [--scope ...]', 'Remove the ATP hook from Claude Code settings'],
   ['guard status', 'Show where ATP guards are installed'],
   ['service install --experimental --profile <id> --user <name> [--user ...] [--dry-run]', 'EXPERIMENTAL, Linux, as administrator: run ATP decisions, signing and audit under a separate account. Not independently reviewed.'],
@@ -92,7 +94,7 @@ function status(cwd) {
     ['settings', data.settings.sources.length ? data.settings.sources.join(', ') : c.dim('defaults (no settings files)')],
     ['identity', data.identity ? data.identity.did : c.dim('none · run identity create')],
     ['guards', guards.length ? guards.join(', ') : c.dim('none · run guard install claude-code')],
-    ['audit', data.audit.entries ? `${data.audit.entries} decisions · last ${data.audit.last.decision} ${data.audit.last.tool ?? ''} at ${data.audit.last.ts}` : c.dim('no decisions yet')],
+    ['audit', data.audit.entries ? `${data.audit.entries} decisions · last ${data.audit.last.decision} ${data.audit.last.tool ?? data.audit.last.name ?? data.audit.last.actionType ?? ''} at ${data.audit.last.ts}` : c.dim('no decisions yet')],
   ]);
   return ok(text, data);
 }
@@ -234,7 +236,7 @@ async function audit(positional, flags) {
   const limit = Number(flags.limit ?? 20);
   const entries = readEntries().slice(-Math.max(1, limit));
   if (!entries.length) return ok(c.dim('No decisions recorded yet.'), { entries: [] });
-  const text = entries.map((e) => `${c.dim(e.ts ?? '?')}  ${e.kind === 'outcome' ? c.dim(`outcome ${e.outcome}`) : decisionBadge(e.decision)}  ${(e.source ?? '').padEnd(11)} ${e.tool ?? ''}${e.sig ? '' : c.dim('  (unsigned)')}`).join('\n');
+  const text = entries.map((e) => `${c.dim(e.ts ?? '?')}  ${e.kind === 'outcome' ? c.dim(`outcome ${e.outcome}`) : decisionBadge(e.decision)}  ${(e.source ?? '').padEnd(11)} ${e.tool ?? e.name ?? e.actionType ?? ''}${e.source === 'agent' && e.agent ? c.dim(`  ${e.agent.split(':').slice(3, -2).join('/') || e.agent}`) : ''}${e.sig ? '' : c.dim('  (unsigned)')}`).join('\n');
   return ok(text, { entries });
 }
 

@@ -1,8 +1,10 @@
 // Layered settings, like Claude Code: user (~/.atp/settings.json) then project
 // (<cwd>/.atp/settings.json). Later layers override earlier ones key by key.
-import { join } from 'node:path';
+import { realpathSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { BUILTIN_PROFILES } from 'atp-profiles';
-import { ensureHome, paths, readJson, writeJson } from './home.mjs';
+import { atpHome, ensureHome, paths, readJson, writeJson } from './home.mjs';
 
 export const DEFAULTS = Object.freeze({
   profile: 'safe-default',
@@ -63,6 +65,14 @@ function validate(settings, label) {
  */
 export function loadSettings(cwd = process.cwd()) {
   const [userLayer, projectLayer] = settingsLayers(cwd);
+  // ATP_HOME pointed at a project's .atp folder (where create-atp-agent keeps an agent identity) makes
+  // the trusted settings file the project's own .atp/settings.json, which may only ever tighten them.
+  // The default ~/.atp is exempt: run from the home folder, both names are the user's own file.
+  const real = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
+  const home = real(atpHome());
+  if (home !== real(join(homedir(), '.atp')) && home === real(join(cwd, '.atp'))) {
+    throw new SettingsError(`ATP_HOME (${home}) is this project's .atp folder, so the trusted settings would be the project layer; use your own ATP home and pass an agent identity with --identity`);
+  }
   return composeSettings(
     { file: userLayer.file, value: readLayer(userLayer.file) },
     { file: projectLayer.file, value: readLayer(projectLayer.file) },

@@ -386,6 +386,29 @@ export class ATPNetworkError extends ATPError {
   }
 }
 
+/**
+ * A call needs an ATP service that did not answer (nothing listening, or the
+ * connection timed out). Extends ATPNetworkError and keeps its NETWORK_ERROR
+ * code, so existing `instanceof ATPNetworkError` and code checks still match.
+ */
+export class ATPServiceUnavailableError extends ATPNetworkError {
+  constructor(
+    message: string,
+    /** The service the call needs, for example `vc-service`. */
+    public service: string,
+    /** The URL the SDK tried. */
+    public url: string,
+    /** The environment variable that sets this service's URL. */
+    public envVar: string,
+    /** The Agent method that needed it, for example `issueCredential`. */
+    public operation: string,
+    cause?: Error
+  ) {
+    super(message, cause);
+    this.name = 'ATPServiceUnavailableError';
+  }
+}
+
 export class ATPAuthenticationError extends ATPError {
   constructor(message: string = 'Authentication failed') {
     super(message, 'AUTH_ERROR', 401);

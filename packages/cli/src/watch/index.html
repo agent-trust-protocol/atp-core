@@ -7,16 +7,16 @@
 <script src="./watch.js" defer></script>
 <header class="top">
   <span class="brand"><img src="./atp-mark.png" alt="" width="30" height="28">Agent Trust Protocol™</span>
-  <span class="badge">● &nbsp; SIMULATION</span>
+  <span class="badge" id="badge">● &nbsp; SIMULATION</span>
 </header>
 <main>
   <div class="intro">
-    <div><p class="eyebrow">ATP / DEVELOPER TOOLS</p><h1>Agent Watch</h1><p>Follow an agent from request to policy decision.</p></div>
+    <div><p class="eyebrow">ATP / DEVELOPER TOOLS</p><h1>Agent Watch</h1><p id="tagline">Follow an agent from request to policy decision.</p></div>
     <div class="controls"><button id="play">Play replay</button><button id="step">Step</button><button id="reset">Reset</button><button id="view" aria-pressed="false" aria-controls="floor">List view</button></div>
   </div>
   <div class="layout">
     <section class="scene" id="floor" aria-label="Command floor animation" aria-hidden="true">
-      <div class="scene-title">COMMAND FLOOR <span>01 / READ-ONLY POLICY</span></div>
+      <div class="scene-title">COMMAND FLOOR <span id="sceneTitle">01 / READ-ONLY POLICY</span></div>
       <div class="grid"></div>
       <svg id="stage" viewBox="0 0 800 420" preserveAspectRatio="xMidYMid meet">
         <defs>
@@ -36,7 +36,7 @@
 
         <g class="station" id="vault" transform="translate(640 148)">
           <g class="vault-body"><rect x="-30" y="-58" width="60" height="58" rx="6"/><path d="M-18 -54 V-4 M-6 -54 V-4 M6 -54 V-4 M18 -54 V-4"/></g>
-          <g class="label" transform="translate(0 26)"><rect x="-50" y="-12" width="100" height="22" rx="4"/><text>Protected file</text></g>
+          <g class="label" transform="translate(0 26)"><rect x="-50" y="-12" width="100" height="22" rx="4"/><text id="vaultLabel">Protected file</text></g>
         </g>
 
         <g class="station" id="gate" data-state="idle" transform="translate(400 205)">
@@ -52,7 +52,7 @@
 
         <g id="agent" transform="translate(95 330)">
           <g class="robot"><rect x="-22" y="-18" width="44" height="32" rx="11"/><rect class="visor" x="-14" y="-10" width="28" height="15" rx="6"/><circle class="eye" cx="-5" cy="-3" r="2.2"/><circle class="eye" cx="5" cy="-3" r="2.2"/></g>
-          <g class="label" transform="translate(0 34)"><rect x="-36" y="-12" width="72" height="22" rx="4"/><text>Agent 01</text></g>
+          <g class="label" transform="translate(0 34)"><rect x="-36" y="-12" width="72" height="22" rx="4"/><text id="agentLabel">Agent 01</text></g>
         </g>
 
         <g id="packet" class="packet" data-kind="read"><circle class="halo" r="13"/><circle class="core" r="6"/></g>
@@ -61,10 +61,10 @@
     </section>
     <section class="evidence" aria-labelledby="evidenceTitle"><p class="eyebrow">INSPECT</p><h2 id="evidenceTitle">Decision evidence</h2>
       <div id="outcome" class="result" aria-live="polite">Ready</div>
-      <dl><dt>Action</dt><dd id="action">—</dd><dt>Policy</dt><dd>Read-only profile</dd><dt>Reason</dt><dd id="reason">Select a recorded step to inspect it.</dd><dt>Event</dt><dd id="eventId">—</dd></dl>
+      <dl><dt>Agent</dt><dd id="agentId">Agent 01 (simulated)</dd><dt>Action</dt><dd id="action">—</dd><dt>Policy</dt><dd id="policy">Read-only profile</dd><dt>Reason</dt><dd id="reason">Select a recorded step to inspect it.</dd><dt>Event</dt><dd id="eventId">—</dd></dl>
       <label class="motion"><input id="motion" type="checkbox"> Reduce motion</label>
     </section>
-    <section class="timeline" aria-labelledby="timelineTitle"><p class="eyebrow">REPLAY</p><h2 id="timelineTitle">Action timeline</h2><ol id="events"></ol></section>
+    <section class="timeline" aria-labelledby="timelineTitle"><p class="eyebrow" id="timelineEyebrow">REPLAY</p><h2 id="timelineTitle">Action timeline</h2><ol id="events"></ol></section>
   </div>
 </main>
 </html>
