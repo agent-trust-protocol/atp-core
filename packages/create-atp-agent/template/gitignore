@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.create-atp-agent/
+.env
+.env.*
+*.log
+.DS_Store
+# This agent's secret keys (identity.json) and local ATP settings
+.atp/
