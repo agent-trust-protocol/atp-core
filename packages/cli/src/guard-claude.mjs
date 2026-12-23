@@ -12,6 +12,7 @@ import { homedir, platform } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BUILTIN_PROFILES, evaluateActionWithProfile } from 'atp-profiles';
+import { destinationReason } from './destinations.mjs';
 import { atpHome, writeJson } from './home.mjs';
 
 /**
@@ -67,7 +68,7 @@ export const PROMPTING_MODES = Object.freeze(new Set(['default', 'plan', 'accept
 const RANK = Object.freeze({ allow: 0, require_approval: 1, deny: 2 });
 
 /** Decide one tool under one settings layer. Returns { decision, reason, category, mode, profile }. */
-export function evaluateTool(tool, layer) {
+export function evaluateTool(tool, layer, input) {
   const override = Object.hasOwn(layer.tools, tool) ? layer.tools[tool] : undefined;
   const mapped = override === undefined ? CLAUDE_TOOLS[tool] : (override === null ? undefined : { category: override });
   const category = mapped?.category ?? tool; // unmapped tools reach the profile as their own name → unknown_action rule
@@ -77,6 +78,12 @@ export function evaluateTool(tool, layer) {
   if (result.decision !== 'deny' && mapped?.mode && !(profile.controls?.filesystem?.modes ?? []).includes(mapped.mode)) {
     result = { allowed: false, decision: 'deny', reason: `filesystem_${mapped.mode}_not_permitted` };
   }
+  // "External traffic needs approval" is a promise the profile makes and the evaluator cannot
+  // check, because it never sees the address. Applied only to an allow, so it only tightens.
+  if (category === 'network' && result.decision === 'allow' && profile.controls?.network?.require_approval_for_external) {
+    const reason = destinationReason(tool, layer, input);
+    if (reason) result = { allowed: false, decision: 'require_approval', reason };
+  }
   return { decision: result.decision, reason: result.reason, category, mode: mapped?.mode, profile: layer.profile };
 }
 
@@ -84,9 +91,9 @@ export function evaluateTool(tool, layer) {
  * The effective decision: the trusted (user) layer, tightened but never
  * loosened by the project layer when one exists.
  */
-export function effectiveDecision(tool, settings) {
-  const trusted = evaluateTool(tool, settings);
-  const project = settings.project ? evaluateTool(tool, settings.project) : null;
+export function effectiveDecision(tool, settings, input) {
+  const trusted = evaluateTool(tool, settings, input);
+  const project = settings.project ? evaluateTool(tool, settings.project, input) : null;
   const winner = project && RANK[project.decision] > RANK[trusted.decision] ? project : trusted;
   return { ...winner, trusted, project };
 }
@@ -224,7 +231,7 @@ export function decideClaude(payload, settings, ctx = pathContext()) {
   // A skill's injected command is shell whatever the trusted map says about the tool name.
   let result = skillShell
     ? effectiveDecision(tool, { ...settings, tools: { ...settings.tools, [tool]: 'shell' }, project: settings.project && { ...settings.project, tools: { ...settings.project.tools, [tool]: 'shell' } } })
-    : effectiveDecision(tool, settings);
+    : effectiveDecision(tool, settings, payload.tool_input ?? null);
   let { category } = result;
   // Protected paths are ATP's own rule, not a property of whichever settings
   // layer won. A project layer may remap a file tool to another category, and
@@ -251,7 +258,7 @@ export function decideClaude(payload, settings, ctx = pathContext()) {
   const mode = payload.permission_mode;
   if (result.decision === 'require_approval' && mode !== undefined && !PROMPTING_MODES.has(mode)) {
     const label = String(mode).replace(/[^A-Za-z]/g, '').slice(0, 32) || 'unknown';
-    result = { ...result, decision: 'deny', reason: `approval_unavailable_in_${label}_mode` };
+    result = { ...result, decision: 'deny', reason: `approval_unavailable_in_${label}_mode${result.reason?.startsWith('destination_') ? `; ${result.reason}` : ''}` };
   }
   const target = category === tool ? tool : `${tool} → ${category}`;
   const layer = !protectedPath && result.project && result.decision !== result.trusted.decision ? ` (tightened by ${settings.project.file})` : '';
