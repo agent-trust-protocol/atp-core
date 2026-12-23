@@ -153,7 +153,7 @@ proof of live enforcement or a verified independent activation.
 1. Anything that is not a `pre_tool_call` event, or a tool missing from `tools`, is **blocked**.
 2. The tool's ATP category (for example `shell` or `filesystem`) is evaluated against the profile and state with `evaluateActionWithProfile`. A `deny` is **blocked**.
 3. Filesystem tools must use a mode the profile permits (`safe-default` and `enterprise-locked` are read-only). Their path must also resolve, after following symlinks, to a location inside `paths`. Writes may create a new file only in an existing directory, and never through a dangling symlink.
-4. A `require_approval` decision is **blocked**, or, with `"onApproval": "escalate"`, returned as `{"action": "approve"}`. Hermes then asks a human; denial, timeout or a gate error fails closed. The approval `rule_key` is `atp:<profile>:<tool>`, so an "always" answer covers every later call of that tool under that profile.
+4. A `require_approval` decision is **blocked**, or, with `"onApproval": "escalate"`, returned as `{"action": "approve"}`. Hermes then asks a human; denial, timeout or a gate error fails closed. The approval `rule_key` is `atp:<profile>:<tool>`, so an "always" answer covers every later call of that tool under that profile. For network and messaging tools the key also names the destination.
 5. Otherwise the call proceeds (`{}`).
 
 Every block writes `{"action":"block","message":"ATP: ..."}` and **exits with code 2**, which Hermes treats as a block even if `fail_closed` is missing. A missing or invalid configuration, unreadable input or an internal error also blocks.
@@ -172,23 +172,51 @@ Every block writes `{"action":"block","message":"ATP: ..."}` and **exits with co
 Every tool reaches this hook. To permit another tool, map it explicitly after
 reviewing its capabilities. Do not map a general interpreter to a harmless
 category: `execute_code` can run subprocesses and access files directly.
-For example, to evaluate a network tool and remove the terminal mapping:
+For example, to allow a fetch tool to reach two services, let email go to one
+company, and remove the terminal mapping:
 
 ```json
 {
   "tools": {
-    "web_search": { "category": "network" },
+    "web_extract": {
+      "category": "network",
+      "destinationArgs": ["urls"],
+      "destinations": ["api.example.com", "*.docs.example.com"]
+    },
+    "send_email": {
+      "category": "messaging",
+      "destinationArgs": ["to", "cc", "bcc"],
+      "destinations": ["@example.com"]
+    },
+    "web_search": { "category": "network", "fixedDestination": "search.example" },
     "terminal": null
   }
 }
 ```
+
+### Tools that send data out
+
+A `network` or `messaging` tool must say where it may send. A mapping without
+that is a configuration error, and a configuration error blocks every call.
+
+| Setting | Meaning |
+| --- | --- |
+| `destinationArgs` | Every argument that can hold a destination. List them all, including `cc` and `bcc`: an argument you leave out is not checked. |
+| `destinations` | Network: `host`, `host:port` or `*.host` (subdomains only). Messaging: `name@host`, `@host` or an exact ID such as `#ops`. |
+| `fixedDestination` | For a tool that can only ever reach one place, such as a search provider. This is your statement about the tool; the hook does not check it. |
+
+Every destination in the call must be on the list. Network addresses must be
+plain `https`; addresses with embedded credentials, backslashes or unusual host
+spellings are blocked. An approval is remembered for that tool **and** that
+destination, so an "always" answer does not cover a new address.
 
 Removing `terminal` from `tools` while the matcher still matches it means every terminal call is blocked as unmapped.
 
 ## What this does not do
 
 - It is a policy gate, not a sandbox. The path check and the tool's own file access are separate steps, so a concurrent change to the filesystem between them is not prevented. Keep Hermes' native permissions and sandbox, and protect the scoped directories from untrusted writers.
-- Profile `network` domain lists, `shell.allowed_commands`, and the example `allowed_paths` inside built-in profiles are not enforced by this hook. Path scope comes only from this hook's `paths`.
+- Profile `network` domain lists, `shell.allowed_commands`, and the example `allowed_paths` inside built-in profiles are not enforced by this hook. Path scope comes only from this hook's `paths`, and destinations only from each tool's `destinations`.
+- The destination check covers the address the agent asked for. It does not follow redirects, check DNS, or see what the tool itself does. Data can still reach an allowed destination, and a permitted shell can send anywhere.
 - It does not verify identity, trust scores or mandates, and it does not write a signed audit log.
 - Hermes shell hooks are trusted local code. Another hook or plugin can still affect execution.
 
