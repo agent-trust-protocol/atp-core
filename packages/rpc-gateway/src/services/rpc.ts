@@ -1,4 +1,5 @@
 import { RPCRequest, RPCResponse, ServiceProxy } from '../models/rpc.js';
+import { AUDIT_URL, CREDENTIALS_URL, IDENTITY_URL, PERMISSIONS_URL } from './endpoints.js';
 
 export class RPCService {
   private services: Map<string, ServiceProxy> = new Map();
@@ -7,28 +8,28 @@ export class RPCService {
     // Register default ATP services
     this.registerService({
       name: 'identity',
-      endpoint: 'http://localhost:3001',
+      endpoint: IDENTITY_URL,
       methods: ['identity.register', 'identity.resolve', 'identity.rotateKeys'],
       description: 'Identity management service',
     });
 
     this.registerService({
       name: 'vc',
-      endpoint: 'http://localhost:3002',
+      endpoint: CREDENTIALS_URL,
       methods: ['vc.issue', 'vc.verify', 'vc.revoke'],
       description: 'Verifiable Credentials service',
     });
 
     this.registerService({
       name: 'permission',
-      endpoint: 'http://localhost:3003',
+      endpoint: PERMISSIONS_URL,
       methods: ['perm.grant', 'perm.check', 'perm.revoke'],
       description: 'Permission management service',
     });
 
     this.registerService({
       name: 'audit',
-      endpoint: 'http://localhost:3004',
+      endpoint: AUDIT_URL,
       methods: ['audit.log', 'audit.query', 'audit.verify'],
       description: 'Audit Logger service',
     });

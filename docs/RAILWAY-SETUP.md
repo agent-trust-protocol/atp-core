@@ -52,7 +52,7 @@ The `DATABASE_URL` is automatically available to all services in the same projec
 
 ### Run the initial schema migration
 
-After Postgres is running, execute `scripts/init-db.sql` once:
+After Postgres is running, execute `scripts/db/init-db.sql` once:
 
 ```bash
 # Get the connection string from Railway
