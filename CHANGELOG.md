@@ -14,6 +14,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   under `destinations` in `~/.atp/settings.json`; a project cannot add any.
   `dev-mode` and `WebSearch` are unchanged. `atp guard hook agent` receives no
   address and is not covered.
+
 ### Security (hermes-hook, not released)
 - **Breaking: a `network` or `messaging` tool must say where it may send.**
   Before this change a tool mapped to either category could send to any address
