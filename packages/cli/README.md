@@ -136,9 +136,9 @@ atp profile check Write --profile dev-mode
 
 | Profile | Claude Code effect, in short |
 | --- | --- |
-| `safe-default` (default) | Reads and web fetches allowed; shell asks; **file writes denied**; unrecognised tools (MCP) denied |
+| `safe-default` (default) | Reads and web searches allowed; web fetches to hosts you haven't listed ask; shell asks; **file writes denied**; unrecognised tools (MCP) denied |
 | `dev-mode` | Shell, file and network tools allowed; unrecognised tools (MCP) ask |
-| `enterprise-locked` | Reads allowed; shell and credentials denied |
+| `enterprise-locked` | Reads and web searches allowed; web fetches to hosts you haven't listed ask; shell and credentials denied |
 
 Your user settings (`~/.atp/settings.json`) are the trusted policy. A project's `<project>/.atp/settings.json` can only **tighten** it: ATP evaluates each call under both and applies the stricter decision, so a cloned repository or an agent cannot loosen your profile, switch state or remap a tool to a looser category. An invalid project file blocks calls rather than being ignored. `atp profile check` shows the trusted, project and effective decisions.
 
@@ -147,6 +147,29 @@ Your user settings (`~/.atp/settings.json`) are the trusted policy. A project's 
 ```
 
 `tools` maps extra tool names to ATP categories (`shell`, `filesystem`, `network`, `credentials`, `messaging`, or `session`). Mapping a tool to `null` removes a default mapping, so the tool falls to the profile's rule for unrecognised actions.
+
+**Where network tools may go.** Every profile except `dev-mode` says external
+traffic needs approval. ATP applies that to each address: a `WebFetch` to a host
+you haven't listed asks you first, naming the host. In permission modes that may
+not prompt (`auto`, `dontAsk`, `bypassPermissions`) it is denied. List the hosts
+your agent needs in your own `~/.atp/settings.json`:
+
+```json
+{
+  "profile": "safe-default",
+  "destinations": {
+    "WebFetch": { "hosts": ["docs.python.org", "*.example.com"] },
+    "mcp__reports__send": { "args": ["url"], "hosts": ["reports.example.com"] }
+  }
+}
+```
+
+`*.example.com` covers subdomains only. For a tool ATP doesn't know, `args` names
+every argument that can hold an address; an argument you leave out is not
+checked. A project's settings cannot add hosts to your list. `WebSearch` is not
+asked about, because Claude Code sends every search to its own provider. The
+check covers the address requested. It does not follow redirects, check DNS or
+look inside shell commands.
 
 ## Identity
 
@@ -264,7 +287,7 @@ Linux with systemd, Claude Code only. "Live run" means a run against Claude Code
 
 ## Scope
 
-A profile is a category and state gate, not a sandbox. It does not inspect command contents or domains, it checks paths only to protect ATP and Claude Code settings (and, in the Hermes guard, to scope file tools), and it does not verify remote identities or mandates. Passing hook tests is not proof that every action on a machine is mediated. Keep your agent's own permissions and sandbox in place.
+A profile is a category and state gate, not a sandbox. It does not inspect command contents; it checks the address of network tools in the Claude Code guard only, not in `atp guard hook agent`, which receives no address; it checks paths only to protect ATP and Claude Code settings (and, in the Hermes guard, to scope file tools), and it does not verify remote identities or mandates. Passing hook tests is not proof that every action on a machine is mediated. Keep your agent's own permissions and sandbox in place.
 
 ## Feedback and support
 
