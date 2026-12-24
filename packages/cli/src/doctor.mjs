@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { loadSettings } from './settings.mjs';
-import { CLAUDE_EVENTS, claudeStatus, commandExecutables, hookCommand, isServiceHookCommand } from './guard-claude.mjs';
+import { CLAUDE_EVENTS, CLAUDE_TOOLS, claudeStatus, commandExecutables, hookCommand, isServiceHookCommand } from './guard-claude.mjs';
 
 /** First Claude Code version whose command hooks honour onFailure "block". */
 export const MIN_CLAUDE_CODE = [2, 1, 295];
@@ -40,6 +40,7 @@ function claudeProblems(status) {
   return [...new Set(problems)];
 }
 import { paths } from './home.mjs';
+import { readEntries } from './audit.mjs';
 import { loadConfig } from 'atp-hermes-hook';
 function packageVersion(name) {
   let dir = dirname(fileURLToPath(import.meta.resolve(name)));
@@ -54,6 +55,27 @@ function packageVersion(name) {
     dir = parent;
   }
 }
+/**
+ * Claude Code tools this CLI denied because it has no class for them, read from the audit trail.
+ * A tool the current table now covers is left out, so the list empties after an upgrade that adds it.
+ * Returns [{ tool, count, last }], most frequent first. Never throws: doctor stays read-only and usable.
+ */
+export function unknownClaudeTools() {
+  const seen = new Map();
+  let entries;
+  try { entries = readEntries(); } catch { return []; }
+  for (const e of entries) {
+    if (!e || e.__invalid || e.kind !== 'decision' || e.source !== 'claude-code') continue;
+    if (typeof e.tool !== 'string' || typeof e.reason !== 'string' || !e.reason.includes('unknown_action_type')) continue;
+    if (Object.hasOwn(CLAUDE_TOOLS, e.tool)) continue;
+    const row = seen.get(e.tool) ?? { tool: e.tool, count: 0, last: '' };
+    row.count += 1;
+    if (typeof e.ts === 'string' && e.ts > row.last) row.last = e.ts;
+    seen.set(e.tool, row);
+  }
+  return [...seen.values()].sort((a, b) => b.count - a.count || a.tool.localeCompare(b.tool));
+}
+
 export function doctor({ cwd = process.cwd() } = {}) {
   const checks = [];
   const add = (id, status, message, next = null) => checks.push({ id, status, message, next });
@@ -92,6 +114,20 @@ export function doctor({ cwd = process.cwd() } = {}) {
     if (!version) add('claude-version', 'warn', 'Claude Code version unknown (claude --version unavailable); onFailure "block" needs 2.1.295 or later.', 'Check the version Claude Code reports.');
     else if (!atLeast(version, MIN_CLAUDE_CODE)) add('claude-version', 'fail', `Claude Code ${version.join('.')} ignores onFailure "block": a missing, failing or timed-out ATP hook lets the tool call run.`, 'Upgrade Claude Code to 2.1.295 or later.');
     else add('claude-version', 'pass', `Claude Code ${version.join('.')} supports onFailure "block".`);
+  }
+  // MCP tools come from servers the user installed, so no CLI release can classify them: they are the
+  // user's to class. A built-in tool the table lacks is a gap in this CLI. Report the two apart.
+  const unknown = unknownClaudeTools();
+  const list = (rows) => `${rows.slice(0, 8).map(u => `${u.tool.slice(0, 64)} (${u.count})`).join(', ')}${rows.length > 8 ? `, and ${rows.length - 8} more` : ''}`;
+  const builtin = unknown.filter(u => !u.tool.startsWith('mcp__'));
+  const mcp = unknown.filter(u => u.tool.startsWith('mcp__'));
+  if (builtin.length) {
+    add('unknown-tools', 'warn', `Claude Code tools this CLI does not classify, so the profile's unknown-action rule decided them: ${list(builtin)}.`,
+      'Update the CLI. If a tool is still listed, report its name so it can be classified.');
+  }
+  if (mcp.length) {
+    add('unknown-mcp-tools', 'warn', `MCP tools with no class of their own, so the profile's unknown-action rule decided them: ${list(mcp)}.`,
+      'Nothing is wrong if that rule is what you want. To decide one differently, set its class under "tools" in ~/.atp/settings.json.');
   }
   if (existsSync(paths.hermesConfig())) {
     installed = true;
