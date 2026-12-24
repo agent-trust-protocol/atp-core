@@ -12,7 +12,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   session tool, like `Agent` and `Task`. The subagent's own tool calls are decided exactly as before.
 - **`atp doctor` names tools decided as unknown.** It reads the audit trail and lists each Claude Code
   tool this CLI does not classify, with a count, so a new tool shows up as a warning instead of as
-  unexplained denials (#332).
+  unexplained denials (#332). MCP tools are listed separately, since they are the user's to class.
 
 ### Changed (@atpdeveloper/atp-cli 0.6.1)
 - The CLI now depends on `atp-hermes-hook` `^0.3.0`, so `atp guard hook hermes` enforces declared

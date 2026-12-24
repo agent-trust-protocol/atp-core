@@ -486,6 +486,11 @@ test('a subagent hand-back is a session tool, and doctor names tools decided as 
     assert.equal(check.status, 'warn');
     assert.match(check.message, /BrandNewTool \(2\)/);
     assert.doesNotMatch(check.message, /SubagentHandback/);
+    // An MCP tool is the user's to class, so it is reported apart from a gap in the CLI's own table.
+    s.hook('claude-code', pre('mcp__server__tool', {}, { permission_mode: 'auto' }));
+    const after = s.json(['doctor']).checks;
+    assert.match(after.find(c => c.id === 'unknown-mcp-tools').message, /mcp__server__tool \(1\)/);
+    assert.doesNotMatch(after.find(c => c.id === 'unknown-tools').message, /mcp__/);
     assert.equal(s.run(['doctor']).status, 0, 'a warning does not fail doctor');
   } finally { s.cleanup(); }
 });
