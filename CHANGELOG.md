@@ -5,6 +5,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Changed (@atpdeveloper/atp-cli 0.6.1)
+- The CLI now depends on `atp-hermes-hook` `^0.3.0`, so `atp guard hook hermes` enforces declared
+  destinations for network and messaging tools. Setup commands in the hook README and the
+  first-success guide point at 0.3.0 instead of 0.2.1.
+
 ### Security (@atpdeveloper/atp-cli 0.6.0)
 - **Behaviour change: web fetches to hosts you haven't listed now ask first.**
   `safe-default`, `enterprise-locked` and `openclaw-sandbox` say external

@@ -1,6 +1,6 @@
 {
   "name": "@atpdeveloper/atp-cli",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Agent Trust Protocol (ATP) in your terminal: guard Claude Code and Hermes tool calls with ATP profiles, manage a did:atp identity, and keep a signed local audit trail",
   "type": "module",
   "bin": {
@@ -41,7 +41,7 @@
     "url": "https://github.com/agent-trust-protocol/atp-core/issues"
   },
   "dependencies": {
-    "atp-hermes-hook": "^0.2.2",
+    "atp-hermes-hook": "^0.3.0",
     "atp-profiles": "^3.0.0",
     "atp-sdk": "^6.1.0"
   },

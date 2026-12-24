@@ -7,7 +7,7 @@ Choose one path. No account or survey is required to install.
 Use a disposable profile and keep native host permissions enabled:
 
 ```bash
-npx --yes atp-hermes-hook@0.2.1 setup
+npx --yes atp-hermes-hook@0.3.0 setup
 hermes -p atp-pilot hooks test pre_tool_call --for-tool terminal
 hermes -p atp-pilot chat
 ```
