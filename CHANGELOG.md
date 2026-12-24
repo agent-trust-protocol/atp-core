@@ -5,7 +5,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
-### Security (ATP CLI and Shield, not released)
+### Security (@atpdeveloper/atp-cli 0.6.0)
 - **Behaviour change: web fetches to hosts you haven't listed now ask first.**
   `safe-default`, `enterprise-locked` and `openclaw-sandbox` say external
   traffic needs approval, but the Claude Code guard deferred every `WebFetch`
@@ -15,7 +15,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   `dev-mode` and `WebSearch` are unchanged. `atp guard hook agent` receives no
   address and is not covered.
 
-### Security (hermes-hook, not released)
+### Security (atp-hermes-hook 0.3.0)
 - **Breaking: a `network` or `messaging` tool must say where it may send.**
   Before this change a tool mapped to either category could send to any address
   once the profile allowed the category, although the profiles describe
