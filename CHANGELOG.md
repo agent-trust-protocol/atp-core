@@ -5,6 +5,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Fixed (@atpdeveloper/atp-cli 0.6.2)
+- **Subagents can report back under the Claude Code guard.** `SubagentHandback`, the call a subagent
+  uses to hand its final report to the agent that started it, was not classified, so `safe-default`
+  denied it as an unknown action and the parent never learned what its subagent had done. It is now a
+  session tool, like `Agent` and `Task`. The subagent's own tool calls are decided exactly as before.
+- **`atp doctor` names tools decided as unknown.** It reads the audit trail and lists each Claude Code
+  tool this CLI does not classify, with a count, so a new tool shows up as a warning instead of as
+  unexplained denials (#332).
+
 ### Changed (@atpdeveloper/atp-cli 0.6.1)
 - The CLI now depends on `atp-hermes-hook` `^0.3.0`, so `atp guard hook hermes` enforces declared
   destinations for network and messaging tools. Setup commands in the hook README and the

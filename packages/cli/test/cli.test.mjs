@@ -466,6 +466,30 @@ test('doctor is read-only, reports missing guards and never claims live enforcem
   } finally { s.cleanup(); }
 });
 
+test('a subagent hand-back is a session tool, and doctor names tools decided as unknown', () => {
+  const s = sandbox();
+  try {
+    for (const mode of [undefined, 'auto', 'bypassPermissions']) {
+      const back = s.hook('claude-code', pre('SubagentHandback', { message: 'report' }, mode === undefined ? {} : { permission_mode: mode }));
+      assert.equal(back.status, 0, back.stderr);
+      assert.equal(back.stdout, '', 'a session tool defers to Claude Code and is never denied or asked about');
+    }
+    // The subagent's own tool calls are still decided: the hand-back does not open a way around them.
+    assert.match(s.hook('claude-code', pre('Bash', { command: 'ls' }, { permission_mode: 'auto' })).stdout, /"deny"/);
+    assert.ok(!s.json(['doctor']).checks.some(c => c.id === 'unknown-tools'), 'a classified tool is not reported');
+
+    const mystery = s.hook('claude-code', pre('BrandNewTool', { x: 1 }, { permission_mode: 'auto' }));
+    assert.match(mystery.stdout, /"deny"/);
+    assert.match(mystery.stdout, /unknown_action_type/);
+    s.hook('claude-code', pre('BrandNewTool', { x: 2 }, { permission_mode: 'auto' }));
+    const check = s.json(['doctor']).checks.find(c => c.id === 'unknown-tools');
+    assert.equal(check.status, 'warn');
+    assert.match(check.message, /BrandNewTool \(2\)/);
+    assert.doesNotMatch(check.message, /SubagentHandback/);
+    assert.equal(s.run(['doctor']).status, 0, 'a warning does not fail doctor');
+  } finally { s.cleanup(); }
+});
+
 test('doctor identifies stale Claude commands and malformed Hermes policy independently', () => {
   const s = sandbox();
   try {
