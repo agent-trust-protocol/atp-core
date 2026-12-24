@@ -9,7 +9,7 @@ Requires Node.js 20 or newer. Want to see the decisions before changing Hermes s
 Requires Hermes on your PATH and Node.js 20 or newer. From any directory, run:
 
 ```bash
-npx --yes atp-hermes-hook@0.2.1 setup
+npx --yes atp-hermes-hook@0.3.0 setup
 ```
 
 This creates an `atp-pilot` Hermes profile if needed, installs a fixed copy under
@@ -40,7 +40,7 @@ Standalone checks do not prove live enforcement or signed mandate verification.
 To choose another profile and read scope:
 
 ```bash
-npx --yes atp-hermes-hook@0.2.1 setup --hermes-profile my-test-profile --read /absolute/path/to/docs
+npx --yes atp-hermes-hook@0.3.0 setup --hermes-profile my-test-profile --read /absolute/path/to/docs
 ```
 
 `--read` may be repeated; it replaces the default test-folder read scope on first
