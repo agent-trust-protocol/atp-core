@@ -5,6 +5,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added (@atpdeveloper/atp-cli 0.7.0)
+- **Records cut off the end of the audit trail are now reported.** Every record carries its position
+  (`seq`), and after every record the CLI writes a signed end receipt, `~/.atp/audit.head.json`: the
+  record count and the last record's hash. `atp audit verify` fails when the trail is shorter than its
+  receipt, when a numbered trail has no receipt, or when the receipt was edited or signed with other
+  keys. `atp audit head` prints the receipt, and `atp audit verify --witness <file>` checks the trail
+  against a copy kept elsewhere.
+- **What this does not do.** A receipt on the same machine does not show an older trail restored
+  together with its older receipt, or a cut back to before numbering began with the receipt deleted.
+  Those need a receipt kept elsewhere; `--witness` is the manual form of that. Sending receipts to an
+  outside witness automatically is designed in `packages/cli/SPEC-AUDIT-HEAD.md` and not built.
+- Trails from earlier versions keep verifying and report `end receipt: none` until their next record.
+
 ### Fixed (@atpdeveloper/atp-cli 0.6.2)
 - **Subagents can report back under the Claude Code guard.** `SubagentHandback`, the call a subagent
   uses to hand its final report to the agent that started it, was not classified, so `safe-default`
