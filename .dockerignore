@@ -45,15 +45,9 @@ backups/
 .bmad-infrastructure-devops/
 bmad-core/
 
-# Exclude unnecessary packages (keep SDK and shared)
+# Packages no image builds. Every service below docker/ needs its own package in the context.
 packages/atp-support-agent/
-packages/identity-service/
-packages/monitoring-service/
 packages/payment-service/
-packages/permission-service/
-packages/protocol-integrations/
-packages/rpc-gateway/
-packages/vc-service/
 packages/atp-cloud/
 
 # Website build artifacts
@@ -61,3 +55,6 @@ website-repo/node_modules/
 website-repo/.next/
 website-repo/data/
 website-repo/monitoring/
+
+# Stale incremental build state makes tsc skip emitting in a clean image
+**/*.tsbuildinfo

@@ -33,7 +33,7 @@ services:
     environment:
       PGPASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
     volumes:
-      - ./scripts/init-db.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+      - ./scripts/db/init-db.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
       - ./packages/shared/src/database/migrations:/migrations:ro
     command: >
       sh -c "
@@ -63,6 +63,7 @@ services:
     environment:
       - PORT=3001
       - NODE_ENV=${NODE_ENV:-production}
+      - ATP_ENCRYPTION_KEY=${ATP_ENCRYPTION_KEY:?ATP_ENCRYPTION_KEY is required (64 hex characters)}
       - DATABASE_URL=${DATABASE_URL:-postgresql://${POSTGRES_USER:-atp_user}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-atp_local}}
       - SESSION_SECRET=${SESSION_SECRET:?SESSION_SECRET is required}
       - CORS_ORIGIN=${CORS_ORIGIN:-http://localhost:3000}
@@ -86,6 +87,7 @@ services:
     environment:
       - PORT=3002
       - NODE_ENV=${NODE_ENV:-production}
+      - ATP_ENCRYPTION_KEY=${ATP_ENCRYPTION_KEY:?ATP_ENCRYPTION_KEY is required (64 hex characters)}
       - DATABASE_URL=${DATABASE_URL:-postgresql://${POSTGRES_USER:-atp_user}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-atp_local}}
     depends_on:
       db-migrate:
@@ -107,6 +109,7 @@ services:
     environment:
       - PORT=3003
       - NODE_ENV=${NODE_ENV:-production}
+      - ATP_ENCRYPTION_KEY=${ATP_ENCRYPTION_KEY:?ATP_ENCRYPTION_KEY is required (64 hex characters)}
       - DATABASE_URL=${DATABASE_URL:-postgresql://${POSTGRES_USER:-atp_user}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-atp_local}}
       - JWT_SECRET=${JWT_SECRET:?JWT_SECRET is required}
       - REDIS_HOST=${REDIS_HOST:-localhost}
@@ -132,8 +135,10 @@ services:
     environment:
       - PORT=3005
       - NODE_ENV=${NODE_ENV:-production}
+      - ATP_ENCRYPTION_KEY=${ATP_ENCRYPTION_KEY:?ATP_ENCRYPTION_KEY is required (64 hex characters)}
       - DATABASE_URL=${DATABASE_URL:-postgresql://${POSTGRES_USER:-atp_user}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-atp_local}}
       - AUDIT_ENCRYPTION_KEY=${AUDIT_ENCRYPTION_KEY:?AUDIT_ENCRYPTION_KEY is required}
+      - JWT_SECRET=${JWT_SECRET:?JWT_SECRET is required}
       - IPFS_URL=${IPFS_URL:-http://ipfs:5001}
     depends_on:
       db-migrate:
@@ -166,7 +171,9 @@ services:
       retries: 3
     restart: unless-stopped
 
+  # packages/payment-service is not in this repository. Enable with: docker compose --profile payments up
   payment-service:
+    profiles: ["payments"]
     build:
       context: ./packages/payment-service
       dockerfile: Dockerfile
@@ -248,13 +255,16 @@ services:
     environment:
       - PORT=3000
       - WS_PORT=8081
+      - ATP_IDENTITY_URL=http://identity-service:3001
+      - ATP_CREDENTIALS_URL=http://vc-service:3002
+      - ATP_PERMISSIONS_URL=http://permission-service:3003
+      - ATP_AUDIT_URL=http://audit-logger:3005
     depends_on:
       - identity-service
       - vc-service
       - permission-service
       - audit-logger
       - protocol-integrations
-      - payment-service
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:3000/health"]
       interval: 30s
