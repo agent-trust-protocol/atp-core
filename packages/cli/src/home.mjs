@@ -13,6 +13,7 @@ export const paths = {
   identity: () => join(atpHome(), 'identity.json'),
   audit: () => join(atpHome(), 'audit.jsonl'),
   auditLock: () => join(atpHome(), 'audit.lock'),
+  auditHead: () => join(atpHome(), 'audit.head.json'),
   history: () => join(atpHome(), 'history'),
   hermesConfig: () => join(atpHome(), 'hermes-hook.json'),
 };

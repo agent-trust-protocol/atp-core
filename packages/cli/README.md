@@ -221,7 +221,7 @@ atp audit verify --expect-ml-dsa-87 <fingerprint>  # ...and unless it is from th
 What this adds, exactly:
 - **Without `--expect-ml-dsa-87`, nothing beyond ML-DSA-65.** The link from the identity to the ML-DSA-87 key is an Ed25519 signature and an ML-DSA-65 signature. Someone who can forge both can write a key statement for a key of their own and re-sign a whole trail with it, and that trail verifies, including with `--require-ml-dsa-87` and `--expect-did`. The third signature is then only a second, independent check against mistakes.
 - **With `--expect-ml-dsa-87 <fingerprint>`, the check no longer rests on Ed25519 or ML-DSA-65**, as long as you got the fingerprint (SHA-256 of the public key, base64url) from somewhere the signer of the trail could not change: written down when the key was added, or from the administrator's declaration below. Every entry must then carry a valid signature from that one key; entries without one fail.
-- It does not change who holds the keys, and it does not prevent deleting the file or cutting off its most recent entries.
+- It does not change who holds the keys, and it does not prevent deleting the file. Cutting off the most recent entries is covered separately: see [The end of the trail](#the-end-of-the-trail).
 - Version 0.2.1 and earlier, and any other verifier that does not know these fields, will reject three-signature entries rather than accept them as two-signature ones.
 - This is an option for people who want the larger parameter set. It is not a statement of conformance to any procurement or national security profile.
 
@@ -233,8 +233,35 @@ What this proves, precisely:
 - **Unsigned entries** only detect accidental corruption. Anyone who can write the file can recompute the hashes.
 - **Signed entries** also detect edits by anyone without the identity's secret key.
 - **Hybrid-signed entries** keep that property against someone who can break Ed25519 but not ML-DSA-65, provided the reader checks the signing identifier. They do not change who holds the keys.
-- **Neither** prevents deleting the file or cutting off its most recent entries.
+- **Neither** prevents deleting the file, and neither by itself shows that entries were cut off the end: a shorter chain is still a valid chain. See [The end of the trail](#the-end-of-the-trail).
 - **Key custody is same-user** (`audit verify` reports `keyCustody: "same-user"`). The key file belongs to the OS user the agent runs as. ATP denies Claude Code's file tools access to it, but an allowed or approved shell command can read it. A signature therefore shows that someone holding this user's key wrote the entry, not that the guarded agent could not have. Isolating the key from the agent needs a signer running as a different OS identity, which this package does not provide.
+
+### The end of the trail
+
+A chain that has lost its last entries is still a valid chain, so the trail alone cannot show that they are gone. From 0.7.0:
+
+- every entry carries its position (`seq`), and
+- after every entry the CLI writes a signed **end receipt**, `~/.atp/audit.head.json`: how many entries the trail has and the hash of the last one, signed with the same keys as the entries.
+
+`atp audit verify` then fails when the trail is shorter than its receipt says ("2 records are missing from the end"), when a numbered trail has no receipt, when the receipt was edited or signed with other keys, or when numbering skips. A receipt one entry behind is accepted: it is what a crash between storing an entry and its receipt leaves, and the next entry repairs it.
+
+```bash
+atp audit head                      # the receipt: record count, last hash, signer
+atp audit head --json > kept.json   # a copy to keep somewhere else
+atp audit verify --witness kept.json
+```
+
+**What a receipt on the same machine catches:** a cut made by anything that cannot sign a new receipt. That includes the guarded agent, which is denied the key file and ATP's directory.
+
+**What it does not catch:**
+- Someone who can write this account's files putting back an older trail **together with** the older receipt that matched it. Both are genuine, so nothing here contradicts them.
+- A cut back to before entries were numbered, with the receipt deleted: that looks like a trail from an older version.
+
+Both are caught by a receipt kept where that person cannot change it: another machine, another account, a ticket, an email to yourself. `--witness <file>` checks that the trail still holds the record that receipt names, and fails if the trail now ends before it. A receipt holds a count, a hash and signatures. It holds nothing about what any entry says.
+
+Sending receipts to an outside witness automatically is not built yet. The format, `atp.audit-head.v1`, is described in [SPEC-AUDIT-HEAD.md](https://github.com/agent-trust-protocol/atp-core/blob/main/packages/cli/SPEC-AUDIT-HEAD.md) so that a witness can store and compare the same object.
+
+A trail written by an earlier version keeps verifying. `audit verify` reports `end receipt: none` for it until its next entry, which is numbered from the count of the entries before it.
 
 ## ATP service mode (experimental, Linux)
 

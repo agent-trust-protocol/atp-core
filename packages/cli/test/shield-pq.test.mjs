@@ -6,7 +6,7 @@
 // goes back to classical-only signing after hybrid signing has started.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, createPrivateKey, sign as edSign } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -25,6 +25,34 @@ function canonical(value) {
 }
 const bodyHash = (body) => createHash('sha256').update(canonical(body)).digest('hex');
 
+// The end receipt (audit.head.json). These tests rewrite the trail by hand, standing in for someone
+// who holds the signing keys. Such a person would put the receipt right as well, so `write` does:
+// it issues a receipt for the last numbered record, signed by whoever signed that record, or removes
+// the receipt when no record is numbered. What a receipt catches has its own tests (shield-head.test.mjs).
+const KNOWN_IDENTITIES = [];
+function edSignSync(text, secretKeyB64) {
+  const seed = Buffer.from(secretKeyB64, 'base64url').subarray(0, 32);
+  const key = createPrivateKey({ key: Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), seed]), format: 'der', type: 'pkcs8' });
+  return edSign(null, Buffer.from(text, 'utf8'), key).toString('base64url');
+}
+function putReceiptRight(home, entries) {
+  const file = join(home, 'audit.head.json');
+  const last = [...entries].reverse().find((e) => Number.isSafeInteger(e?.seq));
+  if (!last) { rmSync(file, { force: true }); return; }
+  const receipt = { type: 'atp.audit-head.v1', count: last.seq, head: last.hash, ts: new Date().toISOString() };
+  let ids = [...KNOWN_IDENTITIES];
+  try { ids.push(JSON.parse(readFileSync(join(home, 'identity.json'), 'utf8'))); } catch { /* no identity */ }
+  const id = ids.find((i) => i.ed25519?.publicKey === last.signer);
+  if (id) {
+    const digest = createHash('sha256').update(`atp.audit-head.v1\n${canonical(receipt)}`).digest('hex');
+    receipt.did = last.did ?? id.did;
+    receipt.signer = id.ed25519.publicKey;
+    receipt.sig = edSignSync(digest, id.ed25519.secretKey);
+    if (last.pqSigner) { receipt.pqSigner = id.mlDsa65.publicKey; receipt.pqSig = b64(CryptoUtils.signMlDsa65(digest, unb64(id.mlDsa65.secretKey))); }
+  }
+  writeFileSync(file, JSON.stringify(receipt));
+}
+
 function sandbox() {
   const root = mkdtempSync(join(tmpdir(), 'atp-pq-'));
   const home = join(root, 'atp');
@@ -40,7 +68,7 @@ function sandbox() {
   };
   const file = join(home, 'audit.jsonl');
   const read = () => readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-  const write = (entries) => writeFileSync(file, `${entries.map((e) => JSON.stringify(e)).join('\n')}\n`);
+  const write = (entries) => { writeFileSync(file, `${entries.map((e) => JSON.stringify(e)).join('\n')}\n`); putReceiptRight(home, entries); };
   const identity = () => JSON.parse(readFileSync(join(home, 'identity.json'), 'utf8'));
   return { root, home, proj, run, json, decide, read, write, identity, cleanup: () => rmSync(root, { recursive: true, force: true }) };
 }

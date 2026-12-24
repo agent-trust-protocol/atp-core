@@ -41,6 +41,18 @@
 // signed chain additionally detects edits by anyone without the identity's
 // secret key. Neither prevents deleting the file or truncating its tail.
 //
+// The end of the trail: a shorter chain is still a valid chain, so cutting records
+// off the end cannot be seen in the trail alone. Each record therefore carries its
+// position (`seq`), and after every append a signed end receipt (audit.head.json,
+// "atp.audit-head.v1") states how many records there are and the hash of the last.
+// Verification fails when the trail is shorter than its receipt says, or when a
+// numbered trail has no receipt. This catches a cut made by anyone who cannot sign
+// a new receipt. It does not catch someone holding this user's files who puts back
+// an older trail together with the older receipt that matched it, nor a cut back
+// to before records were numbered with the receipt deleted. Seeing those needs a
+// copy of a receipt kept where that person cannot change it: `atp audit head`
+// prints one, and `atp audit verify --witness <file>` checks the trail against it.
+//
 // Key custody: the signing key lives in ~/.atp/identity.json, owned by the
 // same OS user as the agent being audited. The guard denies Claude Code's file
 // tools access to ATP home, but a shell command the user approves (or a
@@ -58,7 +70,7 @@
 import { closeSync, existsSync, fstatSync, fsyncSync, ftruncateSync, openSync, readFileSync, readSync, statSync, unlinkSync, writeSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { createHash } from 'node:crypto';
-import { ensureHome, paths } from './home.mjs';
+import { ensureHome, paths, writeJson } from './home.mjs';
 import { canonical } from './canonical.mjs';
 import { HYBRID_SIG_ALG, TRIPLE_SIG_ALG, didNamesClassicalKey, didNamesKeys, identityKeyStatement, identitySigAlg, signWithIdentity, verifyIdentitySignature, verifyPqSignature } from './identity.mjs';
 import { FINGERPRINT_PATTERN, ML_DSA_87, keyStatementHash, keyStatementProblem, mlDsa87Fingerprint, verifyMlDsa87Signature } from './key-statement.mjs';
@@ -196,7 +208,7 @@ let lastHashBytesRead = 0;
 function lastHash() { return lastRecord().hash; }
 
 function lastRecord() {
-  const none = { hash: GENESIS, pq87Stmt: undefined };
+  const none = { hash: GENESIS, pq87Stmt: undefined, seq: undefined };
   const file = paths.audit();
   lastHashBytesRead = 0;
   if (!existsSync(file)) return none;
@@ -218,7 +230,7 @@ function lastRecord() {
         if (!lines[i]) continue;
         try {
           const entry = JSON.parse(lines[i]);
-          if (entry && typeof entry.hash === 'string') return { hash: entry.hash, pq87Stmt: entry.pq87Stmt };
+          if (entry && typeof entry.hash === 'string') return { hash: entry.hash, pq87Stmt: entry.pq87Stmt, seq: entry.seq };
         } catch { /* unreadable line: keep looking backwards */ }
       }
       carry = position === 0 ? Buffer.alloc(0) : Buffer.from(lines[0], 'utf8');
@@ -363,6 +375,65 @@ function appendWhole(file, text, io = {}) {
   }
 }
 
+/** The end receipt's format name. Also the first line of what is signed, so a receipt's signature is never a record's. */
+export const HEAD_TYPE = 'atp.audit-head.v1';
+const validSeq = (n) => Number.isSafeInteger(n) && n >= 1;
+
+/** What a receipt's signatures are made over: its type, a line break, then its canonical body. */
+function headDigest({ type, count, head, ts }) {
+  return createHash('sha256').update(`${HEAD_TYPE}\n${canonical({ type, count, head, ts })}`).digest('hex');
+}
+
+/** How many readable records the trail holds. Read once, when a trail written before records were numbered gets its first numbered record. */
+function countReadable() {
+  let n = 0;
+  for (const { entry } of eachEntry()) if (!entry.__invalid) n += 1;
+  return n;
+}
+
+/** Write the signed end receipt for the record just appended. Must be called with the audit lock held. */
+async function writeHead(entry) {
+  const receipt = { type: HEAD_TYPE, count: entry.seq, head: entry.hash, ts: entry.ts };
+  const signature = await signWithIdentity(headDigest(receipt));
+  if (signature) {
+    receipt.did = signature.did;
+    receipt.signer = signature.signer;
+    receipt.sig = signature.sig;
+    if (signature.pqSig) { receipt.pqSigner = signature.pqSigner; receipt.pqSig = signature.pqSig; }
+  }
+  writeJson(paths.auditHead(), receipt, 0o600);
+  return receipt;
+}
+
+/** The stored end receipt: the object, `null` when there is none, or `{ __invalid: true }` when the file cannot be read as one. */
+export function readHead(file = paths.auditHead()) {
+  if (!existsSync(file)) return null;
+  try {
+    const value = JSON.parse(readFileSync(file, 'utf8'));
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : { __invalid: true };
+  } catch { return { __invalid: true }; }
+}
+
+/** Problems with a receipt taken by itself (shape and signatures), or [] when it is sound. `signed` says whether it carries signatures. */
+async function receiptProblems(receipt) {
+  if (!receipt || receipt.__invalid) return { problems: ['it cannot be read'], signed: false };
+  if (receipt.type !== HEAD_TYPE) return { problems: [`it is not an ${HEAD_TYPE} receipt`], signed: false };
+  if (!validSeq(receipt.count) || typeof receipt.head !== 'string' || typeof receipt.ts !== 'string') return { problems: ['it is malformed'], signed: false };
+  const wrongType = ['did', 'signer', 'sig', 'pqSigner', 'pqSig'].find((k) => receipt[k] !== undefined && typeof receipt[k] !== 'string');
+  if (wrongType) return { problems: [`it is malformed (${wrongType} is not text)`], signed: false };
+  if (receipt.sig === undefined) {
+    return { problems: receipt.signer !== undefined || receipt.pqSig !== undefined || receipt.pqSigner !== undefined ? ['it names a signer but carries no Ed25519 signature'] : [], signed: false };
+  }
+  const problems = [];
+  const digest = headDigest(receipt);
+  if (typeof receipt.signer !== 'string' || !(await verifyIdentitySignature(digest, receipt.signer, receipt.sig).catch(() => false))) problems.push('its signature is invalid');
+  else if (receipt.pqSig !== undefined || receipt.pqSigner !== undefined) {
+    if (!receipt.pqSig || !receipt.pqSigner || !verifyPqSignature(digest, receipt.pqSigner, receipt.pqSig)) problems.push('its ML-DSA-65 signature is invalid');
+    else if (!didNamesKeys(receipt.did, receipt.signer, receipt.pqSigner)) problems.push('its signing keys are not the ones its DID names');
+  } else if (receipt.did && didNamesClassicalKey(receipt.did, receipt.signer) === false) problems.push('its Ed25519 signing key is not the one its DID names');
+  return { problems, signed: true };
+}
+
 /**
  * Append a decision record under the lock, signing its hash with the local
  * identity when one exists. Returns the stored entry. Rejects, leaving the
@@ -373,7 +444,10 @@ function appendWhole(file, text, io = {}) {
 export async function recordDecision(record, testIo = undefined) {
   return withLock(async () => {
     const last = lastRecord();
-    const entry = { v: 1, ts: new Date().toISOString(), ...bounded(record), prev: last.hash };
+    // Each record states its position, so the end receipt can say how many there are. A trail written
+    // before records were numbered is counted once, here, when it gets its first numbered record.
+    const seq = (validSeq(last.seq) ? last.seq : countReadable()) + 1;
+    const entry = { v: 1, ts: new Date().toISOString(), ...bounded(record), prev: last.hash, seq };
     const sigAlg = identitySigAlg();
     if (sigAlg === HYBRID_SIG_ALG || sigAlg === TRIPLE_SIG_ALG) entry.sigAlg = sigAlg;
     if (sigAlg === TRIPLE_SIG_ALG) {
@@ -400,6 +474,10 @@ export async function recordDecision(record, testIo = undefined) {
       if (signature.pq87Sig) entry.pq87Sig = signature.pq87Sig;
     }
     appendWhole(paths.audit(), JSON.stringify(entry), testIo);
+    // The record is stored. If its receipt cannot be written the caller is told, so a guard blocks the
+    // call; the trail is then one record ahead of its receipt, which the next append puts right.
+    try { await (testIo?.head ?? writeHead)(entry); }
+    catch (cause) { throw new AuditAppendError(`the record was written but its end receipt could not be (${cause.code ?? cause.message})`, { cause, rolledBack: false }); }
     return entry;
   });
 }
@@ -414,7 +492,7 @@ export async function recordDecision(record, testIo = undefined) {
  *   under the key with this fingerprint (SHA-256 of the public key, base64url).
  *   This is the only check here that does not rest on Ed25519 and ML-DSA-65.
  */
-export async function verifyAudit({ requirePq = false, expectDid = null, requireMlDsa87 = false, expectMlDsa87 = null, blockBytes } = {}) {
+export async function verifyAudit({ requirePq = false, expectDid = null, requireMlDsa87 = false, expectMlDsa87 = null, witness = undefined, blockBytes } = {}) {
   if (expectMlDsa87 !== null && !FINGERPRINT_PATTERN.test(String(expectMlDsa87))) throw new Error(`--expect-ml-dsa-87 needs an ${ML_DSA_87} key fingerprint (43 base64url characters, as atp identity prints it)`);
   const problems = [];
   let total = 0;
@@ -437,10 +515,21 @@ export async function verifyAudit({ requirePq = false, expectDid = null, require
   // therefore expects that signature on every record, as --require-pq does: without this, someone
   // holding only the Ed25519 key could rewrite the whole trail as classical-only records under it.
   const requirePqForDid = requirePq || (expectDid !== null && namesPqKey(expectDid));
+  // The end of the trail. `receipts` are the stored end receipt and, when given, one kept elsewhere
+  // (a witness). Each names a record by position; that record is noted as the trail is read.
+  let readable = 0;
+  let seqStarted = false;
+  let prevSeq = 0;
+  let lastKeys = null; // signing keys of the last readable record
+  const stored = readHead();
+  const receipts = [['the end receipt', stored], ...(witness === undefined ? [] : [['the witnessed receipt', witness]])];
+  const named = new Map(); // position -> { hash, signer, pqSigner } of the record a receipt names
+  const wanted = new Set(receipts.map(([, r]) => (r && validSeq(r.count) ? r.count : null)).filter((n) => n !== null));
   for (const { line, entry } of eachEntry(blockBytes)) {
     total += 1;
     // An unreadable line is reported and skipped; the next record must still chain to the last readable one.
     if (entry.__invalid) { invalid += 1; allService = false; problems.push(`line ${line}: ${entry.__reason ?? 'not valid JSON'}`); continue; }
+    readable += 1;
     // Fields the checks below read as text must be text. A record that says otherwise is reported and skipped,
     // so one malformed line can never stop the rest of the trail being checked.
     const wrongType = ['hash', 'prev', 'sig', 'signer', 'pqSig', 'pqSigner', 'did', 'sigAlg'].find((k) => entry[k] !== undefined && typeof entry[k] !== 'string');
@@ -516,11 +605,63 @@ export async function verifyAudit({ requirePq = false, expectDid = null, require
       problems.push(`line ${line}: no ${ML_DSA_87} signature`);
     }
     if (expectMlDsa87 && pq87Fingerprint !== null && pq87Fingerprint !== expectMlDsa87) problems.push(`line ${line}: signed with ${ML_DSA_87} key ${pq87Fingerprint}, expected ${expectMlDsa87}`);
+    if (entry.seq !== undefined) {
+      if (!validSeq(entry.seq)) problems.push(`line ${line}: its position number is not a whole number`);
+      else if (seqStarted && entry.seq !== prevSeq + 1) problems.push(`line ${line}: position ${entry.seq} does not follow ${prevSeq} (records are missing or out of order)`);
+      else if (!seqStarted && entry.seq !== readable) problems.push(`line ${line}: says it is record ${entry.seq}, but it is record ${readable} of this trail`);
+      if (validSeq(entry.seq)) { seqStarted = true; prevSeq = entry.seq; if (wanted.has(entry.seq)) named.set(entry.seq, { hash: entry.hash, signer: entry.signer, pqSigner: entry.pqSigner }); }
+    } else if (seqStarted) {
+      problems.push(`line ${line}: no position number after records had started carrying one`);
+    }
+    lastKeys = { signer: entry.signer, pqSigner: entry.pqSigner };
     if (entry.kind === 'outcome') outcomes += 1;
     prev = entry.hash;
   }
+  const lastSeq = seqStarted ? prevSeq : 0;
+  const head = { status: 'none', count: null, signed: false, behind: 0 };
+  for (const [label, receipt] of receipts) {
+    const isStored = label === 'the end receipt';
+    if (receipt === null) {
+      // No stored receipt. A trail whose records are numbered was written by a version that keeps one.
+      if (seqStarted) { head.status = 'missing'; problems.push('the trail has no end receipt (audit.head.json), though its records are numbered: records may have been removed from the end and the receipt with them'); }
+      continue;
+    }
+    const own = await receiptProblems(receipt);
+    if (own.problems.length) {
+      if (isStored) head.status = 'invalid';
+      problems.push(...own.problems.map((problem) => `${label} cannot be relied on: ${problem}`));
+      continue;
+    }
+    if (isStored) { head.count = receipt.count; head.signed = own.signed; }
+    if (expectDid && receipt.did !== expectDid) problems.push(`${label} was signed by ${receipt.did ?? 'no one'}, expected ${expectDid}`);
+    const record = named.get(receipt.count);
+    // Tie the receipt to the trail's own signer: the record it names, or, when that record is gone, the last one left.
+    const keys = record ?? lastKeys;
+    if (keys && (keys.signer !== receipt.signer || keys.pqSigner !== receipt.pqSigner)) {
+      if (isStored) head.status = 'invalid';
+      problems.push(`${label} cannot be relied on: it was not signed with the keys that signed ${record ? 'the record it names' : 'this trail'}`);
+      continue;
+    }
+    if (receipt.count > lastSeq) {
+      if (isStored) head.status = 'ahead';
+      const gone = receipt.count - lastSeq;
+      problems.push(`${label} says the trail has ${receipt.count} records, but it ends at ${seqStarted ? `record ${lastSeq}` : total ? 'a record with no position number' : 'nothing'}: ${seqStarted ? `${gone} record${gone === 1 ? ' is' : 's are'}` : 'records are'} missing from the end`);
+      continue;
+    }
+    if (!record || record.hash !== receipt.head) {
+      if (isStored) head.status = 'mismatch';
+      problems.push(`${label} does not match record ${receipt.count} of this trail`);
+      continue;
+    }
+    if (!isStored) continue; // a witnessed receipt is usually older than the trail; that is what it is for
+    head.behind = lastSeq - receipt.count;
+    // One behind is what a crash between writing a record and its receipt leaves; the next append repairs it.
+    if (head.behind > 1) { head.status = 'behind'; problems.push(`the end receipt is ${head.behind} records behind the trail: receipts have not been written for the most recent records`); }
+    else head.status = 'matches';
+  }
   return {
     ok: problems.length === 0,
+    head,
     entries: total,
     decisions: total - outcomes - invalid,
     outcomes,
