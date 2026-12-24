@@ -5,6 +5,26 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Security (ATP CLI and Shield, not released)
+- **Behaviour change: web fetches to hosts you haven't listed now ask first.**
+  `safe-default`, `enterprise-locked` and `openclaw-sandbox` say external
+  traffic needs approval, but the Claude Code guard deferred every `WebFetch`
+  without looking at its address, including in modes that never prompt. An
+  unlisted host now asks, or is denied where nobody can be asked. List hosts
+  under `destinations` in `~/.atp/settings.json`; a project cannot add any.
+  `dev-mode` and `WebSearch` are unchanged. `atp guard hook agent` receives no
+  address and is not covered.
+
+### Security (hermes-hook, not released)
+- **Breaking: a `network` or `messaging` tool must say where it may send.**
+  Before this change a tool mapped to either category could send to any address
+  once the profile allowed the category, although the profiles describe
+  external traffic as restricted. A mapping without `destinations` or
+  `fixedDestination` is now a configuration error, which blocks every call.
+  Every destination in a call is checked, and an approval is remembered for the
+  destination it was given for. Configurations that map no such tool are
+  unaffected.
+
 ### Fixed (independent review of Shield-1 before 0.4.0, 2026-12-20, not released)
 - **`atp service install` no longer follows links in paths the service
   account owns.** The installer runs as an administrator, but the service home
