@@ -20,7 +20,7 @@ python3 tools/adoption/snapshot.py --output /tmp/atp-adoption.json --report /tmp
 - `--repo` flags a version that is in this repository but was never published.
 - `--github` counts issues and pull requests from people outside the project. Set `GITHUB_TOKEN` to a token with push access to include visitor counts; without it they read as unavailable, never as zero.
 
-Alerts compare whole weeks, so one busy day does not raise one: crossing 1,000, 2,500, 5,000 or 10,000 requests, four weeks in a row above a level, a change of more than 25% and at least 200 requests, a package that doubled to 300 or more, a halved quiet-day median for the SDK, an unpublished version, and an ATP dependency npm can't supply. Each weekly alert says how much of the week fell on release dates.
+Alerts compare weekly totals, so one very busy day can raise one. Check how much of the week fell on release dates before calling it growth. Alerts cover crossing 1,000, 2,500, 5,000 or 10,000 requests, four weeks in a row above a level, a change of more than 25% and at least 200 requests, a package that doubled to 300 or more, a halved quiet-day median for the SDK, an unpublished version, and an ATP dependency npm can't supply. Each weekly alert says how much of the week fell on release dates.
 
 Omit --end to use yesterday UTC. Archive each JSON snapshot with its retrieval timestamp in the existing reporting process; do not create a second scheduled reporting job. It contains original daily observations and source URLs, published release dates, and current/prior 7/30-day summaries for each package. Failed sources or missing dates fail the run; they never become zero downloads.
 

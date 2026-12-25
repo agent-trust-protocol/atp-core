@@ -16,17 +16,19 @@ AI agents move between tools, organizations, and protocols. ATP is an open effor
 No account, model API key, or hosted ATP service is needed. Use **Node.js 20 or 24** and npm for this walkthrough:
 
 ```bash
-git clone https://github.com/agent-trust-protocol/atp-core.git
-cd atp-core/examples/action-boundary
-npm ci --ignore-scripts
+git clone https://github.com/agent-trust-protocol/atp-core.git &&
+cd atp-core/examples/action-boundary &&
+npm ci --ignore-scripts &&
 npm start
 ```
+
+Already have an `atp-core` folder here? Git stops before anything else runs. Add another folder name after the address, and use that name in the next line too.
 
 ![Animated walkthrough: a fixed read runs, a shell callback stays blocked, and a completed session denies the next read.](docs/launch/action-boundary.gif)
 
 Only the first callback runs. [Read the full walkthrough and text transcript](examples/action-boundary/README.md), or [try the Hermes hook walkthrough](examples/hermes-hook/README.md#reproduce-the-hook-decisions). This demo checks action category and session state; session completion is not mandate revocation.
 
-**Want the longer version?** The [first action example](examples/first-action/README.md) gives an agent its own identity, asks ATP before three actions and checks the signed record. It takes about two minutes.
+**Want the longer version?** The [first action example](examples/first-action/README.md) gives an agent its own identity, asks ATP before three actions and checks the signed record. It takes about two minutes. New to ATP and willing to tell us where it breaks? Follow the [tester guide](docs/adoption/tester-guide.md).
 
 ## Protect one tool in Hermes
 

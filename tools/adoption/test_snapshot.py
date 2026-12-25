@@ -9,8 +9,7 @@ import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from unittest import mock
 
-import snapshot
-from snapshot import alerts_for, combine, dependency_problems, merge_history, summarize, version_key, windows_for
+from snapshot import alerts_for, combine, dependency_problems, fetch, main, merge_history, summarize, version_key, windows_for
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HISTORY = os.path.join(HERE, '..', '..', 'docs', 'adoption', 'npm-history.csv')
@@ -108,7 +107,8 @@ class EndToEndTests(unittest.TestCase):
                 path = unquote(self.path)
                 name = path.split('/', 4)[4] if path.startswith('/downloads/') else path[1:]
                 if name == broken:
-                    return self.send_error(500)
+                    self.send_error(500)
+                    return
                 if path.startswith('/downloads/range/'):
                     start, last = path.split('/')[3].split(':')
                     body = dict(package=name, downloads=[dict(day=r['day'], downloads=int(r['downloads'])) for r in history if r['package'] == name and start <= r['day'] <= last])
@@ -123,9 +123,9 @@ class EndToEndTests(unittest.TestCase):
         return f'http://127.0.0.1:{server.server_port}'
 
     def run_main(self, base, *extra):
-        with mock.patch.object(snapshot, 'API', base), mock.patch.object(snapshot, 'REGISTRY', base), \
+        with mock.patch('snapshot.API', base), mock.patch('snapshot.REGISTRY', base), \
              mock.patch.object(sys, 'argv', ['snapshot.py', '--end', '2026-12-24', *extra]), mock.patch('builtins.print'):
-            snapshot.main()
+            main()
 
     def test_live_path_matches_the_official_weekly_totals(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -139,11 +139,18 @@ class EndToEndTests(unittest.TestCase):
                                     '@atpdeveloper/atp-cli': 1174, 'atp-hermes-hook': 416, '@atpdevelopment/openclaw-atp': 12})
             self.assertEqual(report['combined']['windows']['current_7d']['total'], 3008)
             with open(hist) as source, open(HISTORY) as saved:
-                self.assertEqual(source.read(), saved.read())
+                # The saved history grows every day, so compare only the 60 days this run asked for.
+                requested = [row for row in csv.DictReader(saved) if '2026-10-26' <= row['day'] <= '2026-12-24']
+                self.assertEqual(list(csv.DictReader(source)), requested)
             with open(md) as source:
                 text = source.read()
             for needed in ('3,008 package requests', 'not people, installs or projects', 'Collected ', 'Sources:', '## Alerts'):
                 self.assertIn(needed, text)
+
+    def test_only_web_addresses_are_read(self):
+        for url in ('file:///etc/hostname', 'http://example.com/', 'http://127.0.0.1.example.com/'):
+            with self.assertRaises(ValueError):
+                fetch(url)
 
     def test_a_failed_source_writes_nothing(self):
         with tempfile.TemporaryDirectory() as folder:

@@ -3,11 +3,13 @@
 One small agent that shows the whole local path with the **published npm packages**. It takes about two minutes and needs Node.js 20 or newer. No account, model API key or ATP service is needed.
 
 ```bash
-git clone https://github.com/agent-trust-protocol/atp-core.git
-cd atp-core/examples/first-action
-npm install
+git clone https://github.com/agent-trust-protocol/atp-core.git &&
+cd atp-core/examples/first-action &&
+npm install &&
 npm start
 ```
+
+Already have an `atp-core` folder here? Git stops before anything else runs. Add another folder name after the address, and use that name in the next line too.
 
 Expect six lines that start with `PASS`:
 
