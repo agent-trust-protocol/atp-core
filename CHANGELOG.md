@@ -5,7 +5,34 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
-### Security (ATP CLI and Shield, not released)
+### Added (@atpdeveloper/atp-cli 0.7.0)
+- **Records cut off the end of the audit trail are now reported.** Every record carries its position
+  (`seq`), and after every record the CLI writes a signed end receipt, `~/.atp/audit.head.json`: the
+  record count and the last record's hash. `atp audit verify` fails when the trail is shorter than its
+  receipt, when a numbered trail has no receipt, or when the receipt was edited or signed with other
+  keys. `atp audit head` prints the receipt, and `atp audit verify --witness <file>` checks the trail
+  against a copy kept elsewhere.
+- **What this does not do.** A receipt on the same machine does not show an older trail restored
+  together with its older receipt, or a cut back to before numbering began with the receipt deleted.
+  Those need a receipt kept elsewhere; `--witness` is the manual form of that. Sending receipts to an
+  outside witness automatically is designed in `packages/cli/SPEC-AUDIT-HEAD.md` and not built.
+- Trails from earlier versions keep verifying and report `end receipt: none` until their next record.
+
+### Fixed (@atpdeveloper/atp-cli 0.6.2)
+- **Subagents can report back under the Claude Code guard.** `SubagentHandback`, the call a subagent
+  uses to hand its final report to the agent that started it, was not classified, so `safe-default`
+  denied it as an unknown action and the parent never learned what its subagent had done. It is now a
+  session tool, like `Agent` and `Task`. The subagent's own tool calls are decided exactly as before.
+- **`atp doctor` names tools decided as unknown.** It reads the audit trail and lists each Claude Code
+  tool this CLI does not classify, with a count, so a new tool shows up as a warning instead of as
+  unexplained denials (#332). MCP tools are listed separately, since they are the user's to class.
+
+### Changed (@atpdeveloper/atp-cli 0.6.1)
+- The CLI now depends on `atp-hermes-hook` `^0.3.0`, so `atp guard hook hermes` enforces declared
+  destinations for network and messaging tools. Setup commands in the hook README and the
+  first-success guide point at 0.3.0 instead of 0.2.1.
+
+### Security (@atpdeveloper/atp-cli 0.6.0)
 - **Behaviour change: web fetches to hosts you haven't listed now ask first.**
   `safe-default`, `enterprise-locked` and `openclaw-sandbox` say external
   traffic needs approval, but the Claude Code guard deferred every `WebFetch`
@@ -15,7 +42,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   `dev-mode` and `WebSearch` are unchanged. `atp guard hook agent` receives no
   address and is not covered.
 
-### Security (hermes-hook, not released)
+### Security (atp-hermes-hook 0.3.0)
 - **Breaking: a `network` or `messaging` tool must say where it may send.**
   Before this change a tool mapped to either category could send to any address
   once the profile allowed the category, although the profiles describe

@@ -47,6 +47,9 @@ export const CLAUDE_TOOLS = Object.freeze({
     'TodoWrite', 'TaskCreate', 'TaskGet', 'TaskList', 'TaskUpdate', 'TaskStop', 'TaskOutput', 'BashOutput', 'KillShell',
     'ToolSearch', 'AskUserQuestion', 'EnterPlanMode', 'ExitPlanMode', 'Agent', 'Task', 'Skill',
     'ListAgents', 'ListPlugins', 'ListSkills', 'SearchPlugins', 'SearchSkills',
+    // A subagent's one final report to the agent that started it. It moves text inside the session and
+    // reaches nothing outside; every tool call the subagent made to produce it was hooked on its own.
+    'SubagentHandback',
   ].map((name) => [name, { category: 'session' }])),
 });
 

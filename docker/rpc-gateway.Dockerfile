@@ -1,37 +1,39 @@
-FROM node:24-alpine AS base
+# Each package installs from its own lockfile; the repository has no npm workspaces.
+FROM node:24-alpine AS build
 WORKDIR /app
 
-# Install build dependencies
-RUN apk add --no-cache python3 make g++
+RUN apk add --no-cache python3 python3-dev py3-setuptools make g++
 
-# Copy package files
-COPY package.json package-lock.json lerna.json ./
-COPY packages/shared/package.json ./packages/shared/
-COPY packages/rpc-gateway/package.json ./packages/rpc-gateway/
-
-# Install all dependencies (including dev for building)
-RUN npm install
-
-# Copy source code
+COPY tsconfig.base.json tsconfig.json ./
+COPY packages/did-atp ./packages/did-atp
 COPY packages/shared ./packages/shared
 COPY packages/rpc-gateway ./packages/rpc-gateway
-COPY tsconfig.json ./
 
-# Build the application
-RUN npm run build --workspace=@atp/shared
-RUN npm run build --workspace=@atp/rpc-gateway
+RUN rm -rf packages/did-atp/dist packages/did-atp/node_modules packages/shared/dist packages/shared/node_modules packages/rpc-gateway/dist packages/rpc-gateway/node_modules && find packages -name "*.tsbuildinfo" -not -path "*/node_modules/*" -delete
+RUN cd packages/did-atp && npm ci --no-audit --no-fund && npm run build
+RUN cd packages/shared && npm ci --no-audit --no-fund && npm run build
+RUN cd packages/rpc-gateway && npm ci --no-audit --no-fund && npm run build
+RUN test -f packages/rpc-gateway/dist/index.js
+RUN (cd packages/rpc-gateway && npm prune --omit=dev --no-audit --no-fund) \
+ && (cd packages/shared && npm prune --omit=dev --no-audit --no-fund) \
+ && (cd packages/did-atp && npm prune --omit=dev --no-audit --no-fund)
 
-# Production stage
 FROM node:24-alpine AS production
 WORKDIR /app
+RUN apk add --no-cache curl
 
-# Copy built application
-COPY --from=base /app/packages/rpc-gateway/dist ./dist
-COPY --from=base /app/packages/rpc-gateway/package.json ./
-COPY --from=base /app/node_modules ./node_modules
+COPY --from=build /app/packages/did-atp/package.json ./packages/did-atp/package.json
+COPY --from=build /app/packages/did-atp/dist ./packages/did-atp/dist
+COPY --from=build /app/packages/did-atp/node_modules ./packages/did-atp/node_modules
+COPY --from=build /app/packages/shared/package.json ./packages/shared/package.json
+COPY --from=build /app/packages/shared/dist ./packages/shared/dist
+COPY --from=build /app/packages/shared/node_modules ./packages/shared/node_modules
+COPY --from=build /app/packages/rpc-gateway/package.json ./packages/rpc-gateway/package.json
+COPY --from=build /app/packages/rpc-gateway/dist ./packages/rpc-gateway/dist
+COPY --from=build /app/packages/rpc-gateway/node_modules ./packages/rpc-gateway/node_modules
 
+RUN mkdir -p /data && chown -R node:node /data
 USER node
-
+WORKDIR /app/packages/rpc-gateway
 EXPOSE 3000 8081
-
 CMD ["node", "dist/index.js"]
