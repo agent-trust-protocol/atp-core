@@ -26,6 +26,8 @@ npm start
 
 Only the first callback runs. [Read the full walkthrough and text transcript](examples/action-boundary/README.md), or [try the Hermes hook walkthrough](examples/hermes-hook/README.md#reproduce-the-hook-decisions). This demo checks action category and session state; session completion is not mandate revocation.
 
+**Want the longer version?** The [first action example](examples/first-action/README.md) gives an agent its own identity, asks ATP before three actions and checks the signed record. It takes about two minutes.
+
 ## Protect one tool in Hermes
 
 Already using Hermes Agent? [Start with the Hermes walkthrough](examples/hermes-hook/README.md): allow a read of one fixed file and block terminal, write and patch calls. The hook checks the action before Hermes dispatches the matched tool. To use your own profile, directories and approval mode, install the configurable [`atp-hermes-hook`](packages/hermes-hook/README.md) package.
@@ -63,6 +65,7 @@ Starting a project? Use `create-atp-agent`. Adding ATP to an existing Node.js pr
 | [`atp-profiles`](packages/atp-profiles/README.md) | Built-in and custom security profiles with a dependency-free evaluator | `npm install atp-profiles` |
 | [`atp-profiles` (Python)](packages/atp-profiles-python/README.md) | Evaluate the same profiles from a Python tool hook or adapter | `pip install atp-profiles` |
 | [`agent-trust-protocol` (Python)](packages/agent-trust-protocol-python/README.md) | Install the available ATP Python packages together; currently includes Profiles | `pip install agent-trust-protocol` |
+| [`atp-did` (Python, experimental)](packages/did-atp-python/README.md) | Build and check `did:atp` identifiers from Python | `pip install atp-did` |
 | [`@atpdeveloper/atp-cli`](packages/cli/README.md) | `atp` in your terminal: guard Claude Code and Hermes tool calls with ATP profiles, a local did:atp identity and an audit log that can be signed | `npm install -g @atpdeveloper/atp-cli` |
 | [`atp-hermes-hook`](packages/hermes-hook/README.md) | Enforce an ATP profile and a path scope at Hermes Agent's `pre_tool_call` boundary | `npm install atp-hermes-hook` |
 
@@ -149,7 +152,7 @@ cd my-agent
 npm start
 ```
 
-Expect a local `did:atp:...` identifier and `Standalone: true`. The published starter (1.7.0) installs **SDK 6**; the identifier is new on every run until you persist keys. Upgrading an older scaffolded app from SDK 5? Follow the [migration guide](packages/sdk/docs/MIGRATION.md). Omit `--no-dashboard` to open the optional configuration UI, which writes metadata for your app to use. See the [CLI guide](packages/create-atp-agent/README.md) for terminal-only and existing-project flows.
+Expect a local `did:atp:...` identifier and `Standalone: true`. The starter installs **SDK 6**. The identifier is saved in `.atp/identity.json`, so it stays the same on every run. Starter 1.7.0 and earlier made a new one each time. Upgrading an older scaffolded app from SDK 5? Follow the [migration guide](packages/sdk/docs/MIGRATION.md). Omit `--no-dashboard` to open the optional configuration UI, which writes metadata for your app to use. See the [CLI guide](packages/create-atp-agent/README.md) for terminal-only and existing-project flows.
 
 ## Explore and test
 

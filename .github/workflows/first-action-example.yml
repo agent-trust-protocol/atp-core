@@ -1,0 +1,37 @@
+name: First action example and adoption tools
+on:
+  pull_request:
+    paths:
+      - 'examples/first-action/**'
+      - 'tools/adoption/**'
+      - 'docs/adoption/npm-history.csv'
+      - '.github/workflows/first-action-example.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'examples/first-action/**'
+      - 'tools/adoption/**'
+      - 'docs/adoption/npm-history.csv'
+      - '.github/workflows/first-action-example.yml'
+permissions:
+  contents: read
+jobs:
+  first-action:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: ['20', '24']
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm ci --ignore-scripts
+        working-directory: examples/first-action
+      - run: npm start && npm test
+        working-directory: examples/first-action
+  adoption-tools:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: python3 -m unittest discover -s tools/adoption -p 'test_*.py'
