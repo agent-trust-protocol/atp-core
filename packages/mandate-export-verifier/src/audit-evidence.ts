@@ -19,6 +19,7 @@ import {
   hasExactly,
   HEX64,
   hex,
+  isCanonicalizable,
   ISO_MS,
   isObj,
   isStr,
@@ -96,6 +97,10 @@ export function verifyAuditEvidenceExport(input: unknown, options: AuditEvidence
   const fail = (code: string, detail: string) => failures.push({ code, detail });
   const reject = (): AuditEvidenceResult => ({ verdict: 'REJECT', failures });
 
+  if (!isCanonicalizable(input)) {
+    fail('bundle_shape', 'The bundle holds a value canonical JSON cannot represent.');
+    return reject();
+  }
   const coverage = isObj(input) ? input['coverage'] : undefined;
   const st = isObj(coverage) ? coverage['statement'] : undefined;
   if (
@@ -166,6 +171,7 @@ export function verifyAuditEvidenceExport(input: unknown, options: AuditEvidence
       !isStr(s['batchId']) || roots.has(s['batchId']) ||
       !isSeq(s['fromSeq']) || !isSeq(s['toSeq']) || s['leafCount'] !== s['toSeq'] - s['fromSeq'] + 1 ||
       !isHex64(s['merkleRoot']) || !isStr(s['anchorDriver']) ||
+      !(s['anchorRef'] === null || isStr(s['anchorRef'])) || !isTime(s['anchoredAt']) || !isTime(s['signedAt']) ||
       attested(s, b['algorithm'], b['signature']) !== true
     ) {
       fail('batch_root', `Batch root ${isObj(s) ? String(s['batchId']) : ''} is malformed, repeated, for another workspace, or not signed by a pinned key.`);

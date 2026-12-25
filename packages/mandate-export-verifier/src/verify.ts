@@ -97,6 +97,19 @@ export function b64urlDecode(s: string): Uint8Array | undefined {
 export const hex = (bytes: Uint8Array): string => Buffer.from(bytes).toString('hex');
 export const utf8 = (s: string): Uint8Array => new TextEncoder().encode(s);
 export const jcs = (v: unknown): Uint8Array => utf8(jcsCanonicalize(v));
+/**
+ * False when canonical JSON cannot represent the value: a number such as 1e400, which JSON.parse
+ * reads as Infinity, or nesting too deep to walk. Checked once, before anything is hashed, so a
+ * hostile bundle is a rejection and never an exception.
+ */
+export function isCanonicalizable(v: unknown): boolean {
+  try {
+    jcsCanonicalize(v);
+    return true;
+  } catch {
+    return false;
+  }
+}
 const digestOf = (bytes: Uint8Array): string => `sha256:${hex(sha256(bytes))}`;
 
 export function verifySig(alg: unknown, publicKey: Uint8Array, message: Uint8Array, signatureB64: unknown): boolean {
@@ -128,6 +141,10 @@ export function verifyMandateAuthorityExport(input: unknown, options: VerifyOpti
   }
   const reported: { mandateId: string; status: string; observedAt: string }[] = [];
 
+  if (!isCanonicalizable(input)) {
+    fail('bundle_shape', 'The bundle holds a value canonical JSON cannot represent.');
+    return reject();
+  }
   if (
     !isObj(input) ||
     input['type'] !== MANDATE_AUTHORITY_EXPORT_TYPE ||

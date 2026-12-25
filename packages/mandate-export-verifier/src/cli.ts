@@ -22,7 +22,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { AUDIT_EVIDENCE_EXPORT_TYPE, verifyAuditEvidenceExport } from './audit-evidence.js';
-import { isObj, type PinnedKey, verifyMandateAuthorityExport } from './verify.js';
+import { isObj, isStr, type PinnedKey, verifyMandateAuthorityExport } from './verify.js';
 
 function arg(name: string): string | undefined {
   const i = process.argv.indexOf(name);
@@ -61,7 +61,13 @@ function main(): number {
   let keys: PinnedKey[];
   try {
     bundle = JSON.parse(readFileSync(bundlePath, 'utf8'));
-    keys = keyPaths.map((path) => JSON.parse(readFileSync(path as string, 'utf8')) as PinnedKey);
+    keys = keyPaths.map((path) => {
+      const key: unknown = JSON.parse(readFileSync(path as string, 'utf8'));
+      if (!isObj(key) || !['id', 'algorithm', 'publicKey'].every((k) => isStr(key[k]))) {
+        throw new Error(`${path} is not a pinned key: {"id","algorithm","publicKey"}`);
+      }
+      return key as unknown as PinnedKey;
+    });
   } catch (error) {
     process.stderr.write(`cannot read input: ${error instanceof Error ? error.message : String(error)}\n`);
     return 2;
