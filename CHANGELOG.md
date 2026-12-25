@@ -5,6 +5,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Security (protocol-integrations, unpublished)
+- **AGP and ACP no longer claim protection they do not have.** The "quantum-safe signature" in both
+  wrappers was a hash checked against the sender's public DID, so anyone could produce one for any
+  agent. AGP payload "encryption" used a key derived from that same DID (#330). Both are removed.
+  Turning on `enforceAuthentication`, `requireEncryption`, `quantumSafeEnabled` or
+  `requireQuantumSafeSignatures`, or leaving one unset, now stops the wrapper from starting. Messages
+  are no longer labelled encrypted, authenticated, verified or quantum-safe. Nothing in this
+  repository starts these two gateways, and the package was never published.
+
 ### Added (@atpdeveloper/atp-cli 0.7.0)
 - **Records cut off the end of the audit trail are now reported.** Every record carries its position
   (`seq`), and after every record the CLI writes a signed end receipt, `~/.atp/audit.head.json`: the

@@ -1,6 +1,6 @@
 /**
  * ACP Server
- * Production-ready IBM Agent Communication Protocol server with ATP security
+ * EXPERIMENTAL Agent Communication Protocol server. Messages are not authenticated or encrypted.
  */
 
 import { EventEmitter } from 'events';
