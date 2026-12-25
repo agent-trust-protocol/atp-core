@@ -24,7 +24,7 @@ export const MANDATE_ROOT_DOMAIN = 'atp.mandate-grant.v0.2';
 export const MANDATE_DELEGATION_DOMAIN = 'atp.mandate-delegation.experimental.v0.1';
 
 export type Algorithm = 'ML-DSA-65' | 'ML-DSA-87';
-const SCHEMES = {
+export const SCHEMES = {
   'ML-DSA-65': { scheme: ml_dsa65, publicKey: 1952, signature: 3309 },
   'ML-DSA-87': { scheme: ml_dsa87, publicKey: 2592, signature: 4627 },
 } as const;
@@ -80,26 +80,39 @@ export interface VerifyResult {
   };
 }
 
-type Obj = Record<string, unknown>;
-const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
-const isStr = (v: unknown): v is string => typeof v === 'string';
+export type Obj = Record<string, unknown>;
+export const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
+export const isStr = (v: unknown): v is string => typeof v === 'string';
 const isAlg = (v: unknown): v is Algorithm => v === 'ML-DSA-65' || v === 'ML-DSA-87';
 const B64URL = /^[A-Za-z0-9_-]+$/;
-const HEX64 = /^[a-f0-9]{64}$/;
+export const HEX64 = /^[a-f0-9]{64}$/;
 const DIGEST = /^sha256:[a-f0-9]{64}$/;
-const ISO_MS = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+export const ISO_MS = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
-function b64urlDecode(s: string): Uint8Array | undefined {
+export function b64urlDecode(s: string): Uint8Array | undefined {
   if (!B64URL.test(s)) return undefined;
   const bytes = Uint8Array.from(Buffer.from(s, 'base64url'));
   return Buffer.from(bytes).toString('base64url') === s ? bytes : undefined;
 }
-const hex = (bytes: Uint8Array): string => Buffer.from(bytes).toString('hex');
-const utf8 = (s: string): Uint8Array => new TextEncoder().encode(s);
-const jcs = (v: unknown): Uint8Array => utf8(jcsCanonicalize(v));
+export const hex = (bytes: Uint8Array): string => Buffer.from(bytes).toString('hex');
+export const utf8 = (s: string): Uint8Array => new TextEncoder().encode(s);
+export const jcs = (v: unknown): Uint8Array => utf8(jcsCanonicalize(v));
+/**
+ * False when canonical JSON cannot represent the value: a number such as 1e400, which JSON.parse
+ * reads as Infinity, or nesting too deep to walk. Checked once, before anything is hashed, so a
+ * hostile bundle is a rejection and never an exception.
+ */
+export function isCanonicalizable(v: unknown): boolean {
+  try {
+    jcsCanonicalize(v);
+    return true;
+  } catch {
+    return false;
+  }
+}
 const digestOf = (bytes: Uint8Array): string => `sha256:${hex(sha256(bytes))}`;
 
-function verifySig(alg: unknown, publicKey: Uint8Array, message: Uint8Array, signatureB64: unknown): boolean {
+export function verifySig(alg: unknown, publicKey: Uint8Array, message: Uint8Array, signatureB64: unknown): boolean {
   if (!isAlg(alg) || !isStr(signatureB64)) return false;
   const p = SCHEMES[alg];
   const sig = b64urlDecode(signatureB64);
@@ -112,7 +125,7 @@ function verifySig(alg: unknown, publicKey: Uint8Array, message: Uint8Array, sig
 }
 
 /** Exactly these members, nothing more, nothing missing. */
-function hasExactly(o: Obj, keys: readonly string[]): boolean {
+export function hasExactly(o: Obj, keys: readonly string[]): boolean {
   const own = Object.keys(o);
   return own.length === keys.length && keys.every((k) => Object.prototype.hasOwnProperty.call(o, k));
 }
@@ -128,6 +141,10 @@ export function verifyMandateAuthorityExport(input: unknown, options: VerifyOpti
   }
   const reported: { mandateId: string; status: string; observedAt: string }[] = [];
 
+  if (!isCanonicalizable(input)) {
+    fail('bundle_shape', 'The bundle holds a value canonical JSON cannot represent.');
+    return reject();
+  }
   if (
     !isObj(input) ||
     input['type'] !== MANDATE_AUTHORITY_EXPORT_TYPE ||
