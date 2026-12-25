@@ -51,7 +51,7 @@ const good = (id) => ({ kind: 'decision', decision: 'allow', tool: 'Read', toolU
 
 // ---- I05, I06, I10/I11/I14: the installer (P4, A2, P3) ----------------------------------------
 
-test('KILL-I05: the installer plan refuses a Node binary a non-administrator can change', () => {
+test('KILL-I05: the installer plan refuses a Node binary a non-administrator can change', { skip: process.platform !== 'linux' && 'Linux only' }, () => {
   const dir = tmp();
   try {
     const node = join(dir, 'node');

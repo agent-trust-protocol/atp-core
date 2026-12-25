@@ -3,6 +3,7 @@ import { DIDJWTService, DIDJWTPayload } from './did-jwt.js';
 import { MTLSService, ClientCertificate } from './mtls.js';
 import { IncomingMessage } from 'http';
 import { nonceService, verifySignatureCompat } from '@atp/shared';
+import { IDENTITY_URL } from './endpoints.js';
 
 export interface AuthContext {
   did?: string;
@@ -144,7 +145,7 @@ export class AuthService {
   private async resolveDID(did: string): Promise<any> {
     try {
       // Call identity service to resolve DID
-      const response = await fetch(`http://localhost:3001/identity/${encodeURIComponent(did)}`);
+      const response = await fetch(`${IDENTITY_URL}/identity/${encodeURIComponent(did)}`);
       if (!response.ok) {
         return null;
       }

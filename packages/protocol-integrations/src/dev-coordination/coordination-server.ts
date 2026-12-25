@@ -58,7 +58,7 @@ app.post('/agents/register', async (req, res) => {
         startupScript: coordination.generateAgentStartupScript(agentId)
       }
     });
-  } catch (error) {
+  } catch (error: any) {
     res.status(500).json({
       success: false,
       error: error.message
@@ -75,7 +75,7 @@ app.delete('/agents/:agentId', async (req, res) => {
       success: true,
       message: `Agent ${agentId} unregistered successfully`
     });
-  } catch (error) {
+  } catch (error: any) {
     res.status(500).json({
       success: false,
       error: error.message
@@ -120,7 +120,7 @@ app.get('/workspaces/:agentId', (req, res) => {
       success: true,
       data: workspace
     });
-  } catch (error) {
+  } catch (error: any) {
     res.status(500).json({
       success: false,
       error: error.message
@@ -248,7 +248,7 @@ app.get('/workflow/agents/:agentId/startup-script', (req, res) => {
     
     res.setHeader('Content-Type', 'text/plain');
     res.send(script);
-  } catch (error) {
+  } catch (error: any) {
     res.status(500).json({
       success: false,
       error: error.message
@@ -275,7 +275,7 @@ app.get('/workflow/dependencies/:agentId', (req, res) => {
         }
       }
     });
-  } catch (error) {
+  } catch (error: any) {
     res.status(500).json({
       success: false,
       error: error.message
@@ -291,7 +291,7 @@ app.post('/system/start', async (req, res) => {
       success: true,
       message: 'Coordination infrastructure started'
     });
-  } catch (error) {
+  } catch (error: any) {
     res.status(500).json({
       success: false,
       error: error.message
@@ -306,7 +306,7 @@ app.post('/system/stop', async (req, res) => {
       success: true,
       message: 'Coordination infrastructure stopped'
     });
-  } catch (error) {
+  } catch (error: any) {
     res.status(500).json({
       success: false,
       error: error.message
@@ -353,7 +353,7 @@ async function startServer() {
       });
     });
     
-  } catch (error) {
+  } catch (error: any) {
     console.error('Failed to start coordination server:', error);
     process.exit(1);
   }
@@ -365,7 +365,7 @@ process.on('SIGINT', async () => {
   try {
     await coordination.stop();
     process.exit(0);
-  } catch (error) {
+  } catch (error: any) {
     console.error('Error during shutdown:', error);
     process.exit(1);
   }
@@ -376,7 +376,7 @@ process.on('SIGTERM', async () => {
   try {
     await coordination.stop();
     process.exit(0);
-  } catch (error) {
+  } catch (error: any) {
     console.error('Error during shutdown:', error);
     process.exit(1);
   }

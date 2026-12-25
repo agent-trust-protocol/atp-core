@@ -10,7 +10,8 @@ const envSchema = z.object({
   ATP_AUDIT_URL: z.string().url().optional(),
   ATP_GATEWAY_URL: z.string().url().optional(),
   // Webhook for alert notifications (optional)
-  ATP_ALERT_WEBHOOK_URL: z.string().url().optional(),
+  // Compose passes an empty string when no webhook is configured; that means unset, not invalid.
+  ATP_ALERT_WEBHOOK_URL: z.preprocess((v) => (v === '' ? undefined : v), z.string().url().optional()),
 });
 
 function loadConfig() {

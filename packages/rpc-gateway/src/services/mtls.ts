@@ -4,6 +4,7 @@ import { TLSSocket } from 'tls';
 import { IncomingMessage } from 'http';
 import { DIDCertificateAuthority, DIDCertificate } from './did-ca.js';
 import { ATPEncryptionService } from '@atp/shared';
+import { AUDIT_URL, IDENTITY_URL } from './endpoints.js';
 
 export interface MTLSConfig {
   ca: string[];
@@ -242,7 +243,7 @@ export class MTLSService {
 
   private async resolveDID(did: string): Promise<any> {
     try {
-      const response = await fetch(`http://localhost:3001/identity/${encodeURIComponent(did)}`);
+      const response = await fetch(`${IDENTITY_URL}/identity/${encodeURIComponent(did)}`);
       if (!response.ok) {
         return null;
       }
@@ -291,7 +292,7 @@ export class MTLSService {
     try {
       // Check against internal revocation list
       // This could be stored in the audit logger or a dedicated service
-      const response = await fetch(`http://localhost:3005/audit/events?action=certificate-revoked&resource=${fingerprint}`);
+      const response = await fetch(`${AUDIT_URL}/audit/events?action=certificate-revoked&resource=${fingerprint}`);
       if (response.ok) {
         const result = await response.json() as any;
         return result.events && result.events.length > 0;
@@ -368,7 +369,7 @@ export class MTLSService {
 
   private async logCertificateEvent(action: string, details: Record<string, any>): Promise<void> {
     try {
-      await fetch('http://localhost:3005/audit/log', {
+      await fetch(`${AUDIT_URL}/audit/log`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

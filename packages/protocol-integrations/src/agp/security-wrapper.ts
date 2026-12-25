@@ -4,7 +4,7 @@
  */
 
 import { EventEmitter } from 'events';
-import { createHash, createCipher, createDecipher } from 'crypto';
+import { createHash, createCipheriv, createDecipheriv, randomBytes } from 'crypto';
 import { AGPSecurityConfig, SecuredAGPMessage, AGPMessage } from './types';
 import { TrustScoringEngine, AuditLogger } from '@atp/shared';
 
@@ -405,21 +405,29 @@ export class AGPSecurityWrapper extends EventEmitter {
     return signature === expectedSignature;
   }
 
+  // NOT CONFIDENTIAL: the key is derived from the agent's DID, which is public, exactly as before.
+  // This only makes the existing behaviour run on Node 22+, where createCipher no longer exists,
+  // and adds an integrity check. Real secrecy needs a key agreed with the recipient.
+  private payloadKey(agentDID: string): Buffer {
+    return createHash('sha256').update(`atp-agp-payload-v1:${agentDID}`).digest();
+  }
+
   private async encryptPayload(payload: any, agentDID: string): Promise<string> {
-    // Simplified encryption - in production, use proper encryption
-    const payloadStr = JSON.stringify(payload);
-    const cipher = createCipher('aes256', agentDID);
-    let encrypted = cipher.update(payloadStr, 'utf8', 'hex');
-    encrypted += cipher.final('hex');
-    return encrypted;
+    const iv = randomBytes(12);
+    const cipher = createCipheriv('aes-256-gcm', this.payloadKey(agentDID), iv, { authTagLength: 16 });
+    const body = Buffer.concat([cipher.update(JSON.stringify(payload), 'utf8'), cipher.final()]);
+    return Buffer.concat([iv, cipher.getAuthTag(), body]).toString('hex');
   }
 
   private async decryptPayload(encryptedPayload: string, agentDID: string): Promise<any> {
-    // Simplified decryption - in production, use proper decryption
-    const decipher = createDecipher('aes256', agentDID);
-    let decrypted = decipher.update(encryptedPayload, 'hex', 'utf8');
-    decrypted += decipher.final('utf8');
-    return JSON.parse(decrypted);
+    const raw = Buffer.from(encryptedPayload, 'hex');
+    if (raw.length < 28) throw new Error('encrypted payload is too short');
+    const decipher = createDecipheriv('aes-256-gcm', this.payloadKey(agentDID), raw.subarray(0, 12), {
+      authTagLength: 16,
+    });
+    decipher.setAuthTag(raw.subarray(12, 28));
+    const body = Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]);
+    return JSON.parse(body.toString('utf8'));
   }
 
   private generateNonce(): string {
