@@ -25,7 +25,7 @@ Run `npm start` again. The `did:atp` on the first `PASS` line should be the same
 ```bash
 cd ~ &&
 npm install -g @atpdeveloper/atp-cli &&
-([ -f ~/.atp/identity.json ] || atp identity create --name my-machine) &&
+([ -f "${ATP_HOME:-$HOME/.atp}/identity.json" ] || atp identity create --name my-machine) &&
 npx --yes create-atp-agent@latest atp-tester-agent --no-dashboard &&
 cd atp-tester-agent &&
 npm start
@@ -55,11 +55,47 @@ atp audit
 atp audit verify
 ```
 
-`atp audit` lists recent decisions, where `ask` means approval was needed. `atp audit verify` should say `chain intact` and `0 unsigned`.
+`atp audit` lists recent decisions, where `ask` means approval was needed. `atp audit verify` should say `chain intact`. It also says `0 unsigned`, unless you used ATP before you had a signing key: those older entries stay unsigned.
 
 ## 4. Put one of your own actions behind it (about 5 minutes)
 
-Open `agent.mjs` in `atp-tester-agent`. Add an action to the list, using one of the categories `filesystem`, `shell`, `network`, `credentials` or `messaging`, and run `npm start`. With the default policy, `filesystem` and `network` are allowed, and `shell`, `credentials` and `messaging` need approval. Did ATP decide what you would have expected?
+Open `agent.mjs`, the file that lists what the agent asks about. On macOS this opens it in TextEdit:
+
+```bash
+cd ~/atp-tester-agent &&
+open -e agent.mjs
+```
+
+On Linux, use `nano agent.mjs` instead of the `open` line, or your own editor on either system.
+
+Find the line that says `rm -rf build`:
+
+```js
+  { actionType: 'shell', name: 'rm -rf build' },
+```
+
+Paste this line right under it:
+
+```js
+  { actionType: 'messaging', name: 'email a customer' },
+```
+
+Keep the quotes straight (`'`), because curly ones stop the file from running. Save with Cmd+S in TextEdit, or Ctrl+O, Enter, then Ctrl+X in nano. Then run it:
+
+```bash
+cd ~/atp-tester-agent &&
+npm start
+```
+
+Expect one new line:
+
+```
+ATP require_approval: email a customer (not run: ...)
+```
+
+No email is sent. The agent only asks ATP and prints the answer.
+
+Now change `email a customer` to something your own agent does, and set `actionType` to `filesystem`, `shell`, `network`, `credentials` or `messaging`. With the default policy, `filesystem` and `network` are allowed, and the other three need approval. Did ATP decide what you would have expected?
 
 ## What to send back
 
