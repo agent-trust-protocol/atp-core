@@ -59,31 +59,13 @@ atp audit verify
 
 ## 4. Put one of your own actions behind it (about 5 minutes)
 
-Open `agent.mjs`, the file that lists what the agent asks about. On macOS this opens it in TextEdit:
+Everything in this step happens in your terminal, the same window where you ran `npm start`. If you picked another folder name in step 2, use it here too.
+
+This command adds one action to `agent.mjs`, the file that lists what the agent asks about, and runs the agent again:
 
 ```bash
 cd ~/atp-tester-agent &&
-open -e agent.mjs
-```
-
-On Linux, use `nano agent.mjs` instead of the `open` line, or your own editor on either system.
-
-Find the line that says `rm -rf build`:
-
-```js
-  { actionType: 'shell', name: 'rm -rf build' },
-```
-
-Paste this line right under it:
-
-```js
-  { actionType: 'messaging', name: 'email a customer' },
-```
-
-Keep the quotes straight (`'`), because curly ones stop the file from running. Save with Cmd+S in TextEdit, or Ctrl+O, Enter, then Ctrl+X in nano. Then run it:
-
-```bash
-cd ~/atp-tester-agent &&
+perl -i -pe '$_ .= "  { actionType: \x27messaging\x27, name: \x27email a customer\x27 },\n" if /rm -rf build/' agent.mjs &&
 npm start
 ```
 
@@ -95,7 +77,17 @@ ATP require_approval: email a customer (not run: ...)
 
 No email is sent. The agent only asks ATP and prints the answer.
 
-Now change `email a customer` to something your own agent does, and set `actionType` to `filesystem`, `shell`, `network`, `credentials` or `messaging`. With the default policy, `filesystem` and `network` are allowed, and the other three need approval. Did ATP decide what you would have expected?
+If your prompt changes to something that ends in `>`, the terminal is waiting for the rest of a command. Press Ctrl+C and paste the whole block again.
+
+Now try something your own agent does. Run the command again with your own words in place of `email a customer`, and `filesystem`, `shell`, `network`, `credentials` or `messaging` as the category. With the default policy, `filesystem` and `network` are allowed, and the other three need approval. Did ATP decide what you would have expected?
+
+Prefer to edit the file yourself? In the terminal, run `open -e agent.mjs` on macOS or `nano agent.mjs` on Linux. In the editor window, not the terminal, add a line like this under the `rm -rf build` line:
+
+```js
+  { actionType: 'messaging', name: 'email a customer' },
+```
+
+Keep the quotes straight (`'`). Save the file, go back to the terminal and run `npm start`.
 
 ## What to send back
 
