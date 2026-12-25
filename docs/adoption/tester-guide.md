@@ -55,7 +55,7 @@ atp audit
 atp audit verify
 ```
 
-`atp audit` lists recent decisions, where `ask` means approval was needed. `atp audit verify` should say `chain intact`. It also says `0 unsigned`, unless you used ATP before you had a signing key: those older entries stay unsigned.
+`atp audit` lists recent decisions, where `ask` means approval was needed. `atp audit verify` should say `chain intact`. On a machine that's new to ATP it also says `0 unsigned`. If you've used ATP there before, some older records can be unsigned, and that's fine.
 
 ## 4. Put one of your own actions behind it (about 5 minutes)
 
@@ -79,7 +79,7 @@ No email is sent. The agent only asks ATP and prints the answer.
 
 If your prompt changes to something that ends in `>`, the terminal is waiting for the rest of a command. Press Ctrl+C and paste the whole block again.
 
-Now try something your own agent does. Run the command again with your own words in place of `email a customer`, and `filesystem`, `shell`, `network`, `credentials` or `messaging` as the category. With the default policy, `filesystem` and `network` are allowed, and the other three need approval. Did ATP decide what you would have expected?
+Now try something your own agent does. Run the command again with your own words in place of `email a customer`, and `filesystem`, `shell`, `network`, `credentials` or `messaging` as the category. Use only letters, numbers and spaces in the command. For anything else, edit the file yourself as shown below. With the default policy, `filesystem` and `network` are allowed, and the other three need approval. Did ATP decide what you would have expected?
 
 Prefer to edit the file yourself? In the terminal, run `open -e agent.mjs` on macOS or `nano agent.mjs` on Linux. In the editor window, not the terminal, add a line like this under the `rm -rf build` line:
 
