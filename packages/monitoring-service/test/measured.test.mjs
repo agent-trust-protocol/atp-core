@@ -27,7 +27,7 @@ test('with every service down, nothing is reported but this process', async () =
 
 test('a service that refuses this client gives no figure, and real figures are passed through', async () => {
   point(up);
-  routes = { '/health': [200, {}], '/identity': [401, { success: false }], '/audit/stats': [401, { success: false }] };
+  routes = { '/health': [200, { status: 'healthy' }], '/identity': [401, { success: false }], '/audit/stats': [401, { success: false }] };
   let m = await new MetricsCollector().collectMetrics();
   assert.deepEqual([m.business.registeredAgents, m.business.auditEvents], [null, null]);
   assert.ok(m.services.every((s) => s.status === 'online'));
@@ -39,6 +39,15 @@ test('a service that refuses this client gives no figure, and real figures are p
   assert.deepEqual([m.business.registeredAgents, m.business.auditEvents], [2, 0]); // 0 stays 0
   const again = await new MetricsCollector().collectMetrics();
   assert.deepEqual(again.business, m.business); // nothing random
+});
+
+test('a service that answers 200 but reports itself unhealthy, or does not say, is degraded', async () => {
+  point(up);
+  for (const body of [{ status: 'unhealthy' }, {}]) {
+    routes = { '/health': [200, body] };
+    const m = await new MetricsCollector().collectMetrics();
+    assert.ok(m.services.every((s) => s.status === 'degraded'));
+  }
 });
 
 test('an unmeasured value raises no alert; a measured one and a service outage do', async () => {

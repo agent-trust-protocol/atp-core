@@ -80,12 +80,16 @@ export class MetricsCollector {
           headers: { 'User-Agent': 'ATP-Monitoring-Service/1.0' }
         });
         
-        clearTimeout(timeoutId);
         const responseTime = Date.now() - startTime;
-        
+
+        // The services answer 200 with status 'unhealthy' when their database is down.
+        const report = await response.json().catch(() => null) as any;
+        clearTimeout(timeoutId);
+        const healthy = response.ok && report?.status === 'healthy';
+
         return {
           name: service.name,
-          status: response.ok ? 'online' as const : 'degraded' as const,
+          status: healthy ? 'online' as const : 'degraded' as const,
           uptime: null,
           lastCheck: new Date().toISOString(),
           responseTime,
