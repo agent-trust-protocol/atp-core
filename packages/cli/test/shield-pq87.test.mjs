@@ -10,7 +10,7 @@
 // writer and the verifier share a mistake.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, createPrivateKey, sign as edSign } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -66,16 +66,46 @@ async function makeStatement({ did, publicKey, edSecret, pqSecret, alg = 'ML-DSA
 
 async function otherIdentity(name = 'other') {
   const { did, keyPair } = await DidAtp.generate('localhost', [name]);
-  return {
+  const identity = {
     did,
     ed25519: { publicKey: b64(keyPair.ed25519.publicKey), secretKey: b64(keyPair.ed25519.secretKey) },
     mlDsa65: { publicKey: b64(keyPair.mlDsa65.publicKey), secretKey: b64(keyPair.mlDsa65.secretKey) },
   };
+  KNOWN_IDENTITIES.push(identity);
+  return identity;
 }
 
 function newKey87() {
   const pair = CryptoUtils.generateMlDsa87KeyPair();
   return { publicKey: b64(pair.publicKey), secretKey: b64(pair.secretKey) };
+}
+
+// The end receipt (audit.head.json). These tests rewrite the trail by hand, standing in for someone
+// who holds the signing keys. Such a person would put the receipt right as well, so `write` does:
+// it issues a receipt for the last numbered record, signed by whoever signed that record, or removes
+// the receipt when no record is numbered. What a receipt catches has its own tests (shield-head.test.mjs).
+const KNOWN_IDENTITIES = [];
+function edSignSync(text, secretKeyB64) {
+  const seed = Buffer.from(secretKeyB64, 'base64url').subarray(0, 32);
+  const key = createPrivateKey({ key: Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), seed]), format: 'der', type: 'pkcs8' });
+  return edSign(null, Buffer.from(text, 'utf8'), key).toString('base64url');
+}
+function putReceiptRight(home, entries) {
+  const file = join(home, 'audit.head.json');
+  const last = [...entries].reverse().find((e) => Number.isSafeInteger(e?.seq));
+  if (!last) { rmSync(file, { force: true }); return; }
+  const receipt = { type: 'atp.audit-head.v1', count: last.seq, head: last.hash, ts: new Date().toISOString() };
+  let ids = [...KNOWN_IDENTITIES];
+  try { ids.push(JSON.parse(readFileSync(join(home, 'identity.json'), 'utf8'))); } catch { /* no identity */ }
+  const id = ids.find((i) => i.ed25519?.publicKey === last.signer);
+  if (id) {
+    const digest = createHash('sha256').update(`atp.audit-head.v1\n${canonical(receipt)}`).digest('hex');
+    receipt.did = last.did ?? id.did;
+    receipt.signer = id.ed25519.publicKey;
+    receipt.sig = edSignSync(digest, id.ed25519.secretKey);
+    if (last.pqSigner) { receipt.pqSigner = id.mlDsa65.publicKey; receipt.pqSig = b64(CryptoUtils.signMlDsa65(digest, unb64(id.mlDsa65.secretKey))); }
+  }
+  writeFileSync(file, JSON.stringify(receipt));
 }
 
 function sandbox() {
@@ -96,7 +126,7 @@ function sandbox() {
   const file = join(home, 'audit.jsonl');
   const lines = () => readFileSync(file, 'utf8').trim().split('\n');
   const read = () => lines().map((l) => JSON.parse(l));
-  const write = (entries) => { mkdirSync(home, { recursive: true }); writeFileSync(file, `${entries.map((e) => JSON.stringify(e)).join('\n')}\n`); };
+  const write = (entries) => { mkdirSync(home, { recursive: true }); writeFileSync(file, `${entries.map((e) => JSON.stringify(e)).join('\n')}\n`); putReceiptRight(home, entries); };
   const identityFile = join(home, 'identity.json');
   const identity = () => JSON.parse(readFileSync(identityFile, 'utf8'));
   return { root, home, proj, run, json, decide, lines, read, write, identity, identityFile, cleanup: () => rmSync(root, { recursive: true, force: true }) };
@@ -457,7 +487,7 @@ test('E2C-SHIELD-160: once an identity has three-signature records, a later reco
     const id = s.identity();
     const entries = s.read();
     // A perfectly valid two-signature record from the same identity, correctly chained.
-    const two = await resign({ v: 1, ts: new Date().toISOString(), kind: 'decision', decision: 'allow', tool: 'Read', sigAlg: HYBRID, prev: entries[1].hash }, id, null);
+    const two = await resign({ v: 1, ts: new Date().toISOString(), kind: 'decision', decision: 'allow', tool: 'Read', sigAlg: HYBRID, prev: entries[1].hash, seq: 3 }, id, null);
     s.write([...entries, two]);
     const verify = s.json(['audit', 'verify']);
     assert.equal(verify.ok, false);
@@ -467,7 +497,7 @@ test('E2C-SHIELD-160: once an identity has three-signature records, a later reco
     // Another identity that never had an ML-DSA-87 key may still append two-signature records;
     // only --require-ml-dsa-87, --expect-ml-dsa-87 or --expect-did tell that apart.
     const other = await otherIdentity();
-    const foreign = await resign({ v: 1, ts: new Date().toISOString(), kind: 'decision', decision: 'allow', tool: 'Read', sigAlg: HYBRID, prev: entries[1].hash }, other, null);
+    const foreign = await resign({ v: 1, ts: new Date().toISOString(), kind: 'decision', decision: 'allow', tool: 'Read', sigAlg: HYBRID, prev: entries[1].hash, seq: 3 }, other, null);
     s.write([...entries, foreign]);
     assert.equal(s.json(['audit', 'verify']).ok, true);
     assert.equal(s.json(['audit', 'verify', '--require-ml-dsa-87']).ok, false);
@@ -482,7 +512,7 @@ test('E2C-SHIELD-161: a second ML-DSA-87 key for an identity that already signed
     const entries = s.read();
     const key = newKey87();
     const statement = await makeStatement({ did: id.did, publicKey: key.publicKey, edSecret: id.ed25519.secretKey, pqSecret: id.mlDsa65.secretKey });
-    const third = await resign({ v: 1, ts: new Date().toISOString(), kind: 'decision', decision: 'allow', tool: 'Read', sigAlg: TRIPLE, pq87Stmt: statementHash(statement), keyStatement: statement, prev: entries[1].hash }, id, key.secretKey);
+    const third = await resign({ v: 1, ts: new Date().toISOString(), kind: 'decision', decision: 'allow', tool: 'Read', sigAlg: TRIPLE, pq87Stmt: statementHash(statement), keyStatement: statement, prev: entries[1].hash, seq: 3 }, id, key.secretKey);
     s.write([...entries, third]);
     const verify = s.json(['audit', 'verify']);
     assert.equal(verify.ok, false);

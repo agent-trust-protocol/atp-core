@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import { ATPEncryptionService } from '@atp/shared';
 import { TrustLevel, TrustLevelManager } from '@atp/shared';
+import { AUDIT_URL } from './endpoints.js';
 
 export interface DIDCertificate {
   certificateId: string;
@@ -387,7 +388,7 @@ export class DIDCertificateAuthority {
 
   private async logCertificateEvent(action: string, details: Record<string, any>): Promise<void> {
     try {
-      await fetch('http://localhost:3005/audit/log', {
+      await fetch(`${AUDIT_URL}/audit/log`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

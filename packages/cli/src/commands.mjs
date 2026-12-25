@@ -6,11 +6,12 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { BUILTIN_PROFILES, evaluateActionWithProfile } from 'atp-profiles';
 import { addMlDsa87Key, createIdentity, describeIdentity } from './identity.mjs';
-import { readEntries, verifyAudit } from './audit.mjs';
+import { readEntries, readHead, verifyAudit } from './audit.mjs';
 import { loadSettings, setUserProfile } from './settings.mjs';
 import { claudeStatus, effectiveDecision, installClaude, uninstallClaude } from './guard-claude.mjs';
 import { hermesStatus, installHermes } from './guard-hermes.mjs';
 import { c, decisionBadge, kv } from './ui.mjs';
+import { paths } from './home.mjs';
 
 export const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 
@@ -37,6 +38,8 @@ export const COMMANDS = [
   ['service status', 'Show whether the experimental ATP service is installed and who is enrolled'],
   ['audit [--limit n]', 'Show recent guard decisions'],
   ['audit verify [--require-pq] [--expect-did <did>]', 'Verify the audit chain and its Ed25519 and ML-DSA-65 signatures'],
+  ['audit head', 'Print the signed end receipt: how many records the trail has and the hash of the last. Keep a copy somewhere else'],
+  ['audit verify --witness <file>', 'Also check the trail against a receipt you kept elsewhere, to catch records removed from the end'],
   ['audit verify [--require-ml-dsa-87] [--expect-ml-dsa-87 <fingerprint>]', 'Also require an ML-DSA-87 signature on every record, optionally from one pinned key'],
   ['version', 'Show the CLI version'],
 ];
@@ -51,7 +54,7 @@ export function parseArgs(tokens) {
     const token = tokens[i];
     if (!token.startsWith('--')) { positional.push(token); continue; }
     const [name, inline] = token.slice(2).split(/=(.*)/s, 2);
-    const takesValue = ['name', 'domain', 'state', 'profile', 'scope', 'read', 'write', 'limit', 'user', 'expect-did', 'expect-ml-dsa-87'].includes(name);
+    const takesValue = ['name', 'domain', 'state', 'profile', 'scope', 'read', 'write', 'limit', 'user', 'expect-did', 'expect-ml-dsa-87', 'witness'].includes(name);
     const value = takesValue ? (inline ?? tokens[(i += 1)]) : true;
     if (takesValue && (value === undefined || value === '')) throw new Error(`--${name} needs a value`);
     if (name === 'read' || name === 'write' || name === 'user') (flags[name] ??= []).push(value);
@@ -222,16 +225,32 @@ async function service(positional, flags) {
 async function audit(positional, flags) {
   if (positional[0] === 'verify') {
     // A check that was mistyped must not pass as if it had been made.
-    const known = new Set(['require-pq', 'expect-did', 'require-ml-dsa-87', 'expect-ml-dsa-87', 'json']);
+    const known = new Set(['require-pq', 'expect-did', 'require-ml-dsa-87', 'expect-ml-dsa-87', 'witness', 'json']);
     for (const name of Object.keys(flags)) if (!known.has(name)) throw new Error(`audit verify: unknown flag --${name}`);
     if (positional.length > 1) throw new Error(`audit verify: unexpected argument "${positional[1]}" (flags start with --)`);
-    const result = await verifyAudit({ requirePq: Boolean(flags['require-pq']), expectDid: flags['expect-did'] ?? null, requireMlDsa87: Boolean(flags['require-ml-dsa-87']), expectMlDsa87: flags['expect-ml-dsa-87'] ?? null });
+    let witness;
+    if (flags.witness !== undefined) {
+      if (typeof flags.witness !== 'string' || !flags.witness) throw new Error('audit verify: --witness needs the path of a receipt file (as printed by: atp audit head --json)');
+      witness = readHead(flags.witness);
+      if (witness === null) throw new Error(`audit verify: no receipt file at ${flags.witness}`);
+    }
+    const result = await verifyAudit({ requirePq: Boolean(flags['require-pq']), expectDid: flags['expect-did'] ?? null, requireMlDsa87: Boolean(flags['require-ml-dsa-87']), expectMlDsa87: flags['expect-ml-dsa-87'] ?? null, witness });
+    const receipt = result.head.status === 'matches' ? ` · end receipt: ${result.head.signed ? 'signed, ' : 'unsigned, '}${result.head.behind ? `one record behind (record ${result.head.count})` : `matches record ${result.head.count}`}` : result.entries === 0 ? '' : ' · end receipt: none (this trail was written before receipts were kept; a cut at its end would not be seen)';
+    const witnessed = witness !== undefined ? ` · witnessed receipt: record ${witness.count} is in this trail` : '';
     // Shown only when the trail has such signatures, so output for everyone else is unchanged.
     const pq87 = result.pq87Signed > 0 ? ` · ML-DSA-87: ${result.mlDsa87 === 'all' ? 'all records' : `${result.pq87Signed} of ${result.entries} records`}, key ${result.pq87Fingerprints.join(', ')}` : '';
     const text = result.ok
-      ? `${c.green('✓')} ${result.entries} entries (${result.decisions} decisions, ${result.outcomes} outcomes) · chain intact · ${result.signed} signed, ${result.unsigned} unsigned · post-quantum (ML-DSA-65): ${result.postQuantum === 'all' ? 'all records' : result.postQuantum === 'partial' ? `${result.pqSigned} of ${result.entries} records` : 'none'}${pq87}${result.signerDids.length ? ` · signer ${result.signerDids.join(', ')}` : ''} · key custody: ${result.keyCustody}`
+      ? `${c.green('✓')} ${result.entries} entries (${result.decisions} decisions, ${result.outcomes} outcomes) · chain intact · ${result.signed} signed, ${result.unsigned} unsigned · post-quantum (ML-DSA-65): ${result.postQuantum === 'all' ? 'all records' : result.postQuantum === 'partial' ? `${result.pqSigned} of ${result.entries} records` : 'none'}${pq87}${result.signerDids.length ? ` · signer ${result.signerDids.join(', ')}` : ''} · key custody: ${result.keyCustody}${receipt}${witnessed}`
       : [`${c.red('✗')} audit verification failed`, ...result.problems.map((p) => `  ${p}`)].join('\n');
     return { ok: result.ok, text, data: result };
+  }
+  if (positional[0] === 'head') {
+    for (const name of Object.keys(flags)) if (name !== 'json') throw new Error(`audit head: unknown flag --${name}`);
+    if (positional.length > 1) throw new Error(`audit head: unexpected argument "${positional[1]}"`);
+    const head = readHead();
+    if (head === null) return { ok: false, text: 'No end receipt yet. One is written with the next guard decision.', data: { head: null } };
+    if (head.__invalid) return { ok: false, text: `${c.red('✗')} the end receipt cannot be read (${paths.auditHead()})`, data: { head: null } };
+    return ok([`record ${head.count} · ${head.head}`, `${head.sig ? `signed by ${head.did}` : 'unsigned (no identity)'} at ${head.ts}`, c.dim('Keep a copy where this account cannot change it (atp audit head --json > file), then check with: atp audit verify --witness <file>')].join('\n'), head);
   }
   const limit = Number(flags.limit ?? 20);
   const entries = readEntries().slice(-Math.max(1, limit));

@@ -23,16 +23,69 @@ export class ConfigError extends Error {
   }
 }
 
+/**
+ * Categories that move data off the machine. A tool in one of them must say
+ * where it may send: without that the profile's category check alone would let
+ * a call go to any address.
+ */
+const OUTBOUND = new Set(['network', 'messaging', 'external-messaging']);
+const HOST = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+const MAILBOX = /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@([A-Za-z0-9.-]+)$/;
+
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const block = (message) => ({ action: 'block', message: `ATP: ${message}` });
+
+/** One allowed network destination: "host", "host:port" or "*.host" (subdomains only). */
+function isHostRule(rule) {
+  const match = /^(\*\.)?([^:]+)(?::(\d{1,5}))?$/.exec(rule);
+  if (!match || !HOST.test(match[2])) return false;
+  // "*.com" would allow almost everything.
+  if (match[1] && !match[2].includes('.')) return false;
+  return match[3] === undefined || (Number(match[3]) > 0 && Number(match[3]) < 65536 && match[3] !== '443');
+}
+
+/** One allowed recipient: "name@host", "@host" (anyone at that host) or an exact ID such as "#ops". */
+function isRecipientRule(rule) {
+  if (!rule.includes('@')) return /^[^\s,;<>*]+$/.test(rule);
+  return rule.startsWith('@') ? HOST.test(rule.slice(1)) : MAILBOX.test(rule) && HOST.test(rule.split('@')[1]);
+}
+
+function normalizeOutbound(name, spec) {
+  if (spec.fixedDestination !== undefined) {
+    if (spec.destinationArgs !== undefined || spec.destinations !== undefined) {
+      throw new ConfigError(`tools.${name}: use either fixedDestination or destinationArgs with destinations`);
+    }
+    if (typeof spec.fixedDestination !== 'string' || !/^[^\s,;<>*]+$/.test(spec.fixedDestination)) {
+      throw new ConfigError(`tools.${name}.fixedDestination must name the one place this tool can send to`);
+    }
+    return Object.freeze({ category: spec.category, fixedDestination: spec.fixedDestination });
+  }
+  const isList = (value) => Array.isArray(value) && value.length > 0 && value.every((item) => typeof item === 'string' && item !== '');
+  if (!isList(spec.destinationArgs) || !isList(spec.destinations)) {
+    throw new ConfigError(`tools.${name} is a ${spec.category} tool, so it must say where it may send: set destinationArgs and destinations, or fixedDestination`);
+  }
+  const destinations = spec.destinations.map((rule) => (spec.category === 'network' ? rule.toLowerCase() : rule));
+  const valid = spec.category === 'network' ? isHostRule : isRecipientRule;
+  for (const rule of destinations) {
+    if (!valid(rule)) throw new ConfigError(`tools.${name}.destinations: ${rule} is not a valid ${spec.category} destination`);
+  }
+  return Object.freeze({
+    category: spec.category,
+    destinationArgs: Object.freeze([...spec.destinationArgs]),
+    destinations: Object.freeze(destinations),
+  });
+}
 
 function normalizeTool(name, spec) {
   if (!isObject(spec)) throw new ConfigError(`tools.${name} must be an object or null`);
   for (const key of Object.keys(spec)) {
-    if (!['category', 'mode', 'pathArg', 'patchArg'].includes(key)) throw new ConfigError(`tools.${name}: unknown key ${key}`);
+    if (!['category', 'mode', 'pathArg', 'patchArg', 'destinationArgs', 'destinations', 'fixedDestination'].includes(key)) throw new ConfigError(`tools.${name}: unknown key ${key}`);
   }
   if (typeof spec.category !== 'string' || spec.category === '') {
     throw new ConfigError(`tools.${name}.category must be a non-empty string`);
+  }
+  if (!OUTBOUND.has(spec.category) && ['destinationArgs', 'destinations', 'fixedDestination'].some((key) => spec[key] !== undefined)) {
+    throw new ConfigError(`tools.${name}: destination settings apply only to network and messaging tools`);
   }
   if (spec.category === 'filesystem') {
     if (spec.mode !== 'read' && spec.mode !== 'write') {
@@ -49,6 +102,7 @@ function normalizeTool(name, spec) {
   if (spec.mode !== undefined || spec.pathArg !== undefined || spec.patchArg !== undefined) {
     throw new ConfigError(`tools.${name}: mode, pathArg and patchArg apply only to filesystem tools`);
   }
+  if (OUTBOUND.has(spec.category)) return normalizeOutbound(name, spec);
   return Object.freeze({ category: spec.category });
 }
 
@@ -233,6 +287,60 @@ function checkPath(config, name, spec, payload) {
 }
 
 /**
+ * The host (and any port) an https URL names, or null. The tool that makes the
+ * request parses the URL again, perhaps in Python, so anything two parsers
+ * could read differently (credentials, backslashes, control characters,
+ * unusual host spellings) is refused rather than interpreted.
+ */
+function urlHost(value) {
+  const match = /^https:\/\/([A-Za-z0-9.-]+)(?::(\d{1,5}))?(?:[/?#][\x21-\x5b\x5d-\x7e]*)?$/i.exec(value);
+  if (!match) return null;
+  let url;
+  try { url = new URL(value); } catch { return null; }
+  const host = match[1].toLowerCase();
+  if (!HOST.test(host) || url.hostname !== host || url.username || url.password) return null;
+  return url.port ? `${host}:${url.port}` : host;
+}
+
+function networkAllowed(rules, host) {
+  return rules.some((rule) => (rule.startsWith('*.') ? host.endsWith(rule.slice(1)) : rule === host));
+}
+
+/** The recipient in comparable form (a mailbox host is case-insensitive), or null if it could name more than one. */
+function recipient(value) {
+  if (!value.includes('@')) return /^[^\s,;<>*]+$/.test(value) ? value : null;
+  const match = MAILBOX.exec(value);
+  if (!match || !HOST.test(match[1].toLowerCase())) return null;
+  return `${value.slice(0, value.length - match[1].length)}${match[1].toLowerCase()}`;
+}
+
+function recipientAllowed(rules, to) {
+  return rules.some((rule) => (rule.startsWith('@') ? to.includes('@') && to.slice(to.indexOf('@')) === rule : rule === to));
+}
+
+/** Where this call would send. Returns { problem } or { destinations }, sorted and without repeats. */
+function checkDestinations(name, spec, payload) {
+  if (spec.fixedDestination) return { destinations: [spec.fixedDestination] };
+  const input = isObject(payload.tool_input) ? payload.tool_input : {};
+  const found = new Set();
+  for (const arg of spec.destinationArgs) {
+    if (!Object.hasOwn(input, arg) || input[arg] === null || input[arg] === '') continue;
+    for (const value of Array.isArray(input[arg]) ? input[arg] : [input[arg]]) {
+      if (typeof value !== 'string') return { problem: `${name} ${arg} is not text` };
+      const network = spec.category === 'network';
+      const target = network ? urlHost(value) : recipient(value);
+      if (target === null) return { problem: `${name} ${arg} is not a plain ${network ? 'https address' : 'single recipient'}` };
+      if (!(network ? networkAllowed : recipientAllowed)(spec.destinations, target)) {
+        return { problem: `${name} destination ${target} is not in the allowed list` };
+      }
+      found.add(target);
+    }
+  }
+  if (found.size === 0) return { problem: `${name} names no destination` };
+  return { destinations: [...found].sort() };
+}
+
+/**
  * Decide one Hermes pre_tool_call event. Returns the Hermes stdout directive:
  * {} to proceed, {action:"block", message} to block, or, when onApproval is
  * "escalate", {action:"approve", message, rule_key} for Hermes' approval gate.
@@ -256,12 +364,19 @@ export function decide(config, payload) {
     const problem = checkPath(config, name, spec, payload);
     if (problem) return block(problem);
   }
+  let scope = '';
+  if (OUTBOUND.has(spec.category)) {
+    const checked = checkDestinations(name, spec, payload);
+    if (checked.problem) return block(checked.problem);
+    // An "always" answer in Hermes is remembered by rule_key, so the key names the destination.
+    scope = `:${checked.destinations.join(',')}`;
+  }
   if (result.decision === 'require_approval') {
     if (config.onApproval === 'escalate') {
       return {
         action: 'approve',
-        message: `ATP: ${name} requires approval under profile ${config.profileName} (${result.reason ?? 'approval required'})`,
-        rule_key: `atp:${config.profileName}:${name}`,
+        message: `ATP: ${name}${scope && ` to ${scope.slice(1)}`} requires approval under profile ${config.profileName} (${result.reason ?? 'approval required'})`,
+        rule_key: `atp:${config.profileName}:${name}${scope}`,
       };
     }
     return block(`${name} requires approval under profile ${config.profileName}; approval escalation is disabled`);

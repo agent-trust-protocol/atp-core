@@ -1,42 +1,39 @@
-FROM node:20-alpine
-
+# Each package installs from its own lockfile; the repository has no npm workspaces.
+FROM node:24-alpine AS build
 WORKDIR /app
 
-# Install build dependencies
-RUN apk add --no-cache python3 make g++ curl
+RUN apk add --no-cache python3 python3-dev py3-setuptools make g++
 
-# Copy package files and workspace config
-COPY package*.json ./
-COPY lerna.json ./
-COPY tsconfig.json ./
+COPY tsconfig.base.json tsconfig.json ./
+COPY packages/did-atp ./packages/did-atp
+COPY packages/shared ./packages/shared
+COPY packages/protocol-integrations ./packages/protocol-integrations
 
-# Copy workspace packages
-COPY packages/shared ./packages/shared/
-COPY packages/protocol-integrations ./packages/protocol-integrations/
+RUN rm -rf packages/did-atp/dist packages/did-atp/node_modules packages/shared/dist packages/shared/node_modules packages/protocol-integrations/dist packages/protocol-integrations/node_modules && find packages -name "*.tsbuildinfo" -not -path "*/node_modules/*" -delete
+RUN cd packages/did-atp && npm ci --no-audit --no-fund && npm run build
+RUN cd packages/shared && npm ci --no-audit --no-fund && npm run build
+RUN cd packages/protocol-integrations && npm ci --no-audit --no-fund && npm run build
+RUN test -f packages/protocol-integrations/dist/index.js
+RUN (cd packages/protocol-integrations && npm prune --omit=dev --no-audit --no-fund) \
+ && (cd packages/shared && npm prune --omit=dev --no-audit --no-fund) \
+ && (cd packages/did-atp && npm prune --omit=dev --no-audit --no-fund)
 
-# Install all dependencies from root
-RUN npm install
+FROM node:24-alpine AS production
+WORKDIR /app
+RUN apk add --no-cache curl
 
-# Build shared package first
-WORKDIR /app/packages/shared
-RUN npm run build
+COPY --from=build /app/packages/did-atp/package.json ./packages/did-atp/package.json
+COPY --from=build /app/packages/did-atp/dist ./packages/did-atp/dist
+COPY --from=build /app/packages/did-atp/node_modules ./packages/did-atp/node_modules
+COPY --from=build /app/packages/shared/package.json ./packages/shared/package.json
+COPY --from=build /app/packages/shared/dist ./packages/shared/dist
+COPY --from=build /app/packages/shared/node_modules ./packages/shared/node_modules
+COPY --from=build /app/packages/protocol-integrations/package.json ./packages/protocol-integrations/package.json
+COPY --from=build /app/packages/protocol-integrations/dist ./packages/protocol-integrations/dist
+COPY --from=build /app/packages/protocol-integrations/node_modules ./packages/protocol-integrations/node_modules
 
-# Build protocol integrations
+RUN mkdir -p /data && chown -R node:node /data
+USER node
 WORKDIR /app/packages/protocol-integrations
-RUN npm run build
-
-# Create non-root user
-RUN addgroup -g 1001 -S nodejs && \
-    adduser -S nodejs -u 1001
-
-USER nodejs
-
-# Expose ports
 EXPOSE 3006 3007 3008
-
-# Health check
-HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
-  CMD curl -f http://localhost:3006/health || exit 1
-
-# Start the service
 CMD ["node", "dist/index.js"]

@@ -75,7 +75,7 @@ export class InterAgentMessagingSystem extends EventEmitter {
     const typeHandlers = agentHandlers.get(handler.messageType) || [];
     
     typeHandlers.push(handler);
-    typeHandlers.sort((a, b) => b.priority - a.priority); // Higher priority first
+    typeHandlers.sort((a: { priority: number }, b: { priority: number }) => b.priority - a.priority); // Higher priority first
     
     agentHandlers.set(handler.messageType, typeHandlers);
     this.messageHandlers.set(agentId, agentHandlers);
@@ -168,7 +168,7 @@ export class InterAgentMessagingSystem extends EventEmitter {
       } else if (message.requiresResponse) {
         return this.createSuccessResponse(message, { processed: true });
       }
-    } catch (error) {
+    } catch (error: any) {
       console.error(`Error processing message ${message.messageId}:`, error);
       return this.createErrorResponse(message, `Handler error: ${error.message}`);
     }

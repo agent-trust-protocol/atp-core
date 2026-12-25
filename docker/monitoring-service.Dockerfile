@@ -1,36 +1,28 @@
-# Build stage
-FROM node:24-alpine AS builder
+# Each package installs from its own lockfile; the repository has no npm workspaces.
+FROM node:24-alpine AS build
 WORKDIR /app
 
-# sqlite3 requires native compilation
 RUN apk add --no-cache python3 python3-dev py3-setuptools make g++
 
-COPY package.json package-lock.json lerna.json ./
-COPY packages/monitoring-service/package.json ./packages/monitoring-service/
-RUN npm install
-
+COPY tsconfig.base.json tsconfig.json ./
 COPY packages/monitoring-service ./packages/monitoring-service
-COPY tsconfig.json ./
-RUN npm run build --workspace=@atp/monitoring-service
 
-# Install production dependencies only
-RUN npm install --omit=dev
+RUN rm -rf packages/monitoring-service/dist packages/monitoring-service/node_modules && find packages -name "*.tsbuildinfo" -not -path "*/node_modules/*" -delete
+RUN cd packages/monitoring-service && npm ci --no-audit --no-fund && npm run build
+RUN test -f packages/monitoring-service/dist/index.js
+RUN (cd packages/monitoring-service && npm prune --omit=dev --no-audit --no-fund)
 
-# Production stage
 FROM node:24-alpine AS production
 WORKDIR /app
+RUN apk add --no-cache curl sqlite
 
-# sqlite3 native module needs these at runtime on Alpine
-RUN apk add --no-cache sqlite
-
-COPY --from=builder /app/packages/monitoring-service/dist ./dist
-COPY --from=builder /app/packages/monitoring-service/package.json ./
-COPY --from=builder /app/node_modules ./node_modules
+COPY --from=build /app/packages/monitoring-service/package.json ./packages/monitoring-service/package.json
+COPY --from=build /app/packages/monitoring-service/dist ./packages/monitoring-service/dist
+COPY --from=build /app/packages/monitoring-service/node_modules ./packages/monitoring-service/node_modules
 
 RUN mkdir -p /data && chown -R node:node /data
-
 USER node
-
+# The service writes monitoring.db to its working directory, so that must be writable by node.
+WORKDIR /data
 EXPOSE 3005
-
-CMD ["node", "dist/index.js"]
+CMD ["node", "/app/packages/monitoring-service/dist/index.js"]

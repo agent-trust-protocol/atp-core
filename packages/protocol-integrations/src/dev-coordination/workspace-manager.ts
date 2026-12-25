@@ -2,7 +2,7 @@
  * Workspace Manager - Coordinates agent-specific workspace boundaries
  */
 
-import { AgentSpecialization, AgentWorkspace, SharedResource, ConflictBoundary, SupportedProtocol } from './types';
+import { AgentSpecialization, AgentWorkspace, SharedResource, ConflictBoundary } from './types';
 import { SupportedProtocol as FederationProtocol } from '../federation/types';
 
 export class WorkspaceManager {
