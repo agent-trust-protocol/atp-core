@@ -110,7 +110,7 @@ test('profile decisions: deny blocks, require_approval blocks or escalates', () 
 });
 
 test('unknown events, unmapped tools and removed defaults fail closed', () => {
-  const config = normalizeConfig({ tools: { terminal: null, web_search: { category: 'network' } } });
+  const config = normalizeConfig({ tools: { terminal: null, web_search: { category: 'network', fixedDestination: 'search.example' } } });
   assert.equal(decide(config, event('terminal', { command: 'ls' })).action, 'block');
   assert.equal(decide(config, event('unknown_tool', {})).action, 'block');
   assert.deepEqual(decide(config, event('web_search', { query: 'atp' })), {});

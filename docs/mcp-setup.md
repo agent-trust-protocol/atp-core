@@ -50,31 +50,10 @@ The server does not read the setting below yet. Per-tool rate limits are defined
 }
 ```
 
-## Integration Examples
+## Other frameworks
 
-### With LangChain
-```typescript
-import { ATPSecurityWrapper } from 'atp-sdk/langchain';
-import { ChatOpenAI } from 'langchain/chat_models/openai';
-
-const model = new ChatOpenAI();
-const secureModel = new ATPSecurityWrapper(model, {
-  mcpEnabled: true,
-  context7Enabled: true
-});
-```
-
-### With AutoGPT
-```python
-from atp_sdk import ATPSecurityWrapper
-from autogpt import AutoGPT
-
-agent = AutoGPT()
-secure_agent = ATPSecurityWrapper(agent, {
-    "mcp_servers": ["context7"],
-    "trust_level": "verified"
-})
-```
+ATP has no released LangChain or AutoGPT adapter. See the
+[protocol support inventory](PROTOCOL-SUPPORT.md) for the status of each framework and protocol.
 
 ## Support
 

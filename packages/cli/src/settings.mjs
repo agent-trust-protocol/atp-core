@@ -4,12 +4,14 @@ import { realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { BUILTIN_PROFILES } from 'atp-profiles';
+import { destinationsProblem } from './destinations.mjs';
 import { atpHome, ensureHome, paths, readJson, writeJson } from './home.mjs';
 
 export const DEFAULTS = Object.freeze({
   profile: 'safe-default',
   state: 'executing',
   tools: {},
+  destinations: {},
 });
 
 const STATES = new Set(['planning', 'executing', 'communicating', 'completed']);
@@ -35,10 +37,11 @@ export function readLayer(file) {
 }
 
 function apply(base, value) {
-  const next = { ...base, tools: { ...base.tools } };
+  const next = { ...base, tools: { ...base.tools }, destinations: { ...base.destinations } };
   if (value.profile !== undefined) next.profile = value.profile;
   if (value.state !== undefined) next.state = value.state;
   if (value.tools !== undefined) Object.assign(next.tools, value.tools);
+  if (value.destinations !== undefined) Object.assign(next.destinations, value.destinations);
   return next;
 }
 
@@ -86,6 +89,8 @@ export function checkLayer(file, value) {
   if (value.tools !== undefined && (!value.tools || typeof value.tools !== 'object' || Array.isArray(value.tools))) {
     throw new SettingsError(`${file}: tools must be an object`);
   }
+  const problem = value.destinations === undefined ? null : destinationsProblem(value.destinations);
+  if (problem) throw new SettingsError(`${file}: ${problem}`);
   return value;
 }
 
@@ -96,7 +101,7 @@ export function checkLayer(file, value) {
  */
 export function composeSettings(user, projectLayer) {
   const sources = [];
-  let trusted = { ...DEFAULTS, tools: { ...DEFAULTS.tools } };
+  let trusted = { ...DEFAULTS, tools: { ...DEFAULTS.tools }, destinations: {} };
   const userValue = checkLayer(user.file, user.value);
   if (userValue !== undefined) {
     sources.push(user.file);

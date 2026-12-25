@@ -1,5 +1,5 @@
 import express from 'express';
-import WebSocket from 'ws';
+import WebSocket, { WebSocketServer } from 'ws';
 import http from 'http';
 import {
   MCPRequest,
@@ -25,7 +25,7 @@ import { TrustLevel, TrustLevelManager, CryptoAgilityManager, defaultPQCConfig, 
 export class QuantumSafeMCPServer {
   private app: express.Application;
   private server: http.Server;
-  private wss: WebSocket.Server;
+  private wss: WebSocketServer;
   private tools: Map<string, ATPMCPTool> = new Map();
   private config: ATPMCPServerConfig;
   private clients: Map<WebSocket, MCPAuthContext> = new Map();
@@ -36,7 +36,7 @@ export class QuantumSafeMCPServer {
     this.config = config;
     this.app = express();
     this.server = http.createServer(this.app);
-    this.wss = new WebSocket.Server({ server: this.server });
+    this.wss = new WebSocketServer({ server: this.server });
     
     // Initialize quantum-safe cryptography
     this.cryptoManager = new CryptoAgilityManager({

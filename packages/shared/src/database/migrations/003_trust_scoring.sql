@@ -7,10 +7,10 @@ CREATE TABLE IF NOT EXISTS agent_interactions (
   interaction_type VARCHAR(100) NOT NULL,
   success BOOLEAN NOT NULL,
   details JSONB,
-  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-  INDEX idx_agent_interactions_did (agent_did),
-  INDEX idx_agent_interactions_created (created_at)
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+CREATE INDEX IF NOT EXISTS idx_agent_interactions_did ON agent_interactions (agent_did);
+CREATE INDEX IF NOT EXISTS idx_agent_interactions_created ON agent_interactions (created_at);
 
 -- Agent reputation tracking
 CREATE TABLE IF NOT EXISTS agent_reputation (
@@ -20,10 +20,10 @@ CREATE TABLE IF NOT EXISTS agent_reputation (
   issuer_did VARCHAR(255) NOT NULL,
   reason TEXT,
   metadata JSONB,
-  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-  INDEX idx_agent_reputation_did (agent_did),
-  INDEX idx_agent_reputation_type (type)
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+CREATE INDEX IF NOT EXISTS idx_agent_reputation_did ON agent_reputation (agent_did);
+CREATE INDEX IF NOT EXISTS idx_agent_reputation_type ON agent_reputation (type);
 
 -- Trust scores storage
 CREATE TABLE IF NOT EXISTS agent_trust_scores (
@@ -45,10 +45,10 @@ CREATE TABLE IF NOT EXISTS agent_trust_relationships (
   established_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   expires_at TIMESTAMP,
   metadata JSONB,
-  UNIQUE(trustor_did, trustee_did),
-  INDEX idx_trust_relationships_trustor (trustor_did),
-  INDEX idx_trust_relationships_trustee (trustee_did)
+  UNIQUE(trustor_did, trustee_did)
 );
+CREATE INDEX IF NOT EXISTS idx_trust_relationships_trustor ON agent_trust_relationships (trustor_did);
+CREATE INDEX IF NOT EXISTS idx_trust_relationships_trustee ON agent_trust_relationships (trustee_did);
 
 -- Create function to update trust score on interaction
 CREATE OR REPLACE FUNCTION update_trust_score_on_interaction()

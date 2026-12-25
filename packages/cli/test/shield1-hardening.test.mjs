@@ -154,7 +154,7 @@ async function limitedService(blocks) {
   return { root, serviceHome, proj, socket, env, alive: () => child.exitCode === null && child.signalCode === null, log: () => err, cleanup: async () => { await stop(); rmSync(root, { recursive: true, force: true }); } };
 }
 
-test('E2C-SHIELD-145: a real service that runs out of room mid-record blocks the call and leaves only whole records', { skip: !posix || !existsSync('/bin/sh') }, async () => {
+test('E2C-SHIELD-145: a real service that runs out of room mid-record blocks the call and leaves only whole records', { skip: process.platform !== 'linux' || !existsSync('/bin/sh') }, async () => {
   const w = await limitedService(64);
   const saved = { ATP_HOME: process.env.ATP_HOME, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR };
   process.env.ATP_HOME = join(w.root, 'user-atp');
