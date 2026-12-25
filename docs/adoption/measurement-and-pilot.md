@@ -9,6 +9,19 @@ python3 -m unittest discover -s tools/adoption -p 'test_*.py'
 python3 tools/adoption/snapshot.py --end 2026-11-01 --output /tmp/atp-adoption-2026-11-01.json
 ```
 
+To also write the weekly report, update the saved history and check for alerts:
+
+```sh
+python3 tools/adoption/snapshot.py --output /tmp/atp-adoption.json --report /tmp/atp-adoption.md \
+  --history docs/adoption/npm-history.csv --repo . --github agent-trust-protocol/atp-core
+```
+
+- `--history` keeps one row per day and package in `npm-history.csv` and reports days that npm changed later. Where npm's downloads host can't be reached, `--from-history` builds the same report from that file.
+- `--repo` flags a version that is in this repository but was never published.
+- `--github` counts issues and pull requests from people outside the project. Set `GITHUB_TOKEN` to a token with push access to include visitor counts; without it they read as unavailable, never as zero.
+
+Alerts compare whole weeks, so one busy day does not raise one: crossing 1,000, 2,500, 5,000 or 10,000 requests, four weeks in a row above a level, a change of more than 25% and at least 200 requests, a package that doubled to 300 or more, a halved quiet-day median for the SDK, an unpublished version, and an ATP dependency npm can't supply. Each weekly alert says how much of the week fell on release dates.
+
 Omit --end to use yesterday UTC. Archive each JSON snapshot with its retrieval timestamp in the existing reporting process; do not create a second scheduled reporting job. It contains original daily observations and source URLs, published release dates, and current/prior 7/30-day summaries for each package. Failed sources or missing dates fail the run; they never become zero downloads.
 
 Compare the non-release daily mean AND median between equal windows. The exclusion covers each package's publication dates, not all release-related activity. Quiet dates still contain CI, bots, dependencies and repeated installs. Compare old and new snapshots for identical dates to identify backfill. Zero observations remain visible and potentially provisional. Report SDK downloads separately from the overlapping ecosystem sum. The internal target is 5,000 requests in a rolling 30 days; it is not verified OpenAI eligibility or a unique-user count.
