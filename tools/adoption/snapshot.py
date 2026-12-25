@@ -138,6 +138,8 @@ def caret(version, minimum):
 
 
 def fetch(url, headers=None):
+    if not url.startswith(('https://', 'http://127.0.0.1:')):  # The local address is the test stand-in.
+        raise ValueError(f'Refusing to read {url}: only https addresses are allowed.')
     request = urllib.request.Request(url, headers={'User-Agent': 'atp-adoption-snapshot', **(headers or {})})
     with urllib.request.urlopen(request, timeout=30) as response:
         return json.load(response)
