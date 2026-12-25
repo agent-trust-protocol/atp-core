@@ -1,144 +1,46 @@
 # MCP (Model Context Protocol) Setup
 
-ATP supports the Model Context Protocol (MCP) for secure AI agent communication and tooling.
+> **Status: experimental, not for production.** This page describes what is in this repository today. The [protocol support inventory](PROTOCOL-SUPPORT.md) lists the status of every protocol.
 
-## Quick Setup
+## What exists
 
-### 1. Basic MCP Configuration
+ATP's MCP server is source code in `packages/protocol-integrations/src/mcp`, part of the private `@atp/protocol-integrations` package. It is not published to npm and has not been independently reviewed. `docker-compose.yml` starts it as the `protocol-integrations` service, with the MCP WebSocket on port 3007.
 
-Add to your `mcp-config.json`:
+## Before you run it
 
-```json
-{
-  "mcpServers": {
-    "agent-trust-protocol": {
-      "command": "node",
-      "args": ["/path/to/atp-mcp-server.js"],
-      "env": {
-        "ATP_TRUST_LEVEL": "verified"
-      }
-    }
-  }
-}
-```
+- It has not been independently security reviewed. Do not rely on it for access decisions.
+- It does not encrypt MCP traffic. Keep it on your own machine. `docker-compose.yml` publishes ports 3006 and 3007 on every network interface; to limit them to your machine, change them to `127.0.0.1:3006:3006` and `127.0.0.1:3007:3007`.
+- There is no standalone `atp-mcp-server.js`. Earlier versions of this page configured that file and the `ATP_TRUST_LEVEL`, `ATP_MIN_TRUST_SCORE` and `ATP_REQUIRE_QUANTUM_SAFE` variables. The file does not exist and no code reads those variables.
 
-### 2. Context7 MCP Integration
+## Running it locally
 
-Context7 provides advanced documentation and context management capabilities. Add it to your MCP configuration:
+Create `.env` first, as in [Getting Started](getting-started.md#docker-compose).
 
-```json
-{
-  "mcpServers": {
-    "context7": {
-      "type": "http",
-      "url": "https://mcp.context7.com/mcp",
-      "headers": {
-        "CONTEXT7_API_KEY": "YOUR_CONTEXT7_API_KEY"
-      }
-    }
-  }
-}
-```
-
-#### Getting Your Context7 API Key
-
-1. Visit [Context7 MCP](https://mcp.context7.com/)
-2. Sign up for an account
-3. Generate an API key in your dashboard
-4. Replace `YOUR_API_KEY` in the configuration above
-
-### 3. Claude Desktop Integration
-
-For Claude Desktop, use `claude-desktop-config.json`:
-
-```json
-{
-  "mcpServers": {
-    "agent-trust-protocol": {
-      "command": "node",
-      "args": ["/Users/your-user/agent-trust-protocol/claude-atp-client.js"],
-      "env": {
-        "ATP_TRUST_LEVEL": "verified",
-        "ATP_CLIENT_DID": "did:atp:claude-desktop"
-      }
-    },
-    "context7": {
-      "type": "http",
-      "url": "https://mcp.context7.com/mcp",
-      "headers": {
-        "CONTEXT7_API_KEY": "YOUR_API_KEY"
-      }
-    }
-  }
-}
-```
-
-## Features
-
-### ATP MCP Server
-- **Quantum-safe cryptography** for all communications
-- **DID-based identity** verification
-- **Trust scoring** and validation
-- **Audit trails** for all operations
-
-### Context7 MCP Server
-- **Documentation generation** and management
-- **Context-aware code assistance**
-- **Knowledge base integration**
-- **Multi-format support** (Markdown, JSON, etc.)
-
-## Security
-
-All MCP communications through ATP are:
-- **End-to-end encrypted** with quantum-safe algorithms
-- **Cryptographically signed** for authenticity
-- **Trust-scored** for reliability
-- **Audit-logged** for compliance
-
-## Troubleshooting
-
-### Connection Issues
 ```bash
-# Check ATP services
-docker-compose ps
-
-# Test MCP connection
-curl -X POST http://localhost:3007/mcp \
-  -H "Content-Type: application/json" \
-  -d '{"method": "ping"}'
+docker compose up -d protocol-integrations
+docker compose ps protocol-integrations
+docker compose logs protocol-integrations
 ```
 
-### API Key Issues
-- Verify your Context7 API key is valid
-- Check rate limits and usage quotas
-- Ensure HTTPS is enabled for production
+The service's health check is `http://localhost:3006/health`.
 
-### Configuration Errors
-```bash
-# Validate JSON syntax
-cat mcp-config.json | jq .
+## Enforcing ATP decisions on tool calls today
 
-# Check file permissions
-ls -la mcp-config.json
-```
+To have ATP decide an agent's actions before they run, use a guard rather than this server:
+
+- **Claude Code:** `atp guard install claude-code` ([ATP CLI](../packages/cli/README.md))
+- **Your own agent:** `atp guard hook agent --identity <file>`, as the [create-atp-agent](../packages/create-atp-agent/README.md) starter does
+- **Hermes Agent:** [`atp-hermes-hook`](../packages/hermes-hook/README.md)
+
+Each guard decides only the actions routed through it.
+
+## Third-party MCP servers
+
+ATP does not wrap, sign or audit other MCP servers, such as Context7. Configure those as their own documentation says.
 
 ## Advanced Configuration
 
-### Custom Trust Levels
-```json
-{
-  "mcpServers": {
-    "secure-server": {
-      "command": "node",
-      "args": ["server.js"],
-      "env": {
-        "ATP_MIN_TRUST_SCORE": "0.8",
-        "ATP_REQUIRE_QUANTUM_SAFE": "true"
-      }
-    }
-  }
-}
-```
+The server does not read the setting below yet. Per-tool rate limits are defined in `packages/protocol-integrations/src/mcp/tools.ts`.
 
 ### Rate Limiting
 ```json

@@ -1,55 +1,55 @@
 # Getting Started with Agent Trust Protocol
 
-This guide will help you get ATP up and running in just a few minutes.
+**Start here:** the quickest way to try ATP is the starter, which creates an agent project on the SDK. From starter 1.8.0, the agent saves its own `did:atp` and asks ATP before each action:
+
+```bash
+npx create-atp-agent my-agent
+cd my-agent && npm install && npm start
+```
+
+See the [create-atp-agent README](../packages/create-atp-agent/README.md) and the [SDK quickstart](../packages/sdk/README.md#quickstart).
+
+The rest of this page covers the older service stack: identity, credential and permission services behind an RPC gateway.
 
 ## Prerequisites
 
-- Node.js 18+ 
-- Docker & Docker Compose (recommended)
+- Node.js 20+
+- Docker with Compose v2
 - Git
 
 ## Installation
 
-### Option 1: Docker Compose (Recommended)
+### Docker Compose
 
-This is the fastest way to get all ATP services running:
+Docker Compose is the documented way to run the service stack:
 
 ```bash
 # Clone the repository
-git clone https://github.com/agent-trust-protocol/atp.git
-cd agent-trust-protocol
+git clone https://github.com/agent-trust-protocol/atp-core.git
+cd atp-core
 
-# Start all services
-docker-compose up -d
+# Create .env, then fill in the five values marked REQUIRED.
+# `openssl rand -hex 32` makes a suitable value for each of them.
+cp .env.docker.example .env
+
+# Start the ATP services (Postgres starts with them)
+docker compose up -d identity-service vc-service permission-service \
+  audit-logger monitoring-service protocol-integrations rpc-gateway
 
 # Check that services are healthy
-docker-compose ps
+docker compose ps
 ```
 
-You should see all services running:
+You should see these services running:
 - `identity-service` on port 3001
-- `vc-service` on port 3002  
+- `vc-service` on port 3002
 - `permission-service` on port 3003
-- `rpc-gateway` on ports 3000 (HTTP) and 8080 (WebSocket)
-- `nginx` on port 80 (load balancer)
+- `audit-logger` on port 3005
+- `protocol-integrations` on ports 3006 (HTTP) and 3007 (MCP WebSocket)
+- `monitoring-service` on port 3010
+- `rpc-gateway` on ports 3000 (HTTP) and 8081 (WebSocket)
 
-### Option 2: Local Development
-
-If you want to run services locally for development:
-
-```bash
-# Install dependencies
-npm install
-
-# Build all packages
-npm run build
-
-# Start services (each in a separate terminal)
-npm run dev --workspace=@atp/identity-service
-npm run dev --workspace=@atp/vc-service  
-npm run dev --workspace=@atp/permission-service
-npm run dev --workspace=@atp/rpc-gateway
-```
+Compose publishes these ports, and Postgres on 5432, on every network interface of your machine. Use a machine or network you trust, or put `127.0.0.1:` in front of each published port in `docker-compose.yml`. The file is for local development (`NODE_ENV=development`), not for production.
 
 ## Verify Installation
 
@@ -68,9 +68,11 @@ curl -X POST http://localhost:3001/identity/register
 # Should return a new DID and private key
 ```
 
+> **Key custody:** with no `publicKey` in the request body, the identity service generates the key pair itself, stores an encrypted copy of the private key, and returns it. Anyone who can read that response, or the stored copy together with the service's encryption key, has the private key. Use this only for local testing. To keep the private key off the service, generate the key pair yourself and send only the public key, as `{"publicKey": "..."}`. The service then stores no private key.
+
 ## Your First Agent
 
-Let's create a simple agent that registers with ATP:
+This sample registers an agent with the service stack and connects to the gateway. It has not been tested against the current services; to start from code that is, use the starter at the top of this page.
 
 ### 1. Create Agent Project
 
@@ -125,7 +127,7 @@ class MyAgent {
 
   async connect() {
     return new Promise((resolve) => {
-      this.ws = new WebSocket('ws://localhost:8080/rpc');
+      this.ws = new WebSocket('ws://localhost:8081/rpc');
       
       this.ws.on('open', () => {
         console.log('🔌 Connected to ATP Gateway');
@@ -181,7 +183,7 @@ new MyAgent().start().catch(console.error);
 node agent.js
 
 # Output:
-# 🆔 Registered DID: did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK
+# 🆔 Registered DID: did:atp:…
 # 🔌 Connected to ATP Gateway  
 # 📨 Received: {"type":"notification","payload":{"event":"connected"}}
 # 📨 Received: {"type":"notification","payload":{"event":"authenticated","success":true}}
@@ -194,7 +196,7 @@ Congratulations! You've created your first ATP agent.
 
 ### 1. Weather Data Provider
 
-Create an agent that provides weather data with verifiable credentials:
+Create an agent that provides weather data with verifiable credentials. In this older service API, `vc.issue` takes the issuer's private key in the request, so the credential service sees it. Run it only against services you control, for local testing.
 
 ```javascript
 // Register a weather data schema
@@ -273,7 +275,7 @@ For your own Hermes profile, install the configurable [`atp-hermes-hook`](../pac
 - **Build Multi-Agent Workflows**: See [Integration Guide](integration.md)
 - **Understand Security**: Review [Security Model](security.md)
 - **Deploy to Production**: Check [Deployment Guide](deployment.md)
-- **Join the Community**: [Discord](https://discord.gg/atp-dev) | [GitHub](https://github.com/agent-trust-protocol/atp)
+- **Join the Community**: [Discord](https://discord.gg/atp-dev) | [GitHub](https://github.com/agent-trust-protocol/atp-core)
 
 ## Troubleshooting
 
@@ -281,10 +283,10 @@ For your own Hermes profile, install the configurable [`atp-hermes-hook`](../pac
 
 ```bash
 # Check if ports are in use
-lsof -i :3000-3003,8080
+lsof -i :3000-3010,5432,8081
 
 # View service logs
-docker-compose logs identity-service
+docker compose logs identity-service
 ```
 
 ### Connection refused
