@@ -14,51 +14,42 @@ The rest of this page covers the older service stack: identity, credential and p
 ## Prerequisites
 
 - Node.js 20+
-- Docker & Docker Compose (recommended)
+- Docker with Compose v2
 - Git
 
 ## Installation
 
-### Option 1: Docker Compose (Recommended)
+### Docker Compose
 
-This is the fastest way to get all ATP services running:
+Docker Compose is the documented way to run the service stack:
 
 ```bash
 # Clone the repository
 git clone https://github.com/agent-trust-protocol/atp-core.git
 cd atp-core
 
-# Start all services
-docker-compose up -d
+# Create .env, then fill in the five values marked REQUIRED.
+# `openssl rand -hex 32` makes a suitable value for each of them.
+cp .env.docker.example .env
+
+# Start the ATP services (Postgres starts with them)
+docker compose up -d identity-service vc-service permission-service \
+  audit-logger monitoring-service protocol-integrations rpc-gateway
 
 # Check that services are healthy
-docker-compose ps
+docker compose ps
 ```
 
-You should see all services running:
+You should see these services running:
 - `identity-service` on port 3001
-- `vc-service` on port 3002  
+- `vc-service` on port 3002
 - `permission-service` on port 3003
-- `rpc-gateway` on ports 3000 (HTTP) and 8080 (WebSocket)
-- `nginx` on port 80 (load balancer)
+- `audit-logger` on port 3005
+- `protocol-integrations` on ports 3006 (HTTP) and 3007 (MCP WebSocket)
+- `monitoring-service` on port 3010
+- `rpc-gateway` on ports 3000 (HTTP) and 8081 (WebSocket)
 
-### Option 2: Local Development
-
-If you want to run services locally for development:
-
-```bash
-# Install dependencies
-npm install
-
-# Build all packages
-npm run build
-
-# Start services (each in a separate terminal)
-npm run dev --workspace=@atp/identity-service
-npm run dev --workspace=@atp/vc-service  
-npm run dev --workspace=@atp/permission-service
-npm run dev --workspace=@atp/rpc-gateway
-```
+Compose publishes these ports, and Postgres on 5432, on every network interface of your machine. Use a machine or network you trust, or put `127.0.0.1:` in front of each published port in `docker-compose.yml`. The file is for local development (`NODE_ENV=development`), not for production.
 
 ## Verify Installation
 
@@ -81,7 +72,7 @@ curl -X POST http://localhost:3001/identity/register
 
 ## Your First Agent
 
-Let's create a simple agent that registers with ATP:
+This sample registers an agent with the service stack and connects to the gateway. It has not been tested against the current services; to start from code that is, use the starter at the top of this page.
 
 ### 1. Create Agent Project
 
@@ -136,7 +127,7 @@ class MyAgent {
 
   async connect() {
     return new Promise((resolve) => {
-      this.ws = new WebSocket('ws://localhost:8080/rpc');
+      this.ws = new WebSocket('ws://localhost:8081/rpc');
       
       this.ws.on('open', () => {
         console.log('🔌 Connected to ATP Gateway');
@@ -292,10 +283,10 @@ For your own Hermes profile, install the configurable [`atp-hermes-hook`](../pac
 
 ```bash
 # Check if ports are in use
-lsof -i :3000-3003,8080
+lsof -i :3000-3010,5432,8081
 
 # View service logs
-docker-compose logs identity-service
+docker compose logs identity-service
 ```
 
 ### Connection refused

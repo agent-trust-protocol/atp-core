@@ -9,10 +9,12 @@ ATP's MCP server is source code in `packages/protocol-integrations/src/mcp`, par
 ## Before you run it
 
 - It has not been independently security reviewed. Do not rely on it for access decisions.
-- It does not encrypt MCP traffic. Keep it on your own machine, and port 3007 on localhost.
+- It does not encrypt MCP traffic. Keep it on your own machine. `docker-compose.yml` publishes ports 3006 and 3007 on every network interface; to limit them to your machine, change them to `127.0.0.1:3006:3006` and `127.0.0.1:3007:3007`.
 - There is no standalone `atp-mcp-server.js`. Earlier versions of this page configured that file and the `ATP_TRUST_LEVEL`, `ATP_MIN_TRUST_SCORE` and `ATP_REQUIRE_QUANTUM_SAFE` variables. The file does not exist and no code reads those variables.
 
 ## Running it locally
+
+Create `.env` first, as in [Getting Started](getting-started.md#docker-compose).
 
 ```bash
 docker compose up -d protocol-integrations
