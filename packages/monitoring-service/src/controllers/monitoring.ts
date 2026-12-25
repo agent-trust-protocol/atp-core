@@ -171,21 +171,10 @@ export class MonitoringController {
       const metrics = await this.metricsCollector.collectMetrics();
       const recentAlerts = await this.alertingService.getAlerts({ limit: 5 });
       
-      // Calculate uptime percentages
-      const avgUptime = metrics.services.reduce((sum, service) => sum + service.uptime, 0) / metrics.services.length;
-      
-      // Calculate trends (simplified - in production would compare with historical data)
-      const trends = {
-        activeAgents: '+12%', // Would be calculated from historical data
-        performance: '+5%',
-        security: '0%',
-        uptime: `${avgUptime.toFixed(1)}%`
-      };
-
       const dashboardData = {
         overview: {
           activeAgents: metrics.business.activeAgents,
-          systemUptime: avgUptime,
+          systemUptime: null, // not tracked
           avgResponseTime: metrics.performance.avgResponseTime,
           totalEvents: metrics.business.auditEvents
         },
@@ -193,7 +182,7 @@ export class MonitoringController {
         performance: metrics.performance,
         security: metrics.security,
         recentAlerts: recentAlerts.slice(0, 5),
-        trends
+        trends: null // not calculated
       };
 
       res.json({

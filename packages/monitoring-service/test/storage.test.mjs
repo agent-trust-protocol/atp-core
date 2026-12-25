@@ -9,12 +9,15 @@ test('sqlite3 native storage: immediate write, history, latest, retention and re
   const dir = await mkdtemp(join(tmpdir(), 'atp-metrics-'));
   const path = join(dir, 'metrics.db');
   let db = new MetricsStorage(path);
-  const fresh = { timestamp: new Date().toISOString(), services: [], performance: { activeConnections: 7 }, security: {}, business: {} };
+  const fresh = { schemaVersion: 2, timestamp: new Date().toISOString(), services: [], performance: { activeConnections: 7 }, security: {}, business: {} };
   const old = { ...fresh, timestamp: new Date(Date.now() - 40 * 86400000).toISOString() };
   try {
     // No sleep: initialization must finish before the first write.
     await db.storeMetrics(old);
     await db.storeMetrics(fresh);
+    // Written before version 2, when missing figures were invented: kept, never returned.
+    const { schemaVersion, ...invented } = fresh;
+    await db.storeMetrics({ ...invented, timestamp: new Date(Date.now() + 1000).toISOString() });
     assert.deepEqual(await db.getLatestMetrics(), fresh);
     assert.deepEqual(await db.getMetricsHistory({ timeRange: 'day', limit: 1 }), [fresh]);
     await db.cleanup();

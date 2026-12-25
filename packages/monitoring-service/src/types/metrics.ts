@@ -5,14 +5,20 @@
 export interface ServiceHealth {
   name: string;
   status: 'online' | 'offline' | 'degraded';
-  uptime: number;
+  /** null: uptime over time is not tracked. */
+  uptime: number | null;
   lastCheck: string;
   responseTime: number;
   version?: string;
   url: string;
 }
 
+/** null means not measured. It never means zero, and is never replaced by an estimate. */
+export type Measured = number | null;
+
 export interface SystemMetrics {
+  /** 2: every number was measured. Records without it hold invented figures and are not returned. */
+  schemaVersion: 2;
   timestamp: string;
   
   // Core Services
@@ -20,29 +26,30 @@ export interface SystemMetrics {
   
   // Performance Metrics
   performance: {
-    activeConnections: number;
-    signaturesGenerated: number;
-    avgResponseTime: number;
-    requestsPerSecond: number;
-    errorRate: number;
+    activeConnections: Measured;
+    signaturesGenerated: Measured;
+    /** Mean time of this round's health checks that were answered, in ms. */
+    avgResponseTime: Measured;
+    requestsPerSecond: Measured;
+    errorRate: Measured;
     memoryUsage: number;
     cpuUsage: number;
   };
   
   // Security Metrics
   security: {
-    trustTransactions: number;
-    failedAuthentications: number;
-    compromisedAgents: number;
-    quantumThreats: number;
+    trustTransactions: Measured;
+    failedAuthentications: Measured;
+    compromisedAgents: Measured;
+    quantumThreats: Measured;
   };
   
   // Business Metrics
   business: {
-    registeredAgents: number;
-    activeAgents: number;
-    credentialsIssued: number;
-    auditEvents: number;
+    registeredAgents: Measured;
+    activeAgents: Measured;
+    credentialsIssued: Measured;
+    auditEvents: Measured;
   };
 }
 
