@@ -1,12 +1,16 @@
 /**
- * ACP Security Wrapper
- * Production-ready security layer for IBM Agent Communication Protocol
+ * ACP message checks: size, rate limit, trust list, freshness and trust score.
+ *
+ * EXPERIMENTAL. It does not sign, authenticate or encrypt. The sender's DID and agent id are what the
+ * message claims, so the trust list and trust score apply to an unproven name. Asking for signing or
+ * authentication is refused at construction (see ../unavailable-protection).
  */
 
 import { EventEmitter } from 'events';
-import { createHash } from 'crypto';
+import { randomBytes } from 'crypto';
 import { ACPSecurityConfig, SecuredACPMessage, ACPMessage } from './types';
 import { TrustScoringEngine, AuditLogger } from '@atp/shared';
+import { requireTurnedOff } from '../unavailable-protection';
 
 export class ACPSecurityWrapper extends EventEmitter {
   private config: ACPSecurityConfig;
@@ -16,6 +20,10 @@ export class ACPSecurityWrapper extends EventEmitter {
 
   constructor(config: ACPSecurityConfig) {
     super();
+    requireTurnedOff('ACP', {
+      enforceAuthentication: config.enforceAuthentication,
+      requireQuantumSafeSignatures: config.requireQuantumSafeSignatures,
+    });
     this.config = config;
     // Inject the credential verifier so genuinely verified VCs count toward
     // trust. Without one the engine fails closed (zero credentials credited).
@@ -24,12 +32,12 @@ export class ACPSecurityWrapper extends EventEmitter {
   }
 
   /**
-   * Secure an outgoing ACP message
+   * Check an outgoing ACP message and attach its ATP headers. The content is sent as it is.
    */
   async secureMessage(
     message: ACPMessage,
     agentDID: string,
-    privateKey: string
+    _privateKey: string
   ): Promise<SecuredACPMessage> {
     try {
       // Check message size
@@ -43,14 +51,6 @@ export class ACPSecurityWrapper extends EventEmitter {
         throw new Error('Rate limit exceeded for agent');
       }
 
-      // Create quantum-safe signature if required
-      let signature = '';
-      if (this.config.requireQuantumSafeSignatures) {
-        const messageHash = this.createMessageHash(message);
-        // In real implementation, use actual quantum-safe signing
-        signature = await this.createQuantumSafeSignature(messageHash, privateKey);
-      }
-
       // Get trust level
       const trustLevel = await this.trustEngine.evaluateAgent(agentDID);
 
@@ -58,7 +58,7 @@ export class ACPSecurityWrapper extends EventEmitter {
         ...message,
         atpHeaders: {
           clientDID: agentDID,
-          signature,
+          signature: '',
           trustLevel: String(trustLevel.level),
           timestamp: Date.now(),
           nonce: this.generateNonce()
@@ -67,7 +67,7 @@ export class ACPSecurityWrapper extends EventEmitter {
           to: [],
           from: { aid: message.sender, name: message.sender, addresses: [] },
           date: new Date(),
-          encrypted: this.config.requireQuantumSafeSignatures
+          encrypted: false
         }
       };
 
@@ -95,7 +95,7 @@ export class ACPSecurityWrapper extends EventEmitter {
   }
 
   /**
-   * Verify an incoming secured ACP message
+   * Check an incoming ACP message. `isValid` does not mean the sender is who the message says.
    */
   async verifyMessage(securedMessage: SecuredACPMessage): Promise<{
     isValid: boolean;
@@ -103,30 +103,18 @@ export class ACPSecurityWrapper extends EventEmitter {
     reason?: string;
   }> {
     try {
-      // Check authentication if required
-      if (this.config.enforceAuthentication && !securedMessage.atpHeaders.clientDID) {
+      if (!securedMessage.atpHeaders.clientDID) {
         return { isValid: false, reason: 'Missing client DID' };
+      }
+
+      if (securedMessage.envelope?.encrypted) {
+        return { isValid: false, reason: 'Encrypted ACP messages are not supported' };
       }
 
       // Check if agent is trusted
       if (this.config.trustedAgents.length > 0 && 
           !this.config.trustedAgents.includes(securedMessage.sender)) {
         return { isValid: false, reason: 'Agent not in trusted list' };
-      }
-
-      // Verify quantum-safe signature
-      if (this.config.requireQuantumSafeSignatures) {
-        const messageHash = this.createMessageHash(securedMessage);
-        const isValidSignature = await this.verifyQuantumSafeSignature(
-          messageHash,
-          securedMessage.atpHeaders.signature,
-          securedMessage.atpHeaders.clientDID
-        );
-
-        if (!isValidSignature) {
-          await this.logSecurityViolation(securedMessage, 'Invalid quantum-safe signature');
-          return { isValid: false, reason: 'Invalid signature' };
-        }
       }
 
       // Check message freshness
@@ -257,34 +245,8 @@ export class ACPSecurityWrapper extends EventEmitter {
     return true;
   }
 
-  private createMessageHash(message: ACPMessage): string {
-    const content = JSON.stringify({
-      id: message.id,
-      performative: message.performative,
-      sender: message.sender,
-      receiver: message.receiver,
-      content: message.content
-    });
-    return createHash('sha256').update(content).digest('hex');
-  }
-
-  private async createQuantumSafeSignature(messageHash: string, privateKey: string): Promise<string> {
-    // In real implementation, use actual quantum-safe cryptography library
-    return createHash('sha256').update(messageHash + privateKey).digest('hex');
-  }
-
-  private async verifyQuantumSafeSignature(
-    messageHash: string, 
-    signature: string, 
-    publicKey: string
-  ): Promise<boolean> {
-    // In real implementation, use actual quantum-safe verification
-    const expectedSignature = createHash('sha256').update(messageHash + publicKey).digest('hex');
-    return signature === expectedSignature;
-  }
-
   private generateNonce(): string {
-    return Math.random().toString(36).substring(2, 15);
+    return randomBytes(16).toString('hex');
   }
 
   private async logSecurityViolation(message: SecuredACPMessage, reason: string): Promise<void> {

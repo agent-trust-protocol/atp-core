@@ -1,12 +1,16 @@
 /**
- * AGP Security Wrapper
- * Enterprise-grade security layer for Cisco Agent Gateway Protocol
+ * AGP message checks: size, rate limit, trust list, session and trust score.
+ *
+ * EXPERIMENTAL. It does not sign, authenticate or encrypt. The sender's DID and agent id are what the
+ * message claims, so the trust list and trust score apply to an unproven name. Asking for signing,
+ * authentication or encryption is refused at construction (see ../unavailable-protection).
  */
 
 import { EventEmitter } from 'events';
-import { createHash, createCipheriv, createDecipheriv, randomBytes } from 'crypto';
+import { createHash, randomBytes } from 'crypto';
 import { AGPSecurityConfig, SecuredAGPMessage, AGPMessage } from './types';
 import { TrustScoringEngine, AuditLogger } from '@atp/shared';
+import { requireTurnedOff } from '../unavailable-protection';
 
 export class AGPSecurityWrapper extends EventEmitter {
   private config: AGPSecurityConfig;
@@ -17,6 +21,11 @@ export class AGPSecurityWrapper extends EventEmitter {
 
   constructor(config: AGPSecurityConfig) {
     super();
+    requireTurnedOff('AGP', {
+      enforceAuthentication: config.enforceAuthentication,
+      requireEncryption: config.requireEncryption,
+      quantumSafeEnabled: config.quantumSafeEnabled,
+    });
     this.config = config;
     // Inject the credential verifier so genuinely verified VCs count toward
     // trust. Without one the engine fails closed (zero credentials credited).
@@ -26,12 +35,12 @@ export class AGPSecurityWrapper extends EventEmitter {
   }
 
   /**
-   * Secure an outgoing AGP message with quantum-safe protection
+   * Check an outgoing AGP message and attach its ATP headers. The payload is sent as it is.
    */
   async secureMessage(
     message: AGPMessage,
     agentDID: string,
-    privateKey: string
+    _privateKey: string
   ): Promise<SecuredAGPMessage> {
     try {
       // Validate message size
@@ -45,40 +54,23 @@ export class AGPSecurityWrapper extends EventEmitter {
         throw new Error('Rate limit exceeded for agent');
       }
 
-      // Create message hash for integrity
-      const messageHash = this.createMessageHash(message);
-
-      // Create quantum-safe signature
-      let signature = '';
-      if (this.config.quantumSafeEnabled) {
-        signature = await this.createQuantumSafeSignature(messageHash, privateKey);
-      }
-
-      // Encrypt payload if required
-      let encryptedPayload = message.payload;
-      if (this.config.requireEncryption) {
-        encryptedPayload = await this.encryptPayload(message.payload, agentDID);
-      }
-
       // Get trust level
       const trustLevel = await this.trustEngine.evaluateAgent(agentDID);
 
       // Create secured message
       const securedMessage: SecuredAGPMessage = {
         ...message,
-        payload: encryptedPayload,
         atpHeaders: {
           clientDID: agentDID,
-          signature,
+          signature: '',
           trustLevel: String(trustLevel.level),
-          nonce: this.generateNonce(),
-          encryptionMethod: this.config.requireEncryption ? 'AES-256-GCM' : undefined
+          nonce: this.generateNonce()
         },
         securityContext: {
-          authenticated: this.config.enforceAuthentication,
-          authorized: true,
-          encrypted: this.config.requireEncryption,
-          integrityChecked: this.config.quantumSafeEnabled
+          authenticated: false,
+          authorized: false,
+          encrypted: false,
+          integrityChecked: false
         }
       };
 
@@ -93,7 +85,7 @@ export class AGPSecurityWrapper extends EventEmitter {
             messageType: message.messageType,
             targetAgent: message.targetAgent,
             trustLevel: String(trustLevel.level),
-            encrypted: this.config.requireEncryption
+            encrypted: false
           }
         });
       }
@@ -108,7 +100,7 @@ export class AGPSecurityWrapper extends EventEmitter {
   }
 
   /**
-   * Verify and decrypt an incoming secured AGP message
+   * Check an incoming AGP message. `isValid` does not mean the sender is who the message says.
    */
   async verifyMessage(securedMessage: SecuredAGPMessage): Promise<{
     isValid: boolean;
@@ -116,30 +108,19 @@ export class AGPSecurityWrapper extends EventEmitter {
     reason?: string;
   }> {
     try {
-      // Check authentication if required
-      if (this.config.enforceAuthentication && !securedMessage.atpHeaders.clientDID) {
-        return { isValid: false, reason: 'Missing client authentication' };
+      if (!securedMessage.atpHeaders.clientDID) {
+        return { isValid: false, reason: 'Missing client DID' };
+      }
+
+      // Nothing here can decrypt, and handing on ciphertext as a payload would hide that.
+      if (securedMessage.securityContext.encrypted) {
+        return { isValid: false, reason: 'Encrypted AGP payloads are not supported' };
       }
 
       // Check if agent is in trusted list
       if (this.config.trustedAgents.length > 0 && 
           !this.config.trustedAgents.includes(securedMessage.sourceAgent)) {
         return { isValid: false, reason: 'Agent not in trusted list' };
-      }
-
-      // Verify quantum-safe signature if enabled
-      if (this.config.quantumSafeEnabled && securedMessage.atpHeaders.signature) {
-        const messageHash = this.createMessageHash(securedMessage);
-        const isValidSignature = await this.verifyQuantumSafeSignature(
-          messageHash,
-          securedMessage.atpHeaders.signature,
-          securedMessage.atpHeaders.clientDID
-        );
-
-        if (!isValidSignature) {
-          await this.logSecurityViolation(securedMessage, 'Invalid quantum-safe signature');
-          return { isValid: false, reason: 'Invalid signature' };
-        }
       }
 
       // Check session validity
@@ -154,20 +135,7 @@ export class AGPSecurityWrapper extends EventEmitter {
         return { isValid: false, reason: 'Insufficient trust level' };
       }
 
-      // Decrypt payload if encrypted
-      let decryptedPayload = securedMessage.payload;
-      if (securedMessage.securityContext.encrypted) {
-        decryptedPayload = await this.decryptPayload(
-          securedMessage.payload,
-          securedMessage.atpHeaders.clientDID
-        );
-      }
-
-      // Create verified message
-      const verifiedMessage: AGPMessage = {
-        ...securedMessage,
-        payload: decryptedPayload
-      };
+      const verifiedMessage: AGPMessage = { ...securedMessage };
 
       // Log successful verification
       if (this.config.enableAuditLogging) {
@@ -390,56 +358,16 @@ export class AGPSecurityWrapper extends EventEmitter {
     return createHash('sha256').update(content).digest('hex');
   }
 
-  private async createQuantumSafeSignature(messageHash: string, privateKey: string): Promise<string> {
-    // In real implementation, use actual quantum-safe cryptography
-    return createHash('sha256').update(messageHash + privateKey).digest('hex');
-  }
-
-  private async verifyQuantumSafeSignature(
-    messageHash: string,
-    signature: string,
-    publicKey: string
-  ): Promise<boolean> {
-    // In real implementation, use actual quantum-safe verification
-    const expectedSignature = createHash('sha256').update(messageHash + publicKey).digest('hex');
-    return signature === expectedSignature;
-  }
-
-  // NOT CONFIDENTIAL: the key is derived from the agent's DID, which is public, exactly as before.
-  // This only makes the existing behaviour run on Node 22+, where createCipher no longer exists,
-  // and adds an integrity check. Real secrecy needs a key agreed with the recipient.
-  private payloadKey(agentDID: string): Buffer {
-    return createHash('sha256').update(`atp-agp-payload-v1:${agentDID}`).digest();
-  }
-
-  private async encryptPayload(payload: any, agentDID: string): Promise<string> {
-    const iv = randomBytes(12);
-    const cipher = createCipheriv('aes-256-gcm', this.payloadKey(agentDID), iv, { authTagLength: 16 });
-    const body = Buffer.concat([cipher.update(JSON.stringify(payload), 'utf8'), cipher.final()]);
-    return Buffer.concat([iv, cipher.getAuthTag(), body]).toString('hex');
-  }
-
-  private async decryptPayload(encryptedPayload: string, agentDID: string): Promise<any> {
-    const raw = Buffer.from(encryptedPayload, 'hex');
-    if (raw.length < 28) throw new Error('encrypted payload is too short');
-    const decipher = createDecipheriv('aes-256-gcm', this.payloadKey(agentDID), raw.subarray(0, 12), {
-      authTagLength: 16,
-    });
-    decipher.setAuthTag(raw.subarray(12, 28));
-    const body = Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]);
-    return JSON.parse(body.toString('utf8'));
-  }
-
   private generateNonce(): string {
-    return Math.random().toString(36).substring(2, 15);
+    return randomBytes(16).toString('hex');
   }
 
   private generateSessionId(): string {
-    return `agp-session-${Date.now()}-${Math.random().toString(36).substring(2, 15)}`;
+    return `agp-session-${randomBytes(16).toString('hex')}`;
   }
 
   private generateSessionToken(): string {
-    return createHash('sha256').update(`${Date.now()}-${Math.random()}`).digest('hex');
+    return randomBytes(32).toString('hex');
   }
 
   private async logSecurityViolation(message: SecuredAGPMessage, reason: string): Promise<void> {
