@@ -12,6 +12,15 @@ function paths(value: unknown, at: Path = []): Path[] {
     : [];
   return at.length === 0 ? inner : [at, ...inner];
 }
+/** A copy of `value` with the member at `path` replaced. */
+function withReplaced(value: unknown, path: Path, next: unknown): unknown {
+  const [head, ...rest] = path;
+  if (head === undefined) return next;
+  if (Array.isArray(value)) return value.map((v, i) => (String(i) === head ? withReplaced(v, rest, next) : v));
+  return Object.fromEntries(
+    Object.entries(value as object).map(([k, v]) => [k, k === head ? withReplaced(v, rest, next) : v]),
+  );
+}
 /** JSON.parse returns Infinity for 1e400, and canonical JSON has no form for it: always a rejection. */
 const UNREPRESENTABLE: unknown[] = [Infinity, [Infinity], { a: -Infinity }];
 /** Wrong but representable. The verdict depends on the field; only an exception is wrong here. */
@@ -32,13 +41,10 @@ describe.each(kinds)('%s', (_name, bundleFile, keyFile, verify) => {
   });
   it('rejects unrepresentable numbers and never throws, whichever member is replaced', () => {
     const wrong: string[] = [];
-    for (const path of paths(JSON.parse(text))) {
+    const original: unknown = JSON.parse(text);
+    for (const path of paths(original)) {
       for (const value of [...UNREPRESENTABLE, ...WRONG_TYPE]) {
-        const bundle = JSON.parse(text);
-        let parent = bundle;
-        for (const k of path.slice(0, -1)) parent = parent[k];
-        parent[path[path.length - 1] as string] = value;
-        const { verdict } = verify(bundle, key);
+        const { verdict } = verify(withReplaced(original, path, value), key);
         if (UNREPRESENTABLE.includes(value) && verdict !== 'REJECT') wrong.push(path.join('.'));
       }
     }
