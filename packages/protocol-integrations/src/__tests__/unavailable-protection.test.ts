@@ -2,6 +2,7 @@ import { ACPSecurityWrapper } from '../acp/security-wrapper';
 import { ACPAdapter } from '../acp/adapter';
 import { AGPSecurityWrapper } from '../agp/security-wrapper';
 import { AGPAdapter } from '../agp/adapter';
+import { AGPGateway } from '../agp/gateway';
 
 // Both wrappers and adapters start interval timers.
 beforeEach(() => jest.useFakeTimers());
@@ -56,6 +57,12 @@ describe.each([
   it('starts when each is explicitly off', () => {
     expect(() => new Wrapper(off)).not.toThrow();
   });
+});
+
+it('a gateway refused at startup leaves no timer running', () => {
+  const config: any = { security: { ...agpOff, requireEncryption: true } };
+  expect(() => new AGPGateway(config)).toThrow('requireEncryption');
+  expect(jest.getTimerCount()).toBe(0);
 });
 
 describe('what the messages claim', () => {

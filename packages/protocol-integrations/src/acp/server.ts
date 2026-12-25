@@ -27,8 +27,9 @@ export class ACPServer extends EventEmitter {
   constructor(config: ACPServerConfig) {
     super();
     this.config = config;
-    this.adapter = new ACPAdapter();
+    // First: it refuses unsupported settings, and the adapter may start timers.
     this.security = new ACPSecurityWrapper(config.security);
+    this.adapter = new ACPAdapter();
     
     this.setupEventHandlers();
   }

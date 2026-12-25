@@ -33,8 +33,9 @@ export class AGPGateway extends EventEmitter {
   constructor(config: AGPGatewayConfig) {
     super();
     this.config = config;
-    this.adapter = new AGPAdapter();
+    // First: it refuses unsupported settings, and the adapter may start timers.
     this.security = new AGPSecurityWrapper(config.security);
+    this.adapter = new AGPAdapter();
     this.metrics = {
       messagesProcessed: 0,
       connectionsCount: 0,
