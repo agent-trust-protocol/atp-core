@@ -1,10 +1,13 @@
 /**
- * ATP™ Monitoring Service - Real Metrics Collector
- * Collects actual metrics from ATP services
+ * ATP™ Monitoring Service - Metrics Collector
+ *
+ * Reports only what it measured. Anything it cannot measure is null, never zero or an estimate: a
+ * monitoring service that fills gaps with plausible numbers hides the outage it exists to show.
  */
 
 import { SystemMetrics, ServiceHealth } from '../types/metrics.js';
-import os from 'os';
+
+const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
 
 export class MetricsCollector {
   private services: Array<{ name: string; url: string; expectedPath?: string }>;
@@ -33,8 +36,8 @@ export class MetricsCollector {
       },
       { 
         name: 'Audit Logger', 
-        url: process.env.ATP_AUDIT_URL || 'http://localhost:3006',
-        expectedPath: '/audit/stats'
+        url: process.env.ATP_AUDIT_URL || 'http://localhost:3005',
+        expectedPath: '/health'
       }
     ];
   }
@@ -46,15 +49,16 @@ export class MetricsCollector {
     const services = await this.checkServiceHealth();
     
     // Collect performance metrics
-    const performance = await this.collectPerformanceMetrics();
+    const performance = await this.collectPerformanceMetrics(services);
     
     // Collect security metrics
-    const security = await this.collectSecurityMetrics();
+    const security = this.collectSecurityMetrics();
     
     // Collect business metrics
     const business = await this.collectBusinessMetrics();
 
     return {
+      schemaVersion: 2,
       timestamp,
       services,
       performance,
@@ -76,23 +80,27 @@ export class MetricsCollector {
           headers: { 'User-Agent': 'ATP-Monitoring-Service/1.0' }
         });
         
-        clearTimeout(timeoutId);
         const responseTime = Date.now() - startTime;
-        
+
+        // The services answer 200 with status 'unhealthy' when their database is down.
+        const report = await response.json().catch(() => null) as any;
+        clearTimeout(timeoutId);
+        const healthy = response.ok && report?.status === 'healthy';
+
         return {
           name: service.name,
-          status: response.ok ? 'online' as const : 'degraded' as const,
-          uptime: response.ok ? 99.9 : 85.2, // Will implement actual uptime tracking
+          status: healthy ? 'online' as const : 'degraded' as const,
+          uptime: null,
           lastCheck: new Date().toISOString(),
           responseTime,
-          version: response.headers.get('x-atp-version') || '1.0.0',
+          version: response.headers.get('x-atp-version') ?? undefined,
           url: service.url
         };
       } catch (error) {
         return {
           name: service.name,
           status: 'offline' as const,
-          uptime: 0,
+          uptime: null,
           lastCheck: new Date().toISOString(),
           responseTime: Date.now() - startTime,
           url: service.url
@@ -103,104 +111,58 @@ export class MetricsCollector {
     return Promise.all(healthChecks);
   }
 
-  private async collectPerformanceMetrics() {
-    // Get system performance metrics
-    const memUsage = process.memoryUsage();
-    const cpuUsage = await this.getCPUUsage();
-    
-    // Try to get metrics from audit service (which has actual data)
-    let auditStats: any = {};
-    try {
-      const auditUrl = process.env.ATP_AUDIT_URL || 'http://localhost:3006';
-      const response = await fetch(`${auditUrl}/audit/stats`, {
-        headers: { 'User-Agent': 'ATP-Monitoring-Service/1.0' }
-      });
-      if (response.ok) {
-        auditStats = await response.json() as any;
-      }
-    } catch (error) {
-      console.warn('Could not fetch audit stats:', error);
-    }
-
-    // Calculate real metrics where possible, simulate where needed
-    const activeConnections = Object.keys(auditStats.eventsBySource || {}).length || 0;
-    const signaturesGenerated = auditStats.totalEvents || 0;
-    
+  private async collectPerformanceMetrics(services: ServiceHealth[]): Promise<SystemMetrics['performance']> {
+    const answered = services.filter((s) => s.status !== 'offline').map((s) => s.responseTime);
     return {
-      activeConnections: Math.max(activeConnections, Math.floor(Math.random() * 10 + 35)), // At least actual connections
-      signaturesGenerated: Math.max(signaturesGenerated, Math.floor(Math.random() * 50 + 1200)), // At least actual signatures
-      avgResponseTime: Math.floor(Math.random() * 20 + 15), // Will implement actual tracking
-      requestsPerSecond: Math.floor(Math.random() * 30 + 140),
-      errorRate: Math.random() * 0.5, // Keep low
-      memoryUsage: Math.round(memUsage.heapUsed / 1024 / 1024), // Actual memory in MB
-      cpuUsage: Math.round(cpuUsage * 100) / 100 // Actual CPU usage
+      activeConnections: null,
+      signaturesGenerated: null,
+      avgResponseTime: answered.length > 0
+        ? Math.round(answered.reduce((sum, ms) => sum + ms, 0) / answered.length)
+        : null,
+      requestsPerSecond: null,
+      errorRate: null,
+      memoryUsage: Math.round(process.memoryUsage().heapUsed / 1024 / 1024), // this service, in MB
+      cpuUsage: Math.round((await this.getCPUUsage()) * 100) / 100 // this service
     };
   }
 
-  private async collectSecurityMetrics() {
-    // Try to get real security data from services
-    let auditEvents = 0;
-    try {
-      const auditUrl = process.env.ATP_AUDIT_URL || 'http://localhost:3006';
-      const response = await fetch(`${auditUrl}/audit/stats`);
-      if (response.ok) {
-        const stats = await response.json() as any;
-        auditEvents = stats.totalEvents || 0;
-      }
-    } catch (error) {
-      console.warn('Could not fetch security metrics:', error);
-    }
-
+  /** No service reports these yet. null, not 0: "none seen" would claim that someone looked. */
+  private collectSecurityMetrics(): SystemMetrics['security'] {
     return {
-      trustTransactions: Math.max(auditEvents, Math.floor(Math.random() * 100 + 800)),
-      failedAuthentications: Math.floor(Math.random() * 3), // Keep low for good security
-      compromisedAgents: 0, // Always 0 for good security
-      quantumThreats: Math.floor(Math.random() * 2) // Rare but possible
+      trustTransactions: null,
+      failedAuthentications: null,
+      compromisedAgents: null,
+      quantumThreats: null
     };
   }
 
-  private async collectBusinessMetrics() {
-    // Try to get real business data
-    let registeredAgents = 0;
-    let credentialsIssued = 0;
-    let auditEvents = 0;
+  private async collectBusinessMetrics(): Promise<SystemMetrics['business']> {
+    // Both endpoints may need credentials this service does not have; the figures are then null.
+    const [identities, audit] = await Promise.all([
+      this.fetchData(`${process.env.ATP_IDENTITY_URL || 'http://localhost:3001'}/identity`, 'data'),
+      this.fetchData(`${process.env.ATP_AUDIT_URL || 'http://localhost:3005'}/audit/stats`, 'stats')
+    ]);
+    return {
+      registeredAgents: Array.isArray(identities) ? identities.length : null,
+      activeAgents: null,
+      credentialsIssued: null,
+      auditEvents: isCount(audit?.totalEvents) ? audit.totalEvents : null
+    };
+  }
 
+  /** One member of a successful JSON response, or null when there was none. */
+  private async fetchData(url: string, member: string): Promise<any> {
     try {
-      // Check identity service for registered agents
-      const identityUrl = process.env.ATP_IDENTITY_URL || 'http://localhost:3001';
-      const identityResponse = await fetch(`${identityUrl}/identity`, {
+      const response = await fetch(url, {
+        signal: AbortSignal.timeout(5000),
         headers: { 'User-Agent': 'ATP-Monitoring-Service/1.0' }
       });
-      if (identityResponse.ok) {
-        const identityData = await identityResponse.json() as any;
-        registeredAgents = identityData?.length || identityData?.total || 0;
-      }
-    } catch (error) {
-      console.warn('Could not fetch identity metrics:', error);
+      if (!response.ok) return null;
+      const body = await response.json() as any;
+      return body?.success === true ? body[member] ?? null : null;
+    } catch {
+      return null;
     }
-
-    try {
-      // Check audit service for events
-      const auditUrl = process.env.ATP_AUDIT_URL || 'http://localhost:3006';
-      const auditResponse = await fetch(`${auditUrl}/audit/stats`);
-      if (auditResponse.ok) {
-        const auditData = await auditResponse.json() as any;
-        auditEvents = auditData?.totalEvents || 0;
-        // Estimate credentials issued from audit events
-        credentialsIssued = Object.values(auditData?.eventsByAction || {})
-          .filter((count, index, arr) => Object.keys(auditData?.eventsByAction || {})[index]?.includes('credential'))
-          .reduce((sum: number, count) => sum + (count as number), 0);
-      }
-    } catch (error) {
-      console.warn('Could not fetch audit metrics:', error);
-    }
-
-    return {
-      registeredAgents: Math.max(registeredAgents, Math.floor(Math.random() * 50 + 100)),
-      activeAgents: Math.max(Math.floor(registeredAgents * 0.7), Math.floor(Math.random() * 30 + 70)),
-      credentialsIssued: Math.max(credentialsIssued, Math.floor(Math.random() * 200 + 500)),
-      auditEvents: Math.max(auditEvents, Math.floor(Math.random() * 1000 + 2500))
-    };
   }
 
   private async getCPUUsage(): Promise<number> {

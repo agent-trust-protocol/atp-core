@@ -14,6 +14,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   are no longer labelled encrypted, authenticated, verified or quantum-safe. Nothing in this
   repository starts these two gateways, and the package was never published.
 
+### Fixed (monitoring service)
+- **The monitoring service no longer invents figures.** It filled gaps with random numbers (such as
+  "at least 1,200 signatures"), fixed "compromised agents" at 0, and showed typed-in uptime and
+  trends. Anything it does not measure is now `null`. Stored records from before this change are kept
+  but no longer returned.
+
+
 ### Added (@atpdeveloper/atp-cli 0.7.0)
 - **Records cut off the end of the audit trail are now reported.** Every record carries its position
   (`seq`), and after every record the CLI writes a signed end receipt, `~/.atp/audit.head.json`: the
