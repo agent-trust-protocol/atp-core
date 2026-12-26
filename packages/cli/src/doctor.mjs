@@ -40,6 +40,7 @@ function claudeProblems(status) {
   return [...new Set(problems)];
 }
 import { paths } from './home.mjs';
+import { plainText } from './plain-text.mjs';
 import { readEntries } from './audit.mjs';
 import { loadConfig } from 'atp-hermes-hook';
 function packageVersion(name) {
@@ -118,7 +119,7 @@ export function doctor({ cwd = process.cwd() } = {}) {
   // MCP tools come from servers the user installed, so no CLI release can classify them: they are the
   // user's to class. A built-in tool the table lacks is a gap in this CLI. Report the two apart.
   const unknown = unknownClaudeTools();
-  const list = (rows) => `${rows.slice(0, 8).map(u => `${u.tool.slice(0, 64)} (${u.count})`).join(', ')}${rows.length > 8 ? `, and ${rows.length - 8} more` : ''}`;
+  const list = (rows) => `${rows.slice(0, 8).map(u => `${plainText(u.tool.slice(0, 64))} (${u.count})`).join(', ')}${rows.length > 8 ? `, and ${rows.length - 8} more` : ''}`;
   const builtin = unknown.filter(u => !u.tool.startsWith('mcp__'));
   const mcp = unknown.filter(u => u.tool.startsWith('mcp__'));
   if (builtin.length) {
