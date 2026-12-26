@@ -9,10 +9,11 @@ import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import { BUILTIN_PROFILES } from 'atp-profiles';
 import { recordDecision } from '../src/audit.mjs';
+import { runCommand } from '../src/commands.mjs';
 import { decideAgent } from '../src/guard-agent.mjs';
 import { decideClaude } from '../src/guard-claude.mjs';
 import { liveFeed } from '../src/watch.mjs';
-import { followTrail, recentEvents } from '../src/watch-events.mjs';
+import { followTrail, recentEvents, watchEvent } from '../src/watch-events.mjs';
 import { pageFrom } from './helpers/mini-dom.mjs';
 
 const source = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -400,6 +401,27 @@ test('lost contact is said plainly, and a record that cannot be read keeps the l
   await page.poll();
   assert.equal(page.text('badgeText'), 'Live', 'polling carries on');
   assert.equal(page.$('lost').hidden, true);
+});
+
+test('a recorded name cannot move the cursor or fake a line in the terminal', async (t) => {
+  temporaryHome(t);
+  await recordDecision({ kind: 'decision', source: 'agent', name: 'x\u001b[2K\u001b[1A\nchain intact', actionType: 'shell', decision: 'deny', profile: 'safe-default' });
+  const { text } = await runCommand(['audit']);
+  assert.equal(text.split('\n').length, 1);
+  assert.ok(text.includes('x[U+001B][2K[U+001B][1A[U+000A]chain intact'));
+});
+
+test('a name cannot hide or reorder what a person reads, or pass as a known runtime', () => {
+  const shown = (name) => watchEvent(decision(1, { name })).action;
+  assert.equal(shown('Read \u202Egnp.exe\u202C'), 'Read [U+202E]gnp.exe[U+202C]');
+  assert.equal(shown('rm\u200B -rf\nbuild\u001b[2K'), 'rm[U+200B] -rf[U+000A]build[U+001B][2K');
+  assert.equal(shown('tag\u{E0041}'), 'tag[U+E0041]');
+  assert.equal(shown('Écrire résumé 日本語 rm -rf build'), 'Écrire résumé 日本語 rm -rf build');
+  assert.match(watchEvent(decision(1, { name: 'x'.repeat(159) + '\u{1F600}' })).action, /^x{159}\[U\+D83D\]$/); // cut in half by the length limit
+  const named = (path, source = 'agent') => watchEvent(decision(1, { source, agent: `did:atp:localhost:${path}:e1_a:pq1_b` })).agentName;
+  assert.equal(named('claude-code'), 'claude-code (your own agent)');
+  assert.equal(named('build-helper'), 'build-helper');
+  assert.equal(watchEvent(decision(1, { source: 'claude-code', tool: 'Read', name: undefined })).agentName, 'Claude Code');
 });
 
 test('text from a record is shown as text', async () => {

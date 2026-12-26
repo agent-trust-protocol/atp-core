@@ -1,17 +1,26 @@
 // What Agent Watch shows of an audit record. Only these fields leave the
 // trail: no signatures, keys, input hashes or session ids, and every value is
 // a short string, so the page renders text it can't be tricked into treating
-// as markup or code.
+// as markup or code. An agent chooses its own action names, so characters that
+// would hide or reorder what a person reads are spelled out.
 import { closeSync, existsSync, fstatSync, openSync, readSync, statSync } from 'node:fs';
 import { paths } from './home.mjs';
+import { plainText } from './plain-text.mjs';
 
-const text = (value, max = 160) => (typeof value === 'string' ? value.slice(0, max) : null);
+const text = (value, max = 160) => (typeof value === 'string' ? plainText(value.slice(0, max)) : null);
 
 /** The agent's own name, from its did:atp path (did:atp:<domain>:<path...>:e1_..:pq1_..). */
 export function agentName(did) {
   if (typeof did !== 'string') return null;
   const parts = did.split(':');
   return parts.length >= 6 ? parts.slice(3, -2).join('/') : null;
+}
+
+/** The name to show. An agent you wrote can call itself anything, so one named like a known runtime says whose it is. */
+function shownName(record, agent) {
+  const name = agentName(agent);
+  if (name === null) return record.source === 'claude-code' ? 'Claude Code' : record.source === 'hermes' ? 'Hermes' : null;
+  return record.source === 'agent' && /claude|hermes/i.test(name) ? `${name} (your own agent)` : name;
 }
 
 /** One decision record, as Agent Watch shows it; null for records that are not decisions. */
@@ -24,7 +33,7 @@ export function watchEvent(record) {
     time: text(record.ts, 40),
     source: text(record.source, 40),
     agent,
-    agentName: agentName(agent) ?? (record.source === 'claude-code' ? 'Claude Code' : record.source === 'hermes' ? 'Hermes' : null),
+    agentName: shownName(record, agent),
     action,
     category: text(record.actionType) ?? text(record.category),
     decision: text(record.decision, 40),

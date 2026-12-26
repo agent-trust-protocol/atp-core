@@ -16,6 +16,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   Until that check has run, the record is described as not checked.
 - The live feed also says whether each record is signed and what the runtime reported afterwards.
   Requests from another site's page are refused.
+- An agent chooses its own action names, so the page spells out characters that would hide or reorder
+  what you read, such as `[U+202E]`. An agent of yours that is named like Claude Code or Hermes is
+  marked "(your own agent)". `atp audit` and `atp doctor` spell out the same characters in recorded names.
 - The page still only reads: it can't approve or run anything. `atp watch --demo` is unchanged.
 
 ### Security (protocol-integrations, unpublished)
