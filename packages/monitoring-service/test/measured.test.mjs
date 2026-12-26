@@ -50,6 +50,17 @@ test('a service that answers 200 but reports itself unhealthy, or does not say, 
   }
 });
 
+test('by default monitoring does not listen where it looks for another service', async () => {
+  for (const n of [...NAMES, 'ATP_MONITORING_PORT']) delete process.env[n];
+  const { config } = await import('../.test-dist/config.js');
+  const asked = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => { asked.push(new URL(url).port); throw new Error('offline'); };
+  try { await new MetricsCollector().collectMetrics(); } finally { globalThis.fetch = realFetch; }
+  assert.ok(asked.includes('3005'));
+  assert.ok(!asked.includes(String(config.ATP_MONITORING_PORT)));
+});
+
 test('an unmeasured value raises no alert; a measured one and a service outage do', async () => {
   const alerting = new AlertingService();
   const base = { timestamp: new Date().toISOString(), services: [], performance: {}, business: {} };
