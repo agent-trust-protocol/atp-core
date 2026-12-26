@@ -12,6 +12,7 @@ import { claudeStatus, effectiveDecision, installClaude, uninstallClaude } from 
 import { hermesStatus, installHermes } from './guard-hermes.mjs';
 import { c, decisionBadge, kv } from './ui.mjs';
 import { paths } from './home.mjs';
+import { plainText } from './plain-text.mjs';
 
 export const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 
@@ -255,7 +256,7 @@ async function audit(positional, flags) {
   const limit = Number(flags.limit ?? 20);
   const entries = readEntries().slice(-Math.max(1, limit));
   if (!entries.length) return ok(c.dim('No decisions recorded yet.'), { entries: [] });
-  const text = entries.map((e) => `${c.dim(e.ts ?? '?')}  ${e.kind === 'outcome' ? c.dim(`outcome ${e.outcome}`) : decisionBadge(e.decision)}  ${(e.source ?? '').padEnd(11)} ${e.tool ?? e.name ?? e.actionType ?? ''}${e.source === 'agent' && e.agent ? c.dim(`  ${e.agent.split(':').slice(3, -2).join('/') || e.agent}`) : ''}${e.sig ? '' : c.dim('  (unsigned)')}`).join('\n');
+  const text = entries.map((e) => `${c.dim(plainText(e.ts ?? '?'))}  ${e.kind === 'outcome' ? c.dim(`outcome ${plainText(e.outcome)}`) : decisionBadge(e.decision)}  ${plainText(e.source ?? '').padEnd(11)} ${plainText(e.tool ?? e.name ?? e.actionType ?? '')}${e.source === 'agent' && e.agent ? c.dim(`  ${plainText(e.agent.split(':').slice(3, -2).join('/') || e.agent)}`) : ''}${e.sig ? '' : c.dim('  (unsigned)')}`).join('\n');
   return ok(text, { entries });
 }
 

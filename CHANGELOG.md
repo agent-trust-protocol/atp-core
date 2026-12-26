@@ -5,6 +5,22 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Changed (@atpdeveloper/atp-cli, next release)
+- **`atp watch` explains each decision in plain words.** The page says what happened, why, whether it is
+  known to have run, and what to do next. The recorded reason stays under Technical details.
+- **"Needs approval" no longer looks like "Denied".** It has its own shape and scene. The page also tells
+  apart an agent of yours that was told to stop and a Claude Code call where Claude Code asked you, which
+  it used to call blocked.
+- The list of decisions has local times, filters by decision and agent, and older decisions on request.
+- The page shows today's counts and the size of the record, and can run the `atp audit verify` check.
+  Until that check has run, the record is described as not checked.
+- The live feed also says whether each record is signed and what the runtime reported afterwards.
+  Requests from another site's page are refused.
+- An agent chooses its own action names, so the page spells out characters that would hide or reorder
+  what you read, such as `[U+202E]`. An agent of yours that is named like Claude Code or Hermes is
+  marked "(your own agent)". `atp audit` and `atp doctor` spell out the same characters in recorded names.
+- The page still only reads: it can't approve or run anything. `atp watch --demo` is unchanged.
+
 ### Security (protocol-integrations, unpublished)
 - **AGP and ACP no longer claim protection they do not have.** The "quantum-safe signature" in both
   wrappers was a hash checked against the sender's public DID, so anyone could produce one for any

@@ -326,7 +326,15 @@ Apache-2.0. Part of [ATP Core](https://github.com/agent-trust-protocol/atp-core)
 
 ## Agent Watch
 
-`atp watch` opens a local page that follows decisions as they are recorded: your own audit trail in local mode, or, with ATP Shield installed, the decisions the service recorded for your account (no other account's). Each new decision plays through the scene, the timeline lists the last 50, and the evidence panel shows the agent's did:atp, the action, the profile, the reason and who decided. The page polls a same-origin `events.json` every 1.5 seconds; nothing is sent anywhere else. Use `--no-open` to print the URL without launching a browser.
+`atp watch` opens a local page that follows decisions as they are recorded: your own audit trail in local mode, or, with ATP Shield installed, the decisions the service recorded for your account (no other account's). Each new decision plays through the scene: an allowed request goes through the gate, one that needs approval waits in front of it, and a denied one is turned back. Use `--no-open` to print the URL without launching a browser.
+
+- **Decision:** what happened, why, whether it ran, and what you can do, in plain words. The exact reason, the policy, the agent's did:atp and who decided are under **Technical details**. A reason the page has no words for is shown as recorded.
+- **Needs approval** means one of two things, and the page says which. Your own agent has no one to ask, so it was told to stop. Claude Code asked you.
+- **Did it run?** Claude Code reports what happened after a decision, and the page passes that on. Your own agent and Hermes don't report back, so the page says "Not known". Allowed means that ATP had no objection, not that the action ran or was safe.
+- **Recorded decisions:** in your local time, newest first, with filters by decision and agent. Select one to read it. New decisions then wait behind a button until you ask for them. An agent chooses its own action names, so characters that would hide or reorder what you read are spelled out, such as `[U+202E]`.
+- **Your record:** how many records there are and how many carry no signature. That is a count, not a check. **Check the record** runs the same check as `atp audit verify` and says when it ran and how many records it covered. With ATP Shield the record belongs to the service and can't be checked from your account.
+
+The page only reads. It can't approve, run or change anything, and it lists only actions that asked ATP. It fetches `events.json` every 1.5 seconds, and `older.json` and `check.json` when you ask, all from the same local address. Nothing is sent anywhere else, and requests that come from another site's page are refused. It follows your system's light or dark setting.
 
 ### Demo
 

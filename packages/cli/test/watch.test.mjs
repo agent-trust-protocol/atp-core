@@ -216,13 +216,19 @@ for (const args of [['watch', '--no-open'], ['-p', '/watch --no-open']]) {
   });
 }
 
-test('live watch serves events.json, turns the page\'s live mode on, and allows only same-origin fetches', async (t) => {
+test('live watch serves its own page and a read-only feed, to its own page only', async (t) => {
   const events = [{ id: 'abc', action: 'rm -rf build', decision: 'deny' }];
-  const { server, url } = await watchLive({ open: false, events: async () => ({ source: 'test trail', events }) });
+  const asked = [];
+  const feed = {
+    events: async () => ({ source: 'test trail', events }),
+    older: async (id) => { asked.push(id); return { events: [], more: false }; },
+    check: async () => { asked.push('check'); return { ok: true }; },
+  };
+  const { server, url } = await watchLive({ open: false, feed });
   const demo = await watchDemo({ open: false });
   t.after(() => Promise.all([server, demo.server].map(s => new Promise(resolve => s.close(resolve)))));
-  const get = (base, path) => new Promise((resolve, reject) => {
-    const req = request(new URL(path, base), res => {
+  const get = (base, path, options = {}) => new Promise((resolve, reject) => {
+    const req = request(new URL(path, base), options, res => {
       const chunks = [];
       res.on('data', chunk => chunks.push(chunk));
       res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks).toString('utf8') }));
@@ -230,119 +236,32 @@ test('live watch serves events.json, turns the page\'s live mode on, and allows 
     req.on('error', reject);
     req.end();
   });
-  const feed = await get(url, '/events.json');
-  assert.equal(feed.status, 200);
-  assert.ok(feed.headers['content-type'].startsWith('application/json'));
-  assert.equal(feed.headers['cache-control'], 'no-store');
-  assert.deepEqual(JSON.parse(feed.body), { source: 'test trail', events });
+  const answer = await get(url, '/events.json');
+  assert.equal(answer.status, 200);
+  assert.ok(answer.headers['content-type'].startsWith('application/json'));
+  assert.equal(answer.headers['cache-control'], 'no-store');
+  assert.deepEqual(JSON.parse(answer.body), { source: 'test trail', events });
+  assert.equal((await get(url, '/older.json?before=abc')).status, 200);
+  assert.equal((await get(url, '/check.json')).status, 200);
+  assert.deepEqual(asked, ['abc', 'check']);
+
+  // The live page: only its own files, nothing inline, nothing from another origin.
   const page = await get(url, '/');
-  assert.match(page.body, /<html lang="en" data-mode="live">/);
+  assert.equal(page.body, await readFile(new URL('../src/watch/live.html', import.meta.url), 'utf8'));
+  assert.doesNotMatch(page.body, /\sstyle=|\son\w+=|<style|<script(?! src="\.\/)|https?:/);
   assert.match(page.headers['content-security-policy'], /connect-src 'self';/);
-  assert.doesNotMatch(page.headers['content-security-policy'], /https?:|data:|\*/);
-  // The demo stays offline: no feed, no connect-src, no live switch.
-  assert.equal((await get(demo.url, '/events.json')).status, 404);
-  const demoPage = await get(demo.url, '/');
-  assert.doesNotMatch(demoPage.headers['content-security-policy'], /connect-src/);
-  assert.doesNotMatch(demoPage.body, /data-mode/);
-});
+  assert.doesNotMatch(page.headers['content-security-policy'], /https?:|data:|\*|unsafe/);
+  for (const path of ['/live.css', '/words.js', '/live.js', '/atp-mark.png']) assert.equal((await get(url, path)).status, 200, path);
 
-test('live mode lists recorded decisions and plays the newest through the scene', async () => {
-  const animations = [];
-  class Element {
-    textContent = '';
-    dataset = {};
-    children = [];
-    handlers = {};
-    attributes = {};
-    hidden = false;
-    checked = true; // reduce motion first
-    classes = new Set();
-    style = { values: {}, setProperty: (name, value) => { this.style.values[name] = value; } };
-    classList = {
-      toggle: (name, force) => { const on = force ?? !this.classes.has(name); if (on) this.classes.add(name); else this.classes.delete(name); return on; },
-      add: (name) => this.classes.add(name),
-      remove: (name) => this.classes.delete(name),
-    };
-    addEventListener(name, fn) { this.handlers[name] = fn; }
-    append(child) { this.children.push(child); child.parent = this; }
-    get firstElementChild() { return this.children[0]; }
-    remove() { this.parent.children.splice(this.parent.children.indexOf(this), 1); }
-    setAttribute(name, value) { this.attributes[name] = value; }
-    click() { this.handlers.click(); }
-    querySelector() { return element('gate-body'); }
-    getTotalLength() { return 230; }
-    getPointAtLength(at) { return { x: at, y: 0 }; }
-    animate(frames, options) { const a = { frames, options, cancel() {}, finished: Promise.resolve() }; animations.push(a); return a; }
-  }
-  const elements = new Map();
-  const element = id => { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id); };
-  const timers = [];
-  const documentElement = new Element();
-  documentElement.dataset.mode = 'live';
-  let feed = { source: '/home/dev/.atp/audit.jsonl', events: [] };
-  let fetches = 0;
-  const context = vm.createContext({
-    document: { getElementById: element, createElement: () => new Element(), querySelector: () => element('layout'), documentElement },
-    matchMedia: () => ({ matches: true }),
-    setTimeout: (fn) => { timers.push(fn); return timers.length; },
-    fetch: async (path) => { fetches += 1; assert.equal(path, './events.json'); return { ok: true, json: async () => JSON.parse(JSON.stringify(feed)) }; },
-    Promise,
-  });
-  vm.runInContext(await readFile(new URL('../src/watch/watch.js', import.meta.url), 'utf8'), context);
-  const settled = () => new Promise((resolve) => setImmediate(resolve));
-  const poll = async () => { await settled(); const due = timers.splice(0); for (const fn of due) fn(); await settled(); await settled(); };
-  await settled(); await settled();
+  // Another site's page is refused before any work is done, and nothing but reading is offered.
+  for (const site of ['cross-site', 'same-site']) assert.equal((await get(url, '/check.json', { headers: { 'Sec-Fetch-Site': site } })).status, 403, site);
+  assert.equal((await get(url, '/check.json', { headers: { 'Sec-Fetch-Site': 'same-origin' } })).status, 200);
+  assert.equal((await get(url, '/check.json', { headers: { Host: 'untrusted.invalid' } })).status, 403);
+  assert.equal((await get(url, '/check.json', { method: 'POST' })).status, 405);
+  assert.equal(asked.length, 3);
+  for (const path of ['/older.json', '/older.json?before=', '/older.json?before=../x', '/check.json?x', '/watch.js', '/index.html']) assert.equal((await get(url, path)).status, 404, path);
 
-  // Live chrome: no replay controls, no simulated steps, waiting for a decision.
-  assert.equal(fetches, 1);
-  assert.equal(element('badge').textContent, '● LIVE');
-  for (const id of ['play', 'step', 'reset']) assert.equal(element(id).hidden, true, id);
-  assert.equal(element('events').children.length, 0);
-  assert.equal(element('outcome').textContent, 'Waiting for the first decision');
-  assert.equal(element('tagline').textContent, 'Decisions recorded in /home/dev/.atp/audit.jsonl.');
-
-  const did = 'did:atp:localhost:my-agent:e1_x:pq1_y';
-  feed = { source: 'ATP Shield', events: [
-    { id: 'r1', agent: did, agentName: 'my-agent', action: 'read notes.txt', category: 'filesystem', decision: 'allow', reason: 'allowed_by_profile', profile: 'safe-default', custody: 'service', time: '2026-12-21T15:00:00Z' },
-  ] };
-  await poll();
-  assert.equal(element('events').children.length, 1);
-  assert.equal(element('outcome').textContent, 'Allowed: read notes.txt');
-  assert.equal(element('gate').dataset.state, 'allow');
-  assert.equal(element('agentId').textContent, did);
-  assert.equal(element('agentLabel').textContent, 'my-agent');
-  assert.equal(element('policy').textContent, 'safe-default · decided by ATP Shield');
-  assert.equal(element('sceneTitle').textContent, 'LIVE / SAFE-DEFAULT');
-
-  // A new deny arrives: with motion on it plays through the gate and rests on the deny.
-  element('motion').checked = false;
-  element('motion').handlers.change();
-  feed.events.push({ id: 'r2', agent: did, agentName: 'my-agent', action: 'rm -rf build', category: 'shell', decision: 'deny', reason: 'control_blocked', profile: 'safe-default', custody: 'service' });
-  const before = animations.length;
-  await poll(); await settled(); await settled();
-  assert.ok(animations.length > before, 'the new decision is animated');
-  assert.ok(animations.some((a) => a.frames.some((f) => String(f.transform).startsWith('translateX('))), 'the gate shakes on a deny');
-  assert.equal(element('events').children.length, 2, 'records already shown are not added twice');
-  assert.equal(element('outcome').textContent, 'Denied: rm -rf build');
-  assert.equal(element('outcome').dataset.state, 'deny');
-  assert.equal(element('gate').dataset.state, 'deny');
-  assert.equal(element('action').textContent, 'rm -rf build (shell)');
-
-  // The timeline jumps back to a recorded decision.
-  element('events').children[0].children[0].click();
-  assert.equal(element('outcome').textContent, 'Allowed: read notes.txt');
-  assert.equal(element('events').children[0].children[0].attributes['aria-current'], 'true');
-
-  // Text from the trail is shown as text, and the list keeps the newest 50.
-  feed.events = Array.from({ length: 60 }, (_, i) => ({ id: `n${i}`, action: '<img src=x onerror=alert(1)>', decision: 'deny' }));
-  await poll(); await settled(); await settled();
-  assert.equal(element('events').children.length, 50);
-  assert.equal(element('events').children.at(-1).children[0].dataset.id, 'n59');
-  assert.equal(element('outcome').textContent, 'Denied: <img src=x onerror=alert(1)>');
-
-  // A lost connection is reported, and polling carries on.
-  context.fetch = async () => { throw new Error('connection refused'); };
-  await poll();
-  assert.match(element('sceneNote').textContent, /Lost contact with atp watch \(connection refused\)/);
-  assert.equal(timers.length, 1);
+  // The demo stays offline: no feed and no connect-src.
+  for (const path of ['/events.json', '/check.json', '/older.json?before=abc', '/live.js']) assert.equal((await get(demo.url, path)).status, 404, path);
+  assert.doesNotMatch((await get(demo.url, '/')).headers['content-security-policy'], /connect-src/);
 });

@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ATP Agent Watch</title>
+<link rel="stylesheet" href="./live.css">
+<script src="./words.js" defer></script>
+<script src="./live.js" defer></script>
+<svg class="defs" aria-hidden="true" focusable="false">
+  <symbol id="i-allow" viewBox="0 0 20 20"><circle class="shape" cx="10" cy="10" r="9"/><path class="mark" d="M5.8 10.4 8.7 13.3 14.4 7.2"/></symbol>
+  <symbol id="i-hold" viewBox="0 0 20 20"><rect class="shape" x="1.5" y="1.5" width="17" height="17" rx="4"/><path class="mark" d="M7.4 6v8M12.6 6v8"/></symbol>
+  <symbol id="i-deny" viewBox="0 0 20 20"><path class="shape" d="M6.3 1h7.4L19 6.3v7.4L13.7 19H6.3L1 13.7V6.3Z"/><path class="mark" d="M6.8 6.8l6.4 6.4M13.2 6.8l-6.4 6.4"/></symbol>
+  <symbol id="i-wait" viewBox="0 0 20 20"><circle class="shape hollow" cx="10" cy="10" r="8"/><path class="mark plain" d="M10 5.6V10l3 2"/></symbol>
+</svg>
+<header class="top">
+  <span class="brand"><img src="./atp-mark.png" alt="" width="30" height="28">Agent Trust Protocol™</span>
+  <span class="badge" id="badge" data-state="live"><i></i><span id="badgeText">Live</span></span>
+</header>
+<main>
+  <div class="intro">
+    <div><h1>Agent Watch</h1><p id="tagline">What your agents asked to do, and what ATP decided.</p></div>
+    <button id="view" aria-pressed="false" aria-controls="floor">List view</button>
+  </div>
+
+  <div class="banner" id="lost" role="status" hidden>
+    <strong id="lostTitle"></strong>
+    <span id="lostText"></span>
+  </div>
+
+  <section class="summary" aria-labelledby="todayTitle">
+    <div class="today">
+      <h2 id="todayTitle">Today</h2>
+      <dl>
+        <div data-verdict="allow"><dt><svg class="ico"><use href="#i-allow"/></svg>Allowed</dt><dd id="nAllow">0</dd><dd class="sub">ATP had no objection</dd></div>
+        <div data-verdict="hold"><dt><svg class="ico"><use href="#i-hold"/></svg>Needs approval</dt><dd id="nHold">0</dd><dd class="sub">stopped, or you were asked</dd></div>
+        <div data-verdict="deny"><dt><svg class="ico"><use href="#i-deny"/></svg>Denied</dt><dd id="nDeny">0</dd><dd class="sub">ATP said no</dd></div>
+      </dl>
+    </div>
+    <div class="health" id="health" data-state="unchecked">
+      <h2>Your record</h2>
+      <p class="health-line" id="healthLine" role="status"></p>
+      <p class="health-sub" id="healthSub"></p>
+      <div class="health-act"><button id="check">Check the record</button>
+      <details id="healthMore"><summary>What a check can tell you</summary>
+        <p>It compares every record with its signature and with the record before it, so it finds records that were changed, or cut from the end.</p>
+        <p>It can't show who used your key, or prove that every agent asked ATP first. A copy of the record's receipt, kept on another machine, makes the check stronger: <code>atp audit head</code></p>
+      </details></div>
+    </div>
+  </section>
+
+  <div class="layout" id="layout">
+    <section class="scene" id="floor" aria-label="Command floor animation" aria-hidden="true">
+      <div class="scene-title">COMMAND FLOOR <span id="sceneTitle">LIVE</span></div>
+      <div class="grid"></div>
+      <svg id="stage" viewBox="0 0 800 420" preserveAspectRatio="xMidYMid meet">
+        <defs>
+          <filter id="glow" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+          <linearGradient id="deskFace" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4a75bf"/><stop offset=".85" stop-color="#102956"/></linearGradient>
+        </defs>
+        <path id="baseA" class="route-base"/><path id="baseB" class="route-base"/>
+        <path id="segA" class="route-fill"/><path id="segB" class="route-fill"/>
+        <g class="station" id="desk">
+          <path class="desk-top" d="M-34 -30 L26 -42 L34 -6 L-26 6 Z" fill="url(#deskFace)"/>
+          <g class="label" transform="translate(0 36)"><rect y="-12" height="22" rx="4"/><text>Workspace</text></g>
+        </g>
+        <g class="station" id="vault">
+          <g class="vault-body"><rect x="-30" y="-58" width="60" height="58" rx="6"/><path d="M-18 -54 V-4 M-6 -54 V-4 M6 -54 V-4 M18 -54 V-4"/></g>
+          <g class="label" transform="translate(0 26)"><rect y="-12" height="22" rx="4"/><text id="vaultLabel">Action</text></g>
+        </g>
+        <g class="station" id="gate" data-state="idle">
+          <circle class="ring" r="44"/>
+          <g class="gate-body">
+            <path class="shield" d="M0 -66 C18 -56 34 -54 46 -56 L46 -16 C46 14 26 36 0 50 C-26 36 -46 14 -46 -16 L-46 -56 C-34 -54 -18 -56 0 -66 Z"/>
+            <image href="./atp-mark.png" x="-30" y="-46" width="60" height="56"/>
+          </g>
+          <g class="verdict allow" transform="translate(40 -58)"><circle r="14"/><path d="M-6 0 L-2 5 L7 -5"/></g>
+          <g class="verdict hold" transform="translate(40 -58)"><rect x="-14" y="-14" width="28" height="28" rx="7"/><path d="M-4.5 -6 V6 M4.5 -6 V6"/></g>
+          <g class="verdict deny" transform="translate(40 -58)"><path class="oct" d="M-6 -15 H6 L15 -6 V6 L6 15 H-6 L-15 6 V-6 Z"/><path d="M-5 -5 L5 5 M5 -5 L-5 5"/></g>
+          <g class="label" transform="translate(0 74)"><rect y="-12" height="22" rx="4"/><text>Policy gate</text></g>
+        </g>
+        <g id="agent">
+          <g class="robot"><rect x="-22" y="-18" width="44" height="32" rx="11"/><rect class="visor" x="-14" y="-10" width="28" height="15" rx="6"/><circle class="eye" cx="-5" cy="-3" r="2.2"/><circle class="eye" cx="5" cy="-3" r="2.2"/></g>
+          <g class="label" transform="translate(0 34)"><rect y="-12" height="22" rx="4"/><text id="agentLabel">Agent</text></g>
+        </g>
+        <g id="packet" class="packet" data-kind="read"><circle class="halo" r="13"/><circle class="core" r="6"/></g>
+      </svg>
+      <p class="scene-note" id="sceneNote"></p>
+    </section>
+
+    <section class="evidence" id="evidence" aria-labelledby="evidenceTitle" tabindex="-1">
+      <div class="ev-head"><h2 id="evidenceTitle">Decision</h2><button class="quiet" id="newest" hidden></button></div>
+      <div id="decided">
+        <p id="outcome" class="result" data-verdict="allow"><svg class="ico"><use id="outcomeIcon" href="#i-allow"/></svg><span id="outcomeText"></span></p>
+        <h3 id="action"></h3>
+        <p class="who" id="who"></p>
+        <p id="headline" class="headline"></p>
+        <p id="why"></p>
+        <dl class="facts"><dt>Did it run?</dt><dd id="ran"></dd></dl>
+        <div class="next" id="next"><h4>What you can do</h4><p id="nextText"></p><div class="cmd" id="cmdBox"><code id="cmd"></code><button id="copy">Copy</button></div><p class="fine" id="cannot">This page only shows the record. It can't approve or run anything.</p></div>
+        <details class="tech" id="tech"><summary>Technical details</summary><dl id="techList"></dl></details>
+      </div>
+      <div id="nothing" hidden>
+        <p class="result" data-verdict="wait"><svg class="ico"><use href="#i-wait"/></svg><span>Waiting for the first decision</span></p>
+        <p><strong>No agent has asked ATP yet.</strong> That doesn't mean your agents are protected. ATP only knows about actions it's asked to check.</p>
+        <h4>Using Claude Code?</h4><p>Turn the check on, then use Claude Code as usual.</p>
+        <div class="cmd"><code id="startClaude">atp guard install claude-code</code><button data-copy="startClaude">Copy</button></div>
+        <h4>Building your own agent?</h4><p>Ask about a sample action. This only asks. Nothing gets deleted.</p>
+        <div class="cmd"><code id="startAgent">echo '{"actionType":"shell","name":"rm -rf build"}' | atp guard hook agent --identity ./my-agent/.atp/identity.json</code><button data-copy="startAgent">Copy</button></div>
+        <p class="fine">The answer shows up here within a couple of seconds.</p>
+      </div>
+      <button class="quiet back" id="back">Back to the list</button>
+    </section>
+
+    <section class="timeline" id="timeline" aria-labelledby="timelineTitle">
+      <div class="tl-head">
+        <h2 id="timelineTitle" tabindex="-1">Recorded decisions</h2>
+        <div class="chips" role="group" aria-label="Show decisions" id="chips">
+          <button data-filter="all" id="f-all" aria-pressed="true">All</button><button data-filter="allow" id="f-allow" aria-pressed="false">Allowed</button><button data-filter="hold" id="f-hold" aria-pressed="false">Needs approval</button><button data-filter="deny" id="f-deny" aria-pressed="false">Denied</button>
+        </div>
+        <label class="pick">Agent <select id="who-filter"><option value="">Every agent</option></select></label>
+      </div>
+      <p class="hiddenNew" id="hiddenNew" role="status" hidden></p>
+      <div id="events"></div>
+      <p class="none" id="none" hidden></p>
+      <p class="fine" id="limit" hidden></p>
+      <button id="older" hidden></button>
+      <p class="fine" id="scope">Only actions that asked ATP show up here. Claude Code and Hermes ask through their hooks. Your own agent is checked only where its code asks.</p>
+      <p class="fine" id="source"></p>
+    </section>
+  </div>
+  <label class="motion"><input id="motion" type="checkbox"> Reduce motion</label>
+  <p class="sr" id="announce" aria-live="polite"></p>
+</main>
+</html>
