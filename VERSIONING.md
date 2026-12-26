@@ -12,7 +12,7 @@ Each published package has **its own version** (Lerna independent mode). There i
 | [`atp-profiles`](packages/atp-profiles/README.md) | [![npm](https://img.shields.io/npm/v/atp-profiles)](https://www.npmjs.com/package/atp-profiles) | Stable | 18+ | Fail-closed security profiles and the `allow` / `require_approval` / `deny` evaluator |
 | [`create-atp-agent`](packages/create-atp-agent/README.md) | [![npm](https://img.shields.io/npm/v/create-atp-agent)](https://www.npmjs.com/package/create-atp-agent) | Stable | 20+ from 1.5.0 | Scaffolding a starter project (`npx create-atp-agent my-agent`) |
 | [`@atpdeveloper/did-atp`](packages/did-atp/README.md) | [![npm](https://img.shields.io/npm/v/@atpdeveloper/did-atp)](https://www.npmjs.com/package/@atpdeveloper/did-atp) | Development (0.x) | 18+ declared | Canonical `did:atp` identifier primitives |
-| [`@atpdeveloper/atp-cli`](packages/cli/README.md) | [![npm](https://img.shields.io/npm/v/@atpdeveloper/atp-cli)](https://www.npmjs.com/package/@atpdeveloper/atp-cli) | Development (0.x); 0.1.0 published | 20+ | The `atp` terminal tool: Claude Code and Hermes guards, local identity, signed audit trail |
+| [`@atpdeveloper/atp-cli`](packages/cli/README.md) | [![npm](https://img.shields.io/npm/v/@atpdeveloper/atp-cli)](https://www.npmjs.com/package/@atpdeveloper/atp-cli) | Development (0.x) | 20+ | The `atp` terminal tool: Claude Code and Hermes guards, local identity, signed audit trail |
 | [`atp-hermes-hook`](packages/hermes-hook/README.md) | [![npm](https://img.shields.io/npm/v/atp-hermes-hook)](https://www.npmjs.com/package/atp-hermes-hook) | Development (0.x) | 20+ | Fail-closed Hermes Agent `pre_tool_call` hook that enforces an ATP profile and path scope |
 | [`@atpdevelopment/openclaw-atp`](archive/openclaw-atp/README.md) | [![npm](https://img.shields.io/npm/v/@atpdevelopment/openclaw-atp)](https://www.npmjs.com/package/@atpdevelopment/openclaw-atp) | **Deprecated** | See package | Archived OpenClaw adapter; not built, tested or published. Do not use for new work |
 
@@ -21,13 +21,14 @@ Each published package has **its own version** (Lerna independent mode). There i
 | Package | Status | Python | Use it for |
 | --- | --- | --- | --- |
 | [`atp-profiles`](packages/atp-profiles-python/README.md) | [![PyPI](https://img.shields.io/pypi/v/atp-profiles)](https://pypi.org/project/atp-profiles/) Stable | 3.9+ | Python port of `atp-profiles`. Versions track the npm package; shared conformance vectors keep the two evaluators identical |
-| [`agent-trust-protocol`](packages/agent-trust-protocol-python/README.md) | [![PyPI](https://img.shields.io/pypi/v/agent-trust-protocol)](https://pypi.org/project/agent-trust-protocol/) Development (0.x) | 3.9+ | Umbrella that installs the ATP Python packages |
+| [`agent-trust-protocol`](packages/agent-trust-protocol-python/README.md) | [![PyPI](https://img.shields.io/pypi/v/agent-trust-protocol)](https://pypi.org/project/agent-trust-protocol/) Development (0.x) | 3.9+ | Umbrella that installs the ATP Python packages; currently Profiles only |
+| [`atp-did`](packages/did-atp-python/README.md) | [![PyPI](https://img.shields.io/pypi/v/atp-did)](https://pypi.org/project/atp-did/) Experimental (0.x) | 3.9+ | Python counterpart of `@atpdeveloper/did-atp` |
 
 The PyPI name `atp-core` belongs to an unrelated project ("Attested Transport Protocol"). Python releases go through `pypi-publish.yml` (PyPI trusted publishing, environment `pypi`).
 
 **Start with `atp-sdk`.** It includes the profile evaluator, so most applications need no other package.
 
-The published `@atpdevelopment/openclaw-atp` 1.1.x depends on `atp-sdk@^1.2.4`. In that SDK line, `ATPClient.evaluateActionWithProfile()` returns `allow` when no profile, or an unknown profile, is configured. The package is deprecated and archived in `archive/openclaw-atp`. Use `atp-sdk` 4.x directly for new work, and `atp-hermes-hook` for Hermes Agent tool-boundary enforcement.
+The published `@atpdevelopment/openclaw-atp` 1.1.x depends on `atp-sdk@^1.2.4`. In that SDK line, `ATPClient.evaluateActionWithProfile()` returns `allow` when no profile, or an unknown profile, is configured. The package is deprecated and archived in `archive/openclaw-atp`. Use the current `atp-sdk` directly for new work, and `atp-hermes-hook` for Hermes Agent tool-boundary enforcement.
 
 > The npm package named `atp-core` is **not** an ATP package. It belongs to an unrelated project. Do not install it for ATP.
 
@@ -35,9 +36,9 @@ The published `@atpdevelopment/openclaw-atp` 1.1.x depends on `atp-sdk@^1.2.4`. 
 
 | Package | Current major | Previous majors |
 | --- | --- | --- |
-| `atp-sdk` | 4.x: fail-closed profile decisions, Node.js 20+ | 3.x (raw evaluator threw on missing profiles), 2.x and 1.x (no or unknown profile and unrecognized actions returned `allow`) |
+| `atp-sdk` | 6.x: canonical `did:atp` path parser, bounded DID resolution, saved identities from 6.2 | 5.x and 4.x (fail-closed profile decisions, Node.js 20+), 3.x (raw evaluator threw on missing profiles), 2.x and 1.x (no or unknown profile and unrecognized actions returned `allow`) |
 | `atp-profiles` | 3.x: missing profiles deny; `dev-mode` requires approval for unknown actions | 2.x (missing profiles threw), 1.x (unrecognized actions allowed) |
-| `create-atp-agent` | 1.5.x scaffolds `atp-sdk@^4` | 1.4.x and earlier scaffold older SDKs |
+| `create-atp-agent` | 1.7.x and later scaffold `atp-sdk@^6`; 1.8.0 adds a saved identity and an ATP check before each action | 1.6.x scaffolds `atp-sdk@^5`; 1.5.x and earlier scaffold older SDKs |
 
 Upgrade notes: [SDK migration guide](packages/sdk/docs/MIGRATION.md), [SDK changelog](packages/sdk/CHANGELOG.md) and the [`atp-profiles` migration section](packages/atp-profiles/README.md#migration).
 

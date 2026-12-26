@@ -1,6 +1,5 @@
 # payment-service — built from the REPO ROOT context (matches the other
-# docker/<service>.Dockerfile files and the `railway up` invocation in
-# .github/workflows/deploy.yml, which runs from the repo root).
+# docker/<service>.Dockerfile files).
 #
 # Unlike the workspace-coupled services, @atp/payment-service is self-contained
 # (no @atp/shared dependency), so this is a simple two-stage build of just the
