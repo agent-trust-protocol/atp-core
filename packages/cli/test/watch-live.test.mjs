@@ -39,7 +39,7 @@ test('the trail is followed without reading it again, and later reports reach th
   const file = temporaryHome(t);
   const follower = followTrail({ blockBytes: 64 }); // small blocks, so records span them
   const noon = new Date(2026, 0, 15, 12).getTime();
-  assert.deepEqual(follower.read(noon), { events: [], today: { allow: 0, require_approval: 0, deny: 0 }, trail: { total: 0, unsigned: 0 } });
+  assert.deepEqual(follower.read(noon), { events: [], dropped: false, reports: [], today: { allow: 0, require_approval: 0, deny: 0 }, trail: { total: 0, unsigned: 0 } });
 
   writeFileSync(file, [
     decision(1, { ts: new Date(2026, 0, 14, 23, 59).toISOString() }),
@@ -80,7 +80,15 @@ test('the feed gives the latest 50, then older ones on request', async (t) => {
   const older = await feed.older(latest.events[0].id);
   assert.deepEqual([older.events.length, older.events[0].action, older.events.at(-1).action, older.more], [50, 'action 20', 'action 69', true]);
   assert.deepEqual((await feed.older(older.events[0].id)).more, false);
-  assert.deepEqual(await feed.older('unknown'), { events: [], more: false });
+  assert.deepEqual(await feed.older('unknown'), { events: [], more: false, limited: false });
+
+  // A report on a decision that has left the newest 50 still reaches the page.
+  writeFileSync(file, line(decision(500, { toolUseId: 'slow', decision: 'allow' })) + Array.from({ length: 60 }, (_, i) => line(decision(i))).join('') + line({ kind: 'outcome', toolUseId: 'slow', outcome: 'succeeded' }));
+  assert.deepEqual((await feed.events()).reports, [{ id: '0000000000000500', outcome: 'succeeded' }]);
+
+  // Where the page can go no further back than it keeps, it is told so.
+  const short = liveFeed({ serviceConfig: () => null, trail: followTrail({ keep: 55 }) });
+  assert.deepEqual([(await short.events()).more, (await short.older('0000000000000010')).limited], [true, true]);
 });
 
 test('checking runs the real verification, and a change during a check is not called a fault', async (t) => {
@@ -112,10 +120,12 @@ test('with ATP Shield, the page gets this account\'s decisions and no claim abou
   const few = await feed(3).events();
   assert.deepEqual([few.custody, few.more, few.today, few.trail], ['service', false, { allow: 3, require_approval: 0, deny: 0, partial: false }, undefined]);
   const many = await feed(55).events();
-  assert.deepEqual([many.more, many.today.partial], [true, true]);
+  assert.deepEqual([many.events.length, many.more, many.today.allow, many.today.partial], [50, true, 55, false]);
+  assert.equal((await feed(250).events()).today.partial, true);
+  assert.equal((await feed(250).older('r60')).limited, true);
   assert.deepEqual((await feed(55).older('r5')).events.map((e) => e.id), ['r0', 'r1', 'r2', 'r3', 'r4']);
   assert.match((await feed(1).check()).error, /cannot read it/);
-  assert.deepEqual([...new Set(limits.map(String))], ['audit.recent,50', 'audit.recent,200']);
+  assert.deepEqual([...new Set(limits.map(String))], ['audit.recent,200']);
   const down = await liveFeed({ serviceConfig: () => ({}), call: async () => { throw new Error('ECONNREFUSED'); } }).events();
   assert.match(down.error, /ATP Shield unavailable/);
 });
@@ -278,6 +288,14 @@ test('reading an older decision is not interrupted by a new one', async () => {
   page.state.body.events.at(-1).outcome = 'failed';
   await page.poll();
   assert.match(page.text('ran'), /reported that it failed/);
+  // Its last word can come after it has left the newest 50.
+  page.state.body.events = [event('c', HOLD), event('e')];
+  await page.poll();
+  await page.rows()[1].click();
+  page.state.body.reports = [{ id: 'd', outcome: 'succeeded' }, { id: 'gone', outcome: 'failed' }];
+  await page.poll();
+  assert.equal(page.text('action'), 'Read a file');
+  assert.match(page.text('ran'), /reported that it finished/);
 });
 
 test('the list filters, loads older decisions and moves with the arrow keys', async () => {
@@ -288,12 +306,14 @@ test('the list filters, loads older decisions and moves with the arrow keys', as
   await page.$('older').click();
   assert.equal(page.rows().length, 25);
   assert.equal(page.document.activeElement, page.rows()[20], 'focus moves to the first older row');
-  page.state.answers['./older.json?before=n0'] = { events: [event('older', { time: null })], more: false };
+  page.state.answers['./older.json?before=n0'] = { events: [event('older', { time: null })], more: false, limited: true };
   await page.$('older').click();
   await page.settled();
   assert.equal(page.rows().length, 26);
   assert.equal(page.$('events').querySelectorAll('h3').at(-1).textContent, 'No time recorded');
   assert.equal(page.$('older').hidden, true);
+  assert.equal(page.$('limit').hidden, false, 'the end of what the page can show is not passed off as the start of the record');
+  assert.match(page.text('limit'), /Older decisions may exist/);
   assert.equal(page.text('f-all'), 'All 26');
 
   page.rows()[0].focus();
@@ -337,6 +357,12 @@ test('the record is called checked only after a check, and only as far as it wen
   page.state.body.trail.total = 2;
   await page.poll();
   assert.equal(page.text('healthLine'), 'Your record got smaller');
+  page.state.body.trail.total = 0;
+  await page.poll();
+  assert.equal(page.text('healthLine'), 'Your record got smaller', 'an emptied record is not a first visit');
+  assert.match(page.text('healthSub'), /had 4 records earlier and has 0 now/);
+  page.state.body.trail.total = 4;
+  await page.poll();
   page.state.answers['./check.json'] = { at: new Date().toISOString(), ok: false, total: 2, unsigned: 1, problems: ['line 2: invalid signature'], problemCount: 7 };
   await page.$('check').click();
   assert.equal(page.text('healthLine'), '7 problems found');
@@ -351,7 +377,7 @@ test('the record is called checked only after a check, and only as far as it wen
   const shield = await openPage({ body: { source: 'ATP Shield', custody: 'service', events: [event('a', { custody: 'service' })], more: true, today: { allow: 1, require_approval: 0, deny: 0, partial: true } } });
   assert.equal(shield.text('healthLine'), 'Kept by ATP Shield');
   assert.equal(shield.$('check').hidden, true);
-  assert.equal(shield.text('todayTitle'), 'Today, from the latest 50');
+  assert.equal(shield.text('todayTitle'), 'Today, from the latest 200');
 });
 
 test('lost contact is said plainly, and a record that cannot be read keeps the last numbers', async () => {

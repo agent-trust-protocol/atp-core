@@ -14,8 +14,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - The list of decisions has local times, filters by decision and agent, and older decisions on request.
 - The page shows today's counts and the size of the record, and can run the `atp audit verify` check.
   Until that check has run, the record is described as not checked.
-- The live feed carries two more fields for each decision: whether the record is signed, and what the
-  runtime reported afterwards. Requests from another site's page are refused.
+- The live feed also says whether each record is signed and what the runtime reported afterwards.
+  Requests from another site's page are refused.
 - The page still only reads: it can't approve or run anything. `atp watch --demo` is unchanged.
 
 ### Security (protocol-integrations, unpublished)

@@ -69,19 +69,19 @@ export function liveFeed({ serviceConfig = readServiceConfig, call = callService
   const service = () => {
     try { return { config: serviceConfig() }; } catch (error) { return { error: `ATP Shield setup problem: ${error.message}` }; }
   };
-  async function fromShield(config, limit) {
+  async function fromShield(config) {
     try {
-      const response = await call(config, 'audit.recent', { limit });
+      const response = await call(config, 'audit.recent', { limit: SHIELD_LIMIT });
       const events = response?.result?.events;
-      return Array.isArray(events) ? { ...SHIELD, events } : failed(SHIELD, 'malformed response from ATP Shield');
+      return Array.isArray(events) ? { ...SHIELD, events, dropped: events.length >= SHIELD_LIMIT } : failed(SHIELD, 'malformed response from ATP Shield');
     } catch (error) {
       return failed(SHIELD, `ATP Shield unavailable (${error.message})`);
     }
   }
-  /** Counts from the decisions at hand; `partial` when older ones of today may be missing. */
+  /** Counts from the decisions ATP Shield sent; `partial` when older ones of today may be missing. */
   function countToday(events) {
     const midnight = new Date(now()).setHours(0, 0, 0, 0);
-    const today = { allow: 0, require_approval: 0, deny: 0, partial: events.length >= WATCH_LIMIT && Date.parse(events[0].time) >= midnight };
+    const today = { allow: 0, require_approval: 0, deny: 0, partial: events.length >= SHIELD_LIMIT && Date.parse(events[0].time) >= midnight };
     for (const event of events) if (Date.parse(event.time) >= midnight) today[event.decision === 'allow' || event.decision === 'require_approval' ? event.decision : 'deny'] += 1;
     return today;
   }
@@ -95,20 +95,24 @@ export function liveFeed({ serviceConfig = readServiceConfig, call = callService
       const { config, error } = service();
       if (error) return failed(SHIELD, error);
       if (config) {
-        const body = await fromShield(config, WATCH_LIMIT);
-        return body.error ? body : { ...body, more: body.events.length >= WATCH_LIMIT, today: countToday(body.events) };
+        const { dropped, ...body } = await fromShield(config);
+        if (body.error) return body;
+        const reports = body.events.slice(0, -WATCH_LIMIT).filter((event) => event.outcome).map(({ id, outcome }) => ({ id, outcome }));
+        return { ...body, events: body.events.slice(-WATCH_LIMIT), more: body.events.length > WATCH_LIMIT, reports, today: countToday(body.events) };
       }
-      const body = readTrail();
+      const { dropped, ...body } = readTrail();
       return { ...body, events: body.events.slice(-WATCH_LIMIT), more: body.events.length > WATCH_LIMIT };
     },
     async older(id) {
       const { config, error } = service();
       if (error) return failed(SHIELD, error);
-      const body = config ? await fromShield(config, SHIELD_LIMIT) : readTrail();
+      const body = config ? await fromShield(config) : readTrail();
       if (body.error) return body;
       const end = body.events.findIndex((event) => event.id === id);
       const start = Math.max(0, end - WATCH_LIMIT);
-      return { events: end > 0 ? body.events.slice(start, end) : [], more: end > 0 && start > 0 };
+      const more = end > 0 && start > 0;
+      // `limited`: this is as far back as the page can go, though the record may go further.
+      return { events: end > 0 ? body.events.slice(start, end) : [], more, limited: !more && body.dropped === true };
     },
     async check() {
       const { config, error } = service();

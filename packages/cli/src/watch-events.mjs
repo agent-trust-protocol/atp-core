@@ -55,13 +55,18 @@ function laterReport(record) {
 /** Turns trail records into watch events and attaches later reports to the decision they belong to. */
 function eventCollector(limit) {
   let events = [];
+  let dropped = false;
+  let reports = []; // the latest reports, for a page whose newest decisions no longer include theirs
   const byToolUse = new Map();
   return {
     add(record) {
       const report = laterReport(record);
       if (report) {
         const event = byToolUse.get(report.toolUseId);
-        if (event) event.outcome = report.outcome;
+        if (event) {
+          event.outcome = report.outcome;
+          reports = [...reports.slice(-99), { id: event.id, outcome: report.outcome }];
+        }
         return null;
       }
       const event = watchEvent(record);
@@ -69,6 +74,7 @@ function eventCollector(limit) {
       event.outcome = null;
       events.push(event);
       if (typeof record.toolUseId === 'string') byToolUse.set(record.toolUseId, event);
+      if (events.length > limit) dropped = true;
       if (events.length > limit * 2) {
         events = events.slice(-limit);
         const kept = new Set(events);
@@ -77,6 +83,8 @@ function eventCollector(limit) {
       return event;
     },
     list: () => events.slice(-limit),
+    reports: () => reports,
+    dropped: () => dropped,
   };
 }
 
@@ -139,7 +147,11 @@ export function followTrail({ file = paths.audit, keep = 5000, blockBytes = 1024
     days.set(day, counts);
   };
   return {
-    /** Read what is new. Returns the events kept (newest last), today's counts, and the size of the trail. */
+    /**
+     * Read what is new. Returns the events kept (newest last), whether older ones
+     * were let go, the latest reports on any of them, today's counts, and the
+     * size of the trail.
+     */
     read(now = Date.now()) {
       const current = file();
       if (current !== path) { restart(); path = current; }
@@ -170,6 +182,8 @@ export function followTrail({ file = paths.audit, keep = 5000, blockBytes = 1024
       }
       return {
         events: collector.list(),
+        dropped: collector.dropped(),
+        reports: collector.reports(),
         today: days.get(dayOf(now)) ?? { allow: 0, require_approval: 0, deny: 0 },
         trail: { total, unsigned },
       };

@@ -136,12 +136,14 @@ const PAGE = 20;
 const KEEP = 6000; // decisions held by the page
 let events = []; // oldest first
 const seen = new Map(); // record id -> the event in the list
-let more = false; // the trail holds decisions older than events[0]
+let more = false; // there are decisions older than events[0] to load
+let limited = false; // the record may go further back than this page can
 let selected = null;
 let following = true; // the panel moves to each new decision until an older one is picked
 let unread = 0; // new decisions since then
 let filter = 'all'; let who = ''; let shown = PAGE; let loadingOlder = false; let listDay = null;
-let trail = null; let custody = null; let partial = false; // partial: today holds more than ATP Shield sent
+let trail = null; let most = 0; // most: the largest record seen since the page was opened
+let custody = null; let partial = false; // partial: today holds more than ATP Shield sent
 let check = null; let checkFailed = null; let checking = false;
 let covered = new Set(); // the decisions already here when the last check began
 let lost = false; let lastGood = null; let first = true;
@@ -236,6 +238,8 @@ function showList({ focus } = {}) {
   $('older').hidden = left === 0 && !more;
   $('older').disabled = loadingOlder || (left === 0 && lost);
   $('older').textContent = loadingOlder ? 'Loading…' : left === 0 ? 'Load older decisions' : `Show ${Math.min(PAGE, left)} older${more ? '' : ` (${left} left)`}`;
+  $('limit').hidden = !limited || more || left > 0;
+  $('limit').textContent = custody === 'service' ? 'ATP Shield sends this page only its latest decisions, so older ones may exist.' : "This page doesn't go back further. Older decisions may exist: atp audit --limit 20000 lists more.";
   $('none').hidden = list.length > 0;
   $('none').textContent = events.length ? `No decisions match these filters${more ? ' yet. Older ones may' : ''}.` : 'Decisions will be listed here, newest first.';
   for (const chip of $('chips').children) {
@@ -253,16 +257,18 @@ function showHealth() {
   let state = 'unchecked'; let line = 'Not checked yet'; let sub = `${plural(total, 'record')}, counting what Claude Code reported afterwards.${unsignedText(trail?.unsigned)}`;
   if (custody === 'service') {
     state = 'shield'; line = 'Kept by ATP Shield'; sub = "Your account can't read or check that record. The administrator of this computer can.";
-  } else if (checking) { state = 'checking'; line = 'Checking…'; } else if (!total) {
-    state = 'none'; line = 'Nothing recorded yet'; sub = 'Your record starts with the first decision.';
-  } else if (checkFailed) {
-    line = "The check didn't finish"; sub = `${cap(checkFailed)}. Try again, or run atp audit verify.`;
+  } else if (checking) {
+    state = 'checking'; line = 'Checking…';
   } else if (check && !check.ok) {
     state = 'bad'; line = `${plural(check.problemCount, 'problem')} found`;
     sub = `Checked at ${clock(check.at)}. ${cap(check.problems[0])}. Don't rely on this record until you know why. Run atp audit verify for the full list.`;
-  } else if (newer < 0) {
+  } else if (total < most) {
     state = 'bad'; line = 'Your record got smaller';
-    sub = `It had ${plural(check.total, 'record')} at the ${clock(check.at)} check and has ${total.toLocaleString()} now. Check it again.`;
+    sub = `It had ${plural(most, 'record')} earlier and has ${total.toLocaleString()} now, so some are gone. Run atp audit verify.`;
+  } else if (!total) {
+    state = 'none'; line = 'Nothing recorded yet'; sub = 'Your record starts with the first decision.';
+  } else if (checkFailed) {
+    line = "The check didn't finish"; sub = `${cap(checkFailed)}. Try again, or run atp audit verify.`;
   } else if (check && check.unsigned === check.total) {
     state = 'unsigned'; line = 'Not signed';
     sub = `The ${clock(check.at)} check found nothing wrong in ${plural(check.total, 'record')}, but none are signed, so a change could go unnoticed. Run atp identity create to sign new ones.`;
@@ -287,7 +293,7 @@ function showContact(problem) {
   $('badgeText').textContent = lost ? 'Lost contact' : 'Live';
   floorTitle(seen.get(selected));
   $('lost').hidden = !lost && !problem;
-  $('todayTitle').textContent = `Today${partial ? ', from the latest 50' : ''}${lost && lastGood ? `, as of ${clock(lastGood)}` : ''}`;
+  $('todayTitle').textContent = `Today${partial ? ', from the latest 200' : ''}${lost && lastGood ? `, as of ${clock(lastGood)}` : ''}`;
   if (lost) {
     $('lostTitle').textContent = `Lost contact with atp watch${lastGood ? ` at ${clock(lastGood)}` : ''}.`;
     $('lostText').textContent = "This page may be out of date. That doesn't turn any checks off. Look at the terminal window where you ran atp watch. If it stopped, run it again and use the new page it opens.";
@@ -328,12 +334,17 @@ async function poll() {
     const before = seen.get(ev.id);
     if (before && before.outcome !== ev.outcome) { before.outcome = ev.outcome; if (selected === ev.id) changed = true; }
   }
-  if (events.length && incoming.length && fresh.length === incoming.length) { events = []; seen.clear(); more = false; } // more happened than one answer holds, or another trail: start the list again
+  // A long action can finish after its decision has left the newest 50.
+  for (const report of Array.isArray(body.reports) ? body.reports : []) {
+    const before = seen.get(report.id);
+    if (before && before.outcome !== report.outcome) { before.outcome = report.outcome; if (selected === report.id) changed = true; }
+  }
+  if (events.length && incoming.length && fresh.length === incoming.length) { events = []; seen.clear(); more = false; limited = false; } // more happened than one answer holds, or another trail: start the list again
   if (!events.length) more = body.more === true;
   for (const ev of fresh) { const copy = { ...ev }; seen.set(ev.id, copy); events.push(copy); }
   if (events.length > KEEP) { for (const ev of events.splice(0, events.length - KEEP)) seen.delete(ev.id); more = true; }
   if (!body.error) {
-    trail = body.trail ?? null; custody = body.custody ?? null; partial = body.today?.partial === true;
+    trail = body.trail ?? null; most = Math.max(most, trail?.total ?? 0); custody = body.custody ?? null; partial = body.today?.partial === true;
     showCounts(body.today);
     $('source').textContent = body.source ? `The record: ${body.source}` : '';
   }
@@ -384,7 +395,7 @@ $('older').addEventListener('click', async () => {
       const older = (Array.isArray(body.events) ? body.events : []).filter((ev) => ev && typeof ev.id === 'string' && !seen.has(ev.id)).map((ev) => ({ ...ev }));
       for (const ev of older) seen.set(ev.id, ev);
       events.unshift(...older);
-      if (!body.error) more = body.more === true;
+      if (!body.error) { more = body.more === true; limited = body.limited === true; }
       addAgents();
     } catch { /* the next poll reports lost contact */ }
     loadingOlder = false;

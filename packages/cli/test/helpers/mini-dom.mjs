@@ -80,7 +80,8 @@ export function pageFrom(html) {
   const page = { animations: [], activeElement: null, scrolledTo: null };
   const root = new Element(page, 'html');
   let at = root;
-  for (const [token, tag] of html.replace(/<!--[\s\S]*?-->/g, '').matchAll(/<\/?([!\w-]+)[^>]*>|[^<]+/g)) {
+  for (const [token, tag] of html.matchAll(/<!--[\s\S]*?-->|<\/?([!\w-]+)[^>]*>|[^<]+/g)) {
+    if (token.startsWith('<!--')) continue;
     if (!tag) { if (token.trim()) at.append(decode(token)); continue; }
     if (token.startsWith('</')) { for (let n = at; n; n = n.parent) if (n.tagName === tag.toLowerCase()) { at = n.parent ?? root; break; } continue; }
     if (tag.toLowerCase() === 'html' || tag.toLowerCase() === '!doctype') continue;
