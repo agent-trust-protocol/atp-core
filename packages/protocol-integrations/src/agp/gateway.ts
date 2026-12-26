@@ -1,6 +1,6 @@
 /**
  * AGP Gateway
- * High-performance Cisco Agent Gateway Protocol server with ATP security
+ * EXPERIMENTAL Agent Gateway Protocol server. Messages are not authenticated or encrypted.
  */
 
 import { EventEmitter } from 'events';
@@ -33,8 +33,9 @@ export class AGPGateway extends EventEmitter {
   constructor(config: AGPGatewayConfig) {
     super();
     this.config = config;
-    this.adapter = new AGPAdapter();
+    // First: it refuses unsupported settings, and the adapter may start timers.
     this.security = new AGPSecurityWrapper(config.security);
+    this.adapter = new AGPAdapter();
     this.metrics = {
       messagesProcessed: 0,
       connectionsCount: 0,
@@ -274,7 +275,7 @@ export class AGPGateway extends EventEmitter {
             gatewayInfo: {
               gatewayId: this.config.gatewayId,
               gatewayName: this.config.gatewayName,
-              capabilities: ['quantum-safe', 'high-availability', 'load-balancing']
+              capabilities: ['high-availability', 'load-balancing']
             }
           },
           priority: 3,

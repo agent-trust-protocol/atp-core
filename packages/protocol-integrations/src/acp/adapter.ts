@@ -45,7 +45,7 @@ export class ACPAdapter extends EventEmitter {
         atpHeaders: {
           clientDID: senderDID,
           signature,
-          trustLevel: 'verified',
+          trustLevel: 'unverified',
           timestamp: Date.now(),
           nonce: randomBytes(16).toString('hex')
         },
@@ -236,7 +236,7 @@ export class ACPAdapter extends EventEmitter {
       from: senderAgent!,
       date: new Date(),
       aclRepresentation: 'JSON',
-      encrypted: true
+      encrypted: false
     };
   }
 

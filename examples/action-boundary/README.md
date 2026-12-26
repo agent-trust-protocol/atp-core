@@ -3,12 +3,14 @@
 Run a permitted fixture read, hold an approval-required callback, then deny a read after completing the session. The example uses the **published `atp-profiles@3.0.0` evaluator**, with a host wrapper that enforces its decision. No account, ATP server, model key or paid service is required.
 
 ```bash
-git clone https://github.com/agent-trust-protocol/atp-core.git
-cd atp-core/examples/action-boundary
-npm ci
-npm start
+git clone https://github.com/agent-trust-protocol/atp-core.git &&
+cd atp-core/examples/action-boundary &&
+npm ci &&
+npm start &&
 npm test
 ```
+
+Already have an `atp-core` folder here? Git stops before anything else runs. Add another folder name after the address, and use that name in the next line too.
 
 The output records four decisions: `allow`, `require_approval`, `deny`, `deny`. Only the first callback runs. The script asserts this and exits nonzero if the boundary fails. The shell attempt is a harmless sentinel; no shell command runs. The only file read is the fixed local fixture.
 

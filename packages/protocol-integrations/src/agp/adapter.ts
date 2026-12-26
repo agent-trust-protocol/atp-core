@@ -1,6 +1,6 @@
 /**
  * Cisco Agent Gateway Protocol (AGP) Adapter
- * Bridges Cisco AGP with ATP quantum-safe security
+ * EXPERIMENTAL: messages are signed with this process's own key, not the sender's, and are not encrypted.
  */
 
 import { EventEmitter } from 'events';
@@ -49,7 +49,7 @@ export class AGPAdapter extends EventEmitter {
         status: 'registered',
         gatewayInfo: {
           version: '1.0.0',
-          capabilities: ['quantum-safe', 'high-availability', 'load-balancing']
+          capabilities: ['high-availability', 'load-balancing']
         }
       },
       priority: AGPPriority.HIGH,
@@ -109,14 +109,15 @@ export class AGPAdapter extends EventEmitter {
         atpHeaders: {
           clientDID: senderDID,
           signature,
-          trustLevel: 'verified',
-          nonce: randomBytes(16).toString('hex'),
-          encryptionMethod: 'quantum-safe'
+          trustLevel: 'unverified',
+          nonce: randomBytes(16).toString('hex')
         },
         securityContext: {
-          authenticated: true,
-          authorized: true,
-          encrypted: true,
+          // The signature is this gateway process's own key, so it shows the message was not
+          // changed since it passed through here. It says nothing about the sender.
+          authenticated: false,
+          authorized: false,
+          encrypted: false,
           integrityChecked: true
         }
       };
@@ -349,7 +350,7 @@ export class AGPAdapter extends EventEmitter {
       targetAgent: message.sourceAgent,
       payload: {
         availableAgents,
-        gatewayCapabilities: ['quantum-safe', 'load-balancing', 'high-availability']
+        gatewayCapabilities: ['load-balancing', 'high-availability']
       },
       priority: AGPPriority.NORMAL,
       timestamp: Date.now(),
