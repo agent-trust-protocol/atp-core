@@ -416,11 +416,17 @@ test('a name cannot hide or reorder what a person reads, or pass as a known runt
   assert.equal(shown('Read \u202Egnp.exe\u202C'), 'Read [U+202E]gnp.exe[U+202C]');
   assert.equal(shown('rm\u200B -rf\nbuild\u001b[2K'), 'rm[U+200B] -rf[U+000A]build[U+001B][2K');
   assert.equal(shown('tag\u{E0041}'), 'tag[U+E0041]');
+  assert.equal(shown('a\u034Fb\u3164c\uFE0Fd\u2800'), 'a[U+034F]b[U+3164]c[U+FE0F]d[U+2800]');
   assert.equal(shown('Écrire résumé 日本語 rm -rf build'), 'Écrire résumé 日本語 rm -rf build');
   assert.match(watchEvent(decision(1, { name: 'x'.repeat(159) + '\u{1F600}' })).action, /^x{159}\[U\+D83D\]$/); // cut in half by the length limit
   const named = (path, source = 'agent') => watchEvent(decision(1, { source, agent: `did:atp:localhost:${path}:e1_a:pq1_b` })).agentName;
   assert.equal(named('claude-code'), 'claude-code (your own agent)');
+  assert.equal(named('claude\u034F-code'), 'claude[U+034F]-code (your own agent)');
+  assert.equal(named('c\u034Flaude-code'), 'c[U+034F]laude-code (your own agent)');
+  assert.equal(named('\u0441laude-code'), '\u0441laude-code (your own agent)'); // a Cyrillic letter
+  assert.equal(named('cIaude-code'), 'cIaude-code (your own agent)');
   assert.equal(named('build-helper'), 'build-helper');
+  assert.equal(named('team/docs_writer.v2'), 'team/docs_writer.v2');
   assert.equal(watchEvent(decision(1, { source: 'claude-code', tool: 'Read', name: undefined })).agentName, 'Claude Code');
 });
 

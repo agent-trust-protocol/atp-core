@@ -16,11 +16,16 @@ export function agentName(did) {
   return parts.length >= 6 ? parts.slice(3, -2).join('/') : null;
 }
 
-/** The name to show. An agent you wrote can call itself anything, so one named like a known runtime says whose it is. */
+const READS_LIKE_A_RUNTIME = /c[li1]aude|hermes|[^A-Za-z0-9._/-]/i;
+
+/**
+ * The name to show. An agent you wrote can call itself anything, so its name says whose it is when it
+ * reads like a known runtime's, or uses a character that a did:atp name can't hold, such as a look-alike letter.
+ */
 function shownName(record, agent) {
   const name = agentName(agent);
   if (name === null) return record.source === 'claude-code' ? 'Claude Code' : record.source === 'hermes' ? 'Hermes' : null;
-  return record.source === 'agent' && /claude|hermes/i.test(name) ? `${name} (your own agent)` : name;
+  return record.source === 'agent' && READS_LIKE_A_RUNTIME.test(name) ? `${name} (your own agent)` : name;
 }
 
 /** One decision record, as Agent Watch shows it; null for records that are not decisions. */
