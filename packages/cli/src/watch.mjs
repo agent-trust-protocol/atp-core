@@ -69,19 +69,21 @@ export function liveFeed({ serviceConfig = readServiceConfig, call = callService
   const service = () => {
     try { return { config: serviceConfig() }; } catch (error) { return { error: `ATP Shield setup problem: ${error.message}` }; }
   };
+  // ATP Shield reads only the end of a trail that all its accounts share, so however few decisions come back,
+  // older ones may exist: `dropped` is always true here.
   async function fromShield(config) {
     try {
       const response = await call(config, 'audit.recent', { limit: SHIELD_LIMIT });
       const events = response?.result?.events;
-      return Array.isArray(events) ? { ...SHIELD, events, dropped: events.length >= SHIELD_LIMIT } : failed(SHIELD, 'malformed response from ATP Shield');
+      return Array.isArray(events) ? { ...SHIELD, events, dropped: true } : failed(SHIELD, 'malformed response from ATP Shield');
     } catch (error) {
       return failed(SHIELD, `ATP Shield unavailable (${error.message})`);
     }
   }
-  /** Counts from the decisions ATP Shield sent; `partial` when older ones of today may be missing. */
+  /** Counts from the decisions ATP Shield sent; `partial` unless they reach back before today. */
   function countToday(events) {
     const midnight = new Date(now()).setHours(0, 0, 0, 0);
-    const today = { allow: 0, require_approval: 0, deny: 0, partial: events.length >= SHIELD_LIMIT && Date.parse(events[0].time) >= midnight };
+    const today = { allow: 0, require_approval: 0, deny: 0, partial: !(Date.parse(events[0]?.time) < midnight) };
     for (const event of events) if (Date.parse(event.time) >= midnight) today[event.decision === 'allow' || event.decision === 'require_approval' ? event.decision : 'deny'] += 1;
     return today;
   }

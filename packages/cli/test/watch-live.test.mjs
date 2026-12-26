@@ -114,16 +114,17 @@ test('checking runs the real verification, and a change during a check is not ca
 });
 
 test('with ATP Shield, the page gets this account\'s decisions and no claim about the record', async () => {
-  const event = (i) => ({ id: `r${i}`, time: new Date(2026, 0, 15, 9, i % 60).toISOString(), decision: 'allow' });
+  const event = (i, times) => ({ id: `r${i}`, time: times[`r${i}`] ?? new Date(2026, 0, 15, 9, i % 60).toISOString(), decision: 'allow' });
   const limits = [];
-  const feed = (count) => liveFeed({ serviceConfig: () => ({}), now: () => new Date(2026, 0, 15, 12).getTime(), call: async (_, method, { limit }) => { limits.push([method, limit]); return { result: { events: Array.from({ length: count }, (_, i) => event(i)).slice(-limit) } }; } });
+  const feed = (count, times = {}) => liveFeed({ serviceConfig: () => ({}), now: () => new Date(2026, 0, 15, 12).getTime(), call: async (_, method, { limit }) => { limits.push([method, limit]); return { result: { events: Array.from({ length: count }, (_, i) => event(i, times)).slice(-limit) } }; } });
   const few = await feed(3).events();
-  assert.deepEqual([few.custody, few.more, few.today, few.trail], ['service', false, { allow: 3, require_approval: 0, deny: 0, partial: false }, undefined]);
+  assert.deepEqual([few.custody, few.more, few.today, few.trail], ['service', false, { allow: 3, require_approval: 0, deny: 0, partial: true }, undefined]);
   const many = await feed(55).events();
-  assert.deepEqual([many.events.length, many.more, many.today.allow, many.today.partial], [50, true, 55, false]);
-  assert.equal((await feed(250).events()).today.partial, true);
+  assert.deepEqual([many.events.length, many.more, many.today.allow, many.today.partial], [50, true, 55, true]);
+  assert.equal((await feed(3, { r0: new Date(2026, 0, 14, 23).toISOString() }).events()).today.partial, false, 'an answer that reaches yesterday covers today');
   assert.equal((await feed(250).older('r60')).limited, true);
-  assert.deepEqual((await feed(55).older('r5')).events.map((e) => e.id), ['r0', 'r1', 'r2', 'r3', 'r4']);
+  const older = await feed(55).older('r5');
+  assert.deepEqual([older.events.map((e) => e.id), older.limited], [['r0', 'r1', 'r2', 'r3', 'r4'], true]);
   assert.match((await feed(1).check()).error, /cannot read it/);
   assert.deepEqual([...new Set(limits.map(String))], ['audit.recent,200']);
   const down = await liveFeed({ serviceConfig: () => ({}), call: async () => { throw new Error('ECONNREFUSED'); } }).events();
@@ -377,7 +378,7 @@ test('the record is called checked only after a check, and only as far as it wen
   const shield = await openPage({ body: { source: 'ATP Shield', custody: 'service', events: [event('a', { custody: 'service' })], more: true, today: { allow: 1, require_approval: 0, deny: 0, partial: true } } });
   assert.equal(shield.text('healthLine'), 'Kept by ATP Shield');
   assert.equal(shield.$('check').hidden, true);
-  assert.equal(shield.text('todayTitle'), 'Today, from the latest 200');
+  assert.equal(shield.text('todayTitle'), 'Today, latest decisions only');
 });
 
 test('lost contact is said plainly, and a record that cannot be read keeps the last numbers', async () => {

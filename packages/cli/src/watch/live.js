@@ -143,7 +143,7 @@ let following = true; // the panel moves to each new decision until an older one
 let unread = 0; // new decisions since then
 let filter = 'all'; let who = ''; let shown = PAGE; let loadingOlder = false; let listDay = null;
 let trail = null; let most = 0; // most: the largest record seen since the page was opened
-let custody = null; let partial = false; // partial: today holds more than ATP Shield sent
+let custody = null; let partial = false; // partial: today may hold more than ATP Shield sent
 let check = null; let checkFailed = null; let checking = false;
 let covered = new Set(); // the decisions already here when the last check began
 let lost = false; let lastGood = null; let first = true;
@@ -293,7 +293,7 @@ function showContact(problem) {
   $('badgeText').textContent = lost ? 'Lost contact' : 'Live';
   floorTitle(seen.get(selected));
   $('lost').hidden = !lost && !problem;
-  $('todayTitle').textContent = `Today${partial ? ', from the latest 200' : ''}${lost && lastGood ? `, as of ${clock(lastGood)}` : ''}`;
+  $('todayTitle').textContent = `Today${partial ? ', latest decisions only' : ''}${lost && lastGood ? `, as of ${clock(lastGood)}` : ''}`;
   if (lost) {
     $('lostTitle').textContent = `Lost contact with atp watch${lastGood ? ` at ${clock(lastGood)}` : ''}.`;
     $('lostText').textContent = "This page may be out of date. That doesn't turn any checks off. Look at the terminal window where you ran atp watch. If it stopped, run it again and use the new page it opens.";
