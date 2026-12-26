@@ -24,7 +24,7 @@ function withReplaced(value: unknown, path: Path, next: unknown): unknown {
 /** JSON.parse returns Infinity for 1e400, and canonical JSON has no form for it: always a rejection. */
 const UNREPRESENTABLE: unknown[] = [Infinity, [Infinity], { a: -Infinity }];
 /** Wrong but representable. The verdict depends on the field; only an exception is wrong here. */
-const WRONG_TYPE: unknown[] = [null, {}, []];
+const WRONG_TYPE: unknown[] = [null, { toString: null }, []];
 
 const kinds: [string, string, string, (b: unknown, k: PinnedKey) => { verdict: string }][] = [
   ['audit evidence', 'audit-evidence/accept.json', 'audit-evidence/pinned-attestation-key.json',

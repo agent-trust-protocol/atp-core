@@ -174,7 +174,7 @@ export function verifyAuditEvidenceExport(input: unknown, options: AuditEvidence
       !(s['anchorRef'] === null || isStr(s['anchorRef'])) || !isTime(s['anchoredAt']) || !isTime(s['signedAt']) ||
       attested(s, b['algorithm'], b['signature']) !== true
     ) {
-      fail('batch_root', `Batch root ${isObj(s) ? String(s['batchId']) : ''} is malformed, repeated, for another workspace, or not signed by a pinned key.`);
+      fail('batch_root', `Batch root ${isObj(s) && isStr(s['batchId']) ? s['batchId'] : ''} is malformed, repeated, for another workspace, or not signed by a pinned key.`);
       continue;
     }
     roots.set(s['batchId'], {
