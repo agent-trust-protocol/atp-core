@@ -5,11 +5,7 @@
 // motion is sequenced and eased instead of jumping on a fixed timer. Step,
 // Reset and the timeline jump straight to a resting pose; Reduce motion skips
 // the transitions.
-//
-// Live mode (`atp watch`, which serves the page with data-mode="live"): the
-// page polls ./events.json for the decisions recorded in the audit trail and
-// plays the newest one through the same scene. Everything shown is set with
-// textContent, never parsed as markup.
+// This is `atp watch --demo`. The live page is live.html.
 
 const states = [
   ['Ready', '—', 'Select a recorded step to inspect it.', 'idle'],
@@ -24,7 +20,6 @@ const states = [
 }));
 
 const $ = (id) => document.getElementById(id);
-const LIVE = document.documentElement.dataset.mode === 'live';
 const segA = $('segA');
 const segB = $('segB');
 const gate = $('gate');
@@ -43,7 +38,7 @@ const VAULT = point(segB, 1);
 let cursor = 0;
 let playing = false;
 let run = 0; // bumps on every jump, so a running sequence knows to stop
-const live = new Set();
+const live = new Set(); // running animations
 
 const reduced = () => $('motion').checked;
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -185,7 +180,7 @@ function pause() {
   $('play').textContent = cursor === states.length - 1 ? 'Replay' : 'Play replay';
 }
 
-const steps = LIVE ? [] : states.slice(1).map(({ title }, index) => {
+const steps = states.slice(1).map(({ title }, index) => {
   const li = document.createElement('li');
   const button = document.createElement('button');
   button.textContent = title;
@@ -208,119 +203,4 @@ function motionClass() { document.documentElement.classList.toggle('reduced', $(
 $('motion').addEventListener('change', motionClass);
 motionClass();
 
-// ---- Live mode -------------------------------------------------------------
-
-const POLL_MS = 1500;
-const KEEP = 50;
-const VERDICT = { allow: 'Allowed', deny: 'Denied', require_approval: 'Blocked: needs approval' };
-const liveButtons = [];
-const describe = (ev) => `${VERDICT[ev.decision] ?? ev.decision ?? 'Decision'}: ${ev.action}`;
-const toneOf = (ev) => (ev.decision === 'allow' ? 'allow' : 'deny');
-
-function showEvent(ev) {
-  $('outcome').textContent = describe(ev);
-  $('outcome').dataset.state = toneOf(ev);
-  $('agentId').textContent = ev.agent ?? ev.agentName ?? '—';
-  $('action').textContent = ev.category && ev.category !== ev.action ? `${ev.action} (${ev.category})` : ev.action;
-  $('policy').textContent = ev.profile ? `${ev.profile}${ev.custody === 'service' ? ' · decided by ATP Shield' : ' · decided locally'}` : '—';
-  $('reason').textContent = ev.reason ?? '—';
-  $('eventId').textContent = ev.time ? `${ev.id} · ${ev.time}` : ev.id;
-  $('sceneNote').textContent = describe(ev);
-  $('agentLabel').textContent = String(ev.agentName ?? 'Agent').slice(0, 14);
-  $('vaultLabel').textContent = String(ev.action).slice(0, 18);
-  $('sceneTitle').textContent = ev.profile ? `LIVE / ${ev.profile.toUpperCase()}` : 'LIVE';
-  for (const button of liveButtons) button.setAttribute('aria-current', String(button.dataset.id === ev.id));
-}
-
-// The resting pose for a decision: allowed requests reach the action, denied ones stop at the gate.
-function restLive(ev) {
-  stopAll();
-  const allow = toneOf(ev) === 'allow';
-  segA.classList.add('on');
-  segA.dataset.tone = allow ? 'allow' : 'deny';
-  segB.classList.toggle('on', allow);
-  segB.dataset.tone = 'allow';
-  gate.dataset.state = allow ? 'allow' : 'deny';
-  vault.dataset.lit = String(allow);
-  showEvent(ev);
-}
-
-async function playLive(ev) {
-  const token = ++run;
-  stopAll();
-  showEvent(ev);
-  if (!reduced()) {
-    const allow = toneOf(ev) === 'allow';
-    vault.dataset.lit = 'false';
-    segB.classList.remove('on');
-    gate.dataset.state = 'idle';
-    await Promise.all([travel([DESK, GATE], 900, allow ? 'read' : 'write'), draw(segA, allow ? 'read' : 'write', 900)]);
-    if (token !== run) return;
-    if (allow) {
-      gate.dataset.state = 'allow';
-      segA.dataset.tone = 'allow';
-      await Promise.all([travel([GATE, VAULT], 760, 'read', { fadeOut: true }), draw(segB, 'allow', 760)]);
-    } else {
-      await transitions[5](() => token === run);
-    }
-    if (token !== run) return;
-  }
-  restLive(ev);
-}
-
-function addEvent(ev) {
-  const li = document.createElement('li');
-  const button = document.createElement('button');
-  button.textContent = `${describe(ev)}${ev.agentName ? ` · ${ev.agentName}` : ''}`;
-  button.dataset.id = ev.id;
-  button.addEventListener('click', () => { run += 1; restLive(ev); });
-  li.append(button);
-  $('events').append(li);
-  liveButtons.push(button);
-  if (liveButtons.length > KEEP) {
-    liveButtons.shift();
-    $('events').firstElementChild.remove();
-  }
-}
-
-function startLive() {
-  $('badge').textContent = '● LIVE';
-  for (const id of ['play', 'step', 'reset']) $(id).hidden = true;
-  $('timelineEyebrow').textContent = 'AUDIT TRAIL';
-  $('timelineTitle').textContent = 'Recorded decisions';
-  $('tagline').textContent = 'Decisions as they are recorded.';
-  $('outcome').textContent = 'Waiting for the first decision';
-  $('outcome').dataset.state = 'idle';
-  $('agentId').textContent = '—';
-  $('policy').textContent = '—';
-  $('reason').textContent = 'Ask the guard from your agent (atp guard hook agent), or use a guarded Claude Code or Hermes session.';
-  $('sceneNote').textContent = 'Waiting for the first decision';
-  $('sceneTitle').textContent = 'LIVE';
-  $('agentLabel').textContent = 'Agent';
-  $('vaultLabel').textContent = 'Action';
-  gate.dataset.state = 'idle';
-  const seen = new Set();
-  let first = true;
-  const poll = async () => {
-    try {
-      const response = await fetch('./events.json', { cache: 'no-store' });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const body = await response.json();
-      $('tagline').textContent = body.source ? `Decisions recorded in ${body.source}.` : 'Decisions as they are recorded.';
-      if (body.error) $('sceneNote').textContent = body.error;
-      const fresh = (Array.isArray(body.events) ? body.events : []).filter((ev) => ev && typeof ev.id === 'string' && !seen.has(ev.id));
-      for (const ev of fresh) { seen.add(ev.id); addEvent(ev); }
-      const newest = fresh[fresh.length - 1];
-      if (newest) {
-        if (first) { run += 1; restLive(newest); } else await playLive(newest);
-      }
-      first = false;
-    } catch (error) {
-      $('sceneNote').textContent = `Lost contact with atp watch (${error.message}). Is it still running?`;
-    }
-    setTimeout(poll, POLL_MS);
-  };
-  poll();
-}
-
-if (LIVE) startLive(); else settle(0);
+settle(0);
