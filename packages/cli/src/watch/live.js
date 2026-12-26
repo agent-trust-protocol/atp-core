@@ -262,6 +262,9 @@ function showHealth() {
   } else if (check && !check.ok) {
     state = 'bad'; line = `${plural(check.problemCount, 'problem')} found`;
     sub = `Checked at ${clock(check.at)}. ${cap(check.problems[0])}. Don't rely on this record until you know why. Run atp audit verify for the full list.`;
+  } else if (total < (trail?.expected ?? 0)) { // so an emptied record is not a first visit, even to a page opened afterwards
+    state = 'bad'; line = 'Records are missing';
+    sub = `The last receipt ATP wrote counts ${plural(trail.expected, 'record')}, and there ${total === 1 ? 'is' : 'are'} ${total.toLocaleString()} now. Run atp audit verify.`;
   } else if (total < most) {
     state = 'bad'; line = 'Your record got smaller';
     sub = `It had ${plural(most, 'record')} earlier and has ${total.toLocaleString()} now, so some are gone. Run atp audit verify.`;
@@ -276,6 +279,7 @@ function showHealth() {
     state = newer > 0 ? 'stale' : 'ok'; line = 'No changes found';
     sub = `Checked at ${clock(check.at)}, covering ${plural(check.total, 'record')}.${unsignedText(check.unsigned)}${newer > 0 ? ` ${plural(newer, 'newer record')} not checked yet.` : ''}`;
   }
+  $('firstVisit').hidden = !total && state === 'bad';
   $('health').dataset.state = state;
   if ($('healthLine').textContent !== line) $('healthLine').textContent = line;
   $('healthSub').textContent = sub;

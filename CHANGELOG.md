@@ -13,7 +13,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   it used to call blocked.
 - The list of decisions has local times, filters by decision and agent, and older decisions on request.
 - The page shows today's counts and the size of the record, and can run the `atp audit verify` check.
-  Until that check has run, the record is described as not checked.
+  Until that check has run, the record is described as not checked. If the record holds fewer entries
+  than its end receipt counts, the page says records are missing, even when they went before it was opened.
 - The live feed also says whether each record is signed and what the runtime reported afterwards.
   Requests from another site's page are refused.
 - An agent chooses its own action names, so the page spells out characters that would hide or reorder

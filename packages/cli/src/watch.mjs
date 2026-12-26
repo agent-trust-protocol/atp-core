@@ -8,7 +8,7 @@ import { statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
-import { verifyAudit } from './audit.mjs';
+import { readHead, verifyAudit } from './audit.mjs';
 import { paths } from './home.mjs';
 import { callService } from './service/client.mjs';
 import { readServiceConfig } from './service/layout.mjs';
@@ -89,7 +89,13 @@ export function liveFeed({ serviceConfig = readServiceConfig, call = callService
   }
   function readTrail() {
     const from = { source: paths.audit(), custody: 'local' };
-    try { return { ...from, ...trail.read(now()) }; } catch (error) { return failed(from, `could not read the audit trail (${error.code ?? error.message})`); }
+    try {
+      // Read first, so a record written in between can only make the trail longer than its end receipt says.
+      const said = readHead()?.count;
+      const body = trail.read(now());
+      if (Number.isSafeInteger(said) && said > body.trail.total) body.trail.expected = said;
+      return { ...from, ...body };
+    } catch (error) { return failed(from, `could not read the audit trail (${error.code ?? error.message})`); }
   }
   let running = null; // one check at a time, however many tabs ask
   return {

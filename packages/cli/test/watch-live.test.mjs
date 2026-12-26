@@ -92,6 +92,24 @@ test('the feed gives the latest 50, then older ones on request', async (t) => {
   assert.deepEqual([(await short.events()).more, (await short.older('0000000000000010')).limited], [true, true]);
 });
 
+test('a record emptied before the page opened is not a first visit', async (t) => {
+  const file = temporaryHome(t);
+  const open = () => liveFeed({ serviceConfig: () => null }).events();
+  assert.deepEqual((await open()).trail, { total: 0, unsigned: 0 });
+  for (let i = 0; i < 3; i += 1) await recordDecision({ kind: 'decision', source: 'agent', name: `n${i}`, decision: 'allow' });
+  assert.deepEqual((await open()).trail, { total: 3, unsigned: 3 });
+  const kept = readFileSync(file, 'utf8').split('\n')[0];
+  writeFileSync(file, `${kept}\n`);
+  assert.deepEqual((await open()).trail, { total: 1, unsigned: 1, expected: 3 });
+  rmSync(file);
+  const emptied = await open();
+  assert.deepEqual(emptied.trail, { total: 0, unsigned: 0, expected: 3 });
+  const page = await openPage({ body: emptied });
+  assert.equal(page.text('healthLine'), 'Records are missing');
+  assert.match(page.text('healthSub'), /counts 3 records, and there are 0 now/);
+  assert.deepEqual([page.$('check').hidden, page.$('firstVisit').hidden], [false, true]);
+});
+
 test('checking runs the real verification, and a change during a check is not called a fault', async (t) => {
   const file = temporaryHome(t);
   const feed = liveFeed({ serviceConfig: () => null });
