@@ -3,11 +3,13 @@ import {
   DIDRegistrationRequest,
   DIDRegistrationResponse,
   PairwiseDIDRegistrationRequest,
+  RegisteredServicesSchema,
   Service,
+  servicesProofMessage,
 } from '../models/did.js';
 import { CryptoUtils, QuantumSafeKeyPair } from '../utils/crypto.js';
 import { StorageService } from './storage.js';
-import { ValidationError } from '../errors.js';
+import { ConflictError, ValidationError } from '../errors.js';
 import {
   TrustLevel,
   TrustLevelManager,
@@ -31,6 +33,12 @@ export function resolvePairwisePqProofMode(
   return env[PAIRWISE_PQ_PROOF_ENV]?.trim().toLowerCase() === 'optional' ? 'optional' : 'required';
 }
 
+/** How far `servicesIssuedAt` may be from the server's clock. */
+const SERVICES_PROOF_WINDOW_MS = 5 * 60 * 1000;
+
+const sameServices = (a: Service[], b: Service[]): boolean =>
+  servicesProofMessage('', a, '') === servicesProofMessage('', b, '');
+
 /** Raw binding public keys split out of a hybrid keypair. */
 type HybridBinding = { ed25519PublicKey: Uint8Array; mlDsa65PublicKey: Uint8Array } | null;
 
@@ -40,13 +48,20 @@ export class IdentityService {
   async registerDID(request: DIDRegistrationRequest = {}): Promise<DIDRegistrationResponse> {
     // Determine if quantum-safe keys should be generated
     const useQuantumSafe = request.quantumSafe ?? true; // Default to quantum-safe
+    const services = this.parseServices(request.services);
     
     let keyPair: QuantumSafeKeyPair;
     
     if (request.publicKey) {
-      // Use provided public key (classical mode)
+      // Use provided public key (classical mode). Strict hex: a lenient decode
+      // stops at the first bad character, so "<someone's key>zz" would name
+      // their DID while storing a key that verifies nothing.
+      const publicKey = this.decodeHex(request.publicKey, 'publicKey');
+      if (publicKey.length !== 32) {
+        throw new ValidationError('publicKey must decode to 32 bytes');
+      }
       keyPair = {
-        publicKey: request.publicKey,
+        publicKey: Buffer.from(publicKey).toString('hex'),
         privateKey: '',
         algorithm: PQCAlgorithm.ED25519,
         isQuantumSafe: false,
@@ -65,9 +80,18 @@ export class IdentityService {
     const did = CryptoUtils.generateQuantumSafeDID(keyPair, { binding });
     const now = new Date().toISOString();
 
-    const document = this.assembleDidDocument(did, keyPair, binding, request.services, now);
+    // Anyone can know a public key, so a caller who only names one may not
+    // attach service endpoints to it: that would let a stranger point somebody
+    // else's identity at their own server. A signature proves the key.
+    let servicesIssuedAt: string | undefined;
+    if (request.publicKey && services.length > 0) {
+      servicesIssuedAt = await this.assertSignedServices(did, keyPair.publicKey, services, request);
+    }
 
-    await this.storage.storeDIDDocument(document);
+    const document = await this.registerDocument(
+      this.assembleDidDocument(did, keyPair, binding, services, now, servicesIssuedAt ? { servicesIssuedAt } : {}),
+      servicesIssuedAt ? { publicKey: keyPair.publicKey, issuedAt: servicesIssuedAt } : undefined
+    );
     
     if (!request.publicKey) {
       await this.storage.storeKeyPair({
@@ -113,6 +137,7 @@ export class IdentityService {
     if (!/^p_[0-9a-fA-F]+$/.test(request.peerSegment || '')) {
       throw new ValidationError('peerSegment must be a "p_<hex>" pseudonym segment');
     }
+    const services = this.parseServices(request.services);
     const edPub = this.decodeHex(request.ed25519PublicKey, 'ed25519PublicKey');
     if (edPub.length !== 32) {
       throw new ValidationError('ed25519PublicKey must decode to 32 bytes');
@@ -194,13 +219,13 @@ export class IdentityService {
 
     const now = new Date().toISOString();
 
-    const document = this.assembleDidDocument(did, keyPair, binding, request.services, now, {
-      pairwise: true,
-      peerSegment: request.peerSegment,
-    });
-
     // Persist only the public document — private keys are never seen here.
-    await this.storage.storeDIDDocument(document);
+    const document = await this.registerDocument(
+      this.assembleDidDocument(did, keyPair, binding, services, now, {
+        pairwise: true,
+        peerSegment: request.peerSegment,
+      })
+    );
 
     return {
       did,
@@ -210,6 +235,104 @@ export class IdentityService {
       hybridMode: true,
       peerSegment: request.peerSegment,
     };
+  }
+
+  /**
+   * Store a newly registered document without ever replacing one. Registering
+   * the same thing again returns the stored record unchanged, so an agent that
+   * registers on every start keeps its trust level. `signed` is set when the
+   * caller proved the key and signed the endpoints: only then may a repeat
+   * registration change the stored endpoints, and it changes nothing else.
+   */
+  private async registerDocument(
+    document: DIDDocument,
+    signed?: { publicKey: string; issuedAt: string }
+  ): Promise<DIDDocument> {
+    if (await this.storage.insertDIDDocument(document)) return document;
+
+    const stored = await this.modifyDocument(document.id, (existing) => {
+      if (document.service.length === 0 || sameServices(document.service, existing.service ?? [])) return null;
+
+      // After a rotation the original key no longer speaks for the identity.
+      const holdsCurrentKey =
+        signed && existing.verificationMethod.some((method) => method.publicKeyHex === signed.publicKey);
+      const lastIssuedAt = existing.metadata?.additionalInfo?.servicesIssuedAt;
+      if (!signed || !holdsCurrentKey || (typeof lastIssuedAt === 'string' && signed.issuedAt <= lastIssuedAt)) {
+        throw new ConflictError(`${document.id} is already registered; this request cannot change it`);
+      }
+      return {
+        ...existing,
+        service: document.service,
+        updated: document.updated,
+        metadata: {
+          ...(existing.metadata ?? document.metadata!),
+          additionalInfo: { ...existing.metadata?.additionalInfo, servicesIssuedAt: signed.issuedAt },
+        },
+      };
+    });
+    if (!stored) throw new ConflictError(`${document.id} was removed during registration; try again`);
+    return stored;
+  }
+
+  /**
+   * Read a record, apply `change` and store the result only if nothing else
+   * changed the record meanwhile; otherwise start again from the new state.
+   * `change` returns null to leave it as it is. Null when there is no record.
+   */
+  private async modifyDocument(
+    did: string,
+    change: (existing: DIDDocument) => DIDDocument | null
+  ): Promise<DIDDocument | null> {
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      const existing = await this.storage.getDIDDocument(did);
+      if (!existing) return null;
+      const next = change(existing);
+      if (!next) return existing;
+      if (await this.storage.replaceDIDDocument(existing, next)) return next;
+    }
+    throw new ConflictError(`${did} is being changed by other requests; try again`);
+  }
+
+  private parseServices(services: unknown): Service[] {
+    const parsed = RegisteredServicesSchema.safeParse(services ?? []);
+    if (!parsed.success) {
+      throw new ValidationError('services must be a list of at most 20 {id, type, serviceEndpoint} objects');
+    }
+    return parsed.data;
+  }
+
+  /** Require the key's signature over exactly these endpoints. Returns the signed time. */
+  private async assertSignedServices(
+    did: string,
+    publicKey: string,
+    services: Service[],
+    request: DIDRegistrationRequest
+  ): Promise<string> {
+    const { servicesProof, servicesIssuedAt } = request;
+    if (!servicesProof || typeof servicesIssuedAt !== 'string') {
+      throw new ValidationError(
+        'services need servicesProof and servicesIssuedAt: see docs/SERVICE-WRITE-ACCESS.md'
+      );
+    }
+    const issuedAt = new Date(servicesIssuedAt);
+    // Only the exact toISOString() form, so later comparisons order by time.
+    if (Number.isNaN(issuedAt.getTime()) || issuedAt.toISOString() !== servicesIssuedAt) {
+      throw new ValidationError('servicesIssuedAt must look like 2026-12-22T16:00:00.000Z');
+    }
+    if (Math.abs(Date.now() - issuedAt.getTime()) > SERVICES_PROOF_WINDOW_MS) {
+      throw new ValidationError('servicesIssuedAt must be within 5 minutes of now');
+    }
+    const proofHex = Buffer.from(this.decodeHex(servicesProof, 'servicesProof')).toString('hex');
+    const result = await verifySignatureCompat(
+      servicesProofMessage(did, services, servicesIssuedAt),
+      proofHex,
+      { ed25519PublicKeyHex: publicKey },
+      { algorithm: 'ed25519', classicalOnly: 'allow' }
+    );
+    if (!result.valid) {
+      throw new ValidationError('servicesProof does not verify against publicKey');
+    }
+    return servicesIssuedAt;
   }
 
   /** Strictly decode a hex string (even length, hex chars only). */
@@ -383,12 +506,28 @@ export class IdentityService {
         return null;
       }
 
+      // Copy only what a DID document says about itself. `metadata` holds this
+      // service's own trust level, which an outsider must not bring along.
+      const now = new Date().toISOString();
+      const list = <T>(value: T[] | undefined): T[] => (Array.isArray(value) ? value : []);
       const taggedDoc: DIDDocument & { _verification?: string } = {
-        ...doc,
+        '@context': list(doc['@context']),
+        id: did,
+        verificationMethod: list(doc.verificationMethod),
+        authentication: list(doc.authentication),
+        assertionMethod: list(doc.assertionMethod),
+        keyAgreement: list(doc.keyAgreement),
+        capabilityInvocation: list(doc.capabilityInvocation),
+        capabilityDelegation: list(doc.capabilityDelegation),
+        service: list(doc.service),
+        created: now,
+        updated: now,
+        metadata: { protocol: 'external', version: '1.0.0', trustLevel: TrustLevel.UNTRUSTED },
         _verification: 'unverified-external',
       };
-      await this.storage.storeDIDDocument(taggedDoc);
-      return taggedDoc;
+      // Never over a record: an operator may have set a level meanwhile.
+      if (await this.storage.insertDIDDocument(taggedDoc)) return taggedDoc;
+      return await this.storage.getDIDDocument(did);
     } catch (error) {
       console.warn(`[IdentityService] External DID resolution failed for ${did}:`, (error as Error).message);
       return null;
@@ -420,8 +559,8 @@ export class IdentityService {
     
     const verificationMethodId = `${did}#key-1`;
     
-    const updatedDocument: DIDDocument = {
-      ...existingDoc,
+    return this.modifyDocument(did, (current) => ({
+      ...current,
       verificationMethod: [{
         id: verificationMethodId,
         type: 'Ed25519VerificationKey2020',
@@ -431,10 +570,7 @@ export class IdentityService {
         publicKeyHex: newKeyPair.publicKey,
       }],
       updated: now,
-    };
-
-    await this.storage.storeDIDDocument(updatedDocument);
-    return updatedDocument;
+    }));
   }
 
   async addService(did: string, service: Service): Promise<DIDDocument | null> {
@@ -457,18 +593,13 @@ export class IdentityService {
     return await this.storage.listDIDs();
   }
 
-  async updateTrustLevel(did: string, trustLevel: string): Promise<DIDDocument | null> {
-    const existingDoc = await this.storage.getDIDDocument(did);
-    if (!existingDoc) {
-      return null;
-    }
-
-    // Validate trust level
+  /** `changedBy` is the authenticated caller, recorded with the change. */
+  async updateTrustLevel(did: string, trustLevel: string, changedBy?: string): Promise<DIDDocument | null> {
     if (!TrustLevelManager.validateTrustLevel(trustLevel)) {
-      throw new Error(`Invalid trust level: ${trustLevel}`);
+      throw new ValidationError(`Invalid trust level: ${trustLevel}`);
     }
 
-    const updatedDocument: DIDDocument = {
+    return this.modifyDocument(did, (existingDoc) => ({
       ...existingDoc,
       metadata: {
         ...(existingDoc.metadata || {
@@ -479,14 +610,12 @@ export class IdentityService {
         additionalInfo: {
           ...existingDoc.metadata?.additionalInfo,
           lastTrustLevelUpdate: new Date().toISOString(),
+          lastTrustLevelUpdateBy: changedBy ?? null,
           previousTrustLevel: existingDoc.metadata?.trustLevel,
         },
       },
       updated: new Date().toISOString(),
-    };
-
-    await this.storage.storeDIDDocument(updatedDocument);
-    return updatedDocument;
+    }));
   }
 
   async getTrustLevelInfo(did: string): Promise<{
