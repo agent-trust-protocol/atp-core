@@ -156,8 +156,9 @@ class BaseQuantumSafeMCPServer {
 
   handleConnection(ws, request) {
     // Extract and validate ATP headers
-    const clientDID = this.validateDID(request.headers['x-atp-did']) || 'unknown';
-    const trustLevel = this.validateTrustLevel(request.headers['x-atp-trust-level']) || 'basic';
+    const clientDID = `unverified:${this.validateDID(request.headers['x-atp-did']) || 'unknown'}`;
+    // Demo server: nothing proves who connects, so the DID is marked and no level is granted.
+    const trustLevel = 'basic';
     const authMethod = this.validateAuthMethod(request.headers['x-atp-auth-method']) || 'standard';
     const quantumSignature = request.headers['x-atp-quantum-signature'] === 'enabled';
     

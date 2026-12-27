@@ -7,6 +7,7 @@ import { AuthService } from './services/auth.js';
 import { MTLSService } from './services/mtls.js';
 import { DIDJWTService } from './services/did-jwt.js';
 import { ATPMetricsService } from '@atp/shared';
+import { createBroadcastRouter } from './routes/broadcast.js';
 import { config } from './config.js';
 
 const app = express();
@@ -304,11 +305,7 @@ app.get('/certificates/crl', (req, res) => {
 });
 
 // Broadcast endpoint for service notifications
-app.post('/broadcast', (req, res) => {
-  const { event, data } = req.body;
-  wsService.broadcast(event, data);
-  res.json({ success: true, message: 'Event broadcasted' });
-});
+app.use(createBroadcastRouter(wsService, { jwtSecret: config.ATP_GATEWAY_SERVICE_JWT_SECRET }));
 
 // Start health check interval
 setInterval(() => {

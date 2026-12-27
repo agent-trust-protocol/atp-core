@@ -11,7 +11,7 @@
     "start": "node dist/index.js",
     "test": "jest",
     "clean": "rm -rf dist",
-    "test:storage": "tsc -p tsconfig.storage-test.json && node --test test/storage.test.mjs"
+    "test:storage": "tsc -p tsconfig.storage-test.json && node --test test/*.test.mjs"
   },
   "dependencies": {
     "better-sqlite3": "12.11.1",

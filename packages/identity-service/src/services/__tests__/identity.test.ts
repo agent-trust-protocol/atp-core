@@ -76,6 +76,8 @@ const makeStorageMock = () => {
 
   return {
     storeDIDDocument: jest.fn(async (doc: DIDDocument) => { docs.set(doc.id, doc); }),
+    insertDIDDocument: jest.fn(async (doc: DIDDocument) => (docs.has(doc.id) ? false : (docs.set(doc.id, doc), true))),
+    replaceDIDDocument: jest.fn(async (_previous: DIDDocument, next: DIDDocument) => { docs.set(next.id, next); return true; }),
     getDIDDocument: jest.fn(async (did: string) => docs.get(did) ?? null),
     storeKeyPair: jest.fn(async (kp: any) => { keys.set(kp.did, kp); }),
     listDIDs: jest.fn(async () => Array.from(docs.keys())),
@@ -109,7 +111,7 @@ describe('IdentityService', () => {
     it('stores the DID document and key pair', async () => {
       await service.registerDID();
 
-      expect(storage.storeDIDDocument).toHaveBeenCalledTimes(1);
+      expect(storage.insertDIDDocument).toHaveBeenCalledTimes(1);
       expect(storage.storeKeyPair).toHaveBeenCalledTimes(1);
     });
 
@@ -127,7 +129,7 @@ describe('IdentityService', () => {
 
     it('uses provided public key (classical mode) and skips key generation', async () => {
       const response = await service.registerDID({
-        publicKey: 'aabbccdd1122334455667788',
+        publicKey: 'aabbccdd'.repeat(8),
         quantumSafe: false,
       });
 
@@ -194,7 +196,7 @@ describe('IdentityService', () => {
     it('falls back to a legacy v1 identifier for classical-only registration', async () => {
       // Provided public key => classical mode => no PQ binding available.
       const response = await service.registerDID({
-        publicKey: 'aabbccdd1122334455667788',
+        publicKey: 'aabbccdd'.repeat(8),
         quantumSafe: false,
       });
 
@@ -236,7 +238,7 @@ describe('IdentityService', () => {
 
       expect(res.privateKey).toBeUndefined();
       expect(res.pqcPrivateKey).toBeUndefined();
-      expect(storage.storeDIDDocument).toHaveBeenCalledTimes(1);
+      expect(storage.insertDIDDocument).toHaveBeenCalledTimes(1);
       expect(storage.storeKeyPair).not.toHaveBeenCalled();
     });
 
@@ -474,13 +476,12 @@ describe('IdentityService', () => {
       await expect(service.rotateKeys(did)).rejects.toThrow(/changes the DID/);
     });
 
-    it('calls storeKeyPair on the storage service (legacy v1 DID)', async () => {
+    it('stores the changed document (legacy v1 DID)', async () => {
       const { did } = await service.registerDID({ quantumSafe: false });
-      storage.storeDIDDocument.mockClear();
 
       await service.rotateKeys(did);
 
-      expect(storage.storeDIDDocument).toHaveBeenCalledTimes(1);
+      expect(storage.replaceDIDDocument).toHaveBeenCalledTimes(1);
     });
   });
 

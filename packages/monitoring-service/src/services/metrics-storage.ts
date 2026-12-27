@@ -84,7 +84,7 @@ export class MetricsStorage {
     try {
       const rows = db.prepare<[string, number], MetricsRow>(`
         SELECT data FROM metrics
-        WHERE timestamp >= ?
+        WHERE timestamp >= ? AND json_extract(data, '$.schemaVersion') = 2
         ORDER BY timestamp DESC
         LIMIT ?
       `).all(startTime.toISOString(), query.limit || 100);
@@ -99,7 +99,7 @@ export class MetricsStorage {
     const db = await this.ready;
     try {
       const row = db.prepare<[], MetricsRow>(
-        'SELECT data FROM metrics ORDER BY timestamp DESC LIMIT 1'
+        "SELECT data FROM metrics WHERE json_extract(data, '$.schemaVersion') = 2 ORDER BY timestamp DESC LIMIT 1"
       ).get();
       return row ? JSON.parse(row.data) : null;
     } catch (error) {

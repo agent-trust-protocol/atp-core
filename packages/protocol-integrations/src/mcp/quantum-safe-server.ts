@@ -1,6 +1,6 @@
 import express from 'express';
 import WebSocket, { WebSocketServer } from 'ws';
-import http from 'http';
+import http, { type IncomingHttpHeaders } from 'http';
 import {
   MCPRequest,
   MCPResponse,
@@ -10,7 +10,8 @@ import {
   MCPAuthContext,
   MCPErrorCode,
 } from '../types/mcp.js';
-import { TrustLevel, TrustLevelManager, CryptoAgilityManager, defaultPQCConfig, PQCAlgorithm } from '@atp/shared';
+import { MCP_AUDIENCE, MCP_REGISTER_TOOL_SCOPE, closeAtExpiry, authenticateMcpClient } from './client-auth.js';
+import { TrustLevel, TrustLevelManager, serviceWriteGuard, CryptoAgilityManager, defaultPQCConfig, PQCAlgorithm } from '@atp/shared';
 
 /**
  * ATP™ Quantum-Safe MCP Server
@@ -75,11 +76,17 @@ export class QuantumSafeMCPServer {
     });
 
     // Quantum-safe tool registration endpoint
-    this.app.post('/tools/register', async (req, res) => {
+    const registerGuard = serviceWriteGuard({
+      jwtSecret: process.env.ATP_INTEGRATIONS_JWT_SECRET || undefined,
+      secretName: 'ATP_INTEGRATIONS_JWT_SECRET',
+      audience: MCP_AUDIENCE,
+      requiredScopes: [MCP_REGISTER_TOOL_SCOPE],
+    });
+    this.app.post('/tools/register', registerGuard, async (req, res) => {
       try {
         const tool = req.body as ATPMCPTool;
         
-        // Verify tool registration signature (quantum-safe)
+        // A signature, when sent, must also verify (quantum-safe)
         if (tool.signature) {
           const isValid = await this.verifyToolSignature(tool);
           if (!isValid) {
@@ -155,8 +162,8 @@ export class QuantumSafeMCPServer {
     this.wss.on('connection', (ws: WebSocket, request) => {
       console.log('🔐 New quantum-safe MCP client connection');
 
-      // Extract ATP™ authentication headers
-      const authContext = this.extractAuthContext(request.headers);
+      // The client is whoever its service token says, never what its headers claim
+      const authContext = this.authenticate(request.headers);
       
       if (!authContext) {
         ws.close(1008, 'Quantum-safe authentication required');
@@ -164,6 +171,7 @@ export class QuantumSafeMCPServer {
       }
 
       this.clients.set(ws, authContext);
+      closeAtExpiry(ws, authContext.expiresAt);
 
       // Log connection with quantum-safe audit
       this.logQuantumSafeAuditEvent(authContext, 'mcp-client-connected', {
@@ -210,30 +218,15 @@ export class QuantumSafeMCPServer {
     });
   }
 
-  private extractAuthContext(headers: any): MCPAuthContext | null {
-    const clientDID = headers['x-atp-did'];
-    const trustLevel = headers['x-atp-trust-level'];
-    const authMethod = headers['x-atp-auth-method'];
-    const sessionId = headers['x-atp-session-id'];
-    const quantumSafeSignature = headers['x-atp-quantum-signature'];
-
-    if (!clientDID || !trustLevel || !authMethod || !sessionId) {
-      return null;
-    }
-
-    // TODO: Validate quantum-safe authentication with ATP™ gateway
-    // For now, trust the headers (in production, validate with identity service)
-
+  private authenticate(headers: IncomingHttpHeaders): (MCPAuthContext & { expiresAt: number }) | null {
+    const client = authenticateMcpClient(headers, process.env.ATP_INTEGRATIONS_JWT_SECRET);
+    if (!client) return null;
     return {
-      clientDID,
-      trustLevel,
-      capabilities: this.getCapabilitiesForTrustLevel(trustLevel),
-      authenticated: true,
-      authMethod: authMethod as any,
-      sessionId,
-      quantumSafe: !!quantumSafeSignature,
+      ...client,
+      capabilities: this.getCapabilitiesForTrustLevel(client.trustLevel),
+      quantumSafe: !!headers['x-atp-quantum-signature'],
       connectedAt: Date.now(),
-    } as MCPAuthContext & { quantumSafe: boolean; connectedAt: number };
+    } as MCPAuthContext & { expiresAt: number; quantumSafe: boolean; connectedAt: number };
   }
 
   private getCapabilitiesForTrustLevel(trustLevel: string): string[] {
