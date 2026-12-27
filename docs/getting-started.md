@@ -3,9 +3,12 @@
 **Start here:** the quickest way to try ATP is the starter, which creates an agent project on the SDK. From starter 1.8.0, the agent saves its own `did:atp` and asks ATP before each action:
 
 ```bash
-npx create-atp-agent my-agent
+npm install -g @atpdeveloper/atp-cli &&
+npx create-atp-agent my-agent --no-dashboard &&
 cd my-agent && npm install && npm start
 ```
+
+The first line installs the ATP CLI (0.5.0 or newer), which makes the decisions. Without it the agent prints `ATP unguarded` and runs nothing. Without `--no-dashboard`, the starter opens a local configuration page and waits, so the next line never runs.
 
 See the [create-atp-agent README](../packages/create-atp-agent/README.md) and the [SDK quickstart](../packages/sdk/README.md#quickstart).
 
@@ -197,6 +200,8 @@ Congratulations! You've created your first ATP agent.
 ### 1. Weather Data Provider
 
 Create an agent that provides weather data with verifiable credentials. In this older service API, `vc.issue` takes the issuer's private key in the request, so the credential service sees it. Run it only against services you control, for local testing.
+
+> **The gateway refuses these two calls.** `vc.schemas` and `vc.issue` now need a service token, and calls through the gateway carry none. Call vc-service directly with a token, as [Who may change records](SERVICE-WRITE-ACCESS.md) explains. The code below shows only the data that each call takes.
 
 ```javascript
 // Register a weather data schema

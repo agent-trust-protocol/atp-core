@@ -9,6 +9,7 @@ ATP's MCP server is source code in `packages/protocol-integrations/src/mcp`, par
 ## Before you run it
 
 - It has not been independently security reviewed. Do not rely on it for access decisions.
+- It refuses every client until `ATP_INTEGRATIONS_JWT_SECRET` has a value in `.env`. Each client then needs a token, as [Who may change records](SERVICE-WRITE-ACCESS.md) explains.
 - It does not encrypt MCP traffic. Keep it on your own machine. `docker-compose.yml` publishes ports 3006 and 3007 on every network interface; to limit them to your machine, change them to `127.0.0.1:3006:3006` and `127.0.0.1:3007:3007`.
 - There is no standalone `atp-mcp-server.js`. Earlier versions of this page configured that file and the `ATP_TRUST_LEVEL`, `ATP_MIN_TRUST_SCORE` and `ATP_REQUIRE_QUANTUM_SAFE` variables. The file does not exist and no code reads those variables.
 
@@ -40,7 +41,7 @@ ATP does not wrap, sign or audit other MCP servers, such as Context7. Configure 
 
 ## Advanced Configuration
 
-The server does not read the setting below yet. Per-tool rate limits are defined in `packages/protocol-integrations/src/mcp/tools.ts`.
+The server does not read the setting below yet. Per-tool rate limits are defined in `packages/protocol-integrations/src/mcp/example-tools.ts`.
 
 ### Rate Limiting
 ```json

@@ -88,8 +88,10 @@ TS2307: Cannot find module 'atp-sdk' or its corresponding type declarations
 **Solution:**
 ```bash
 # atp-sdk ships its own type declarations; there is no @types package.
-# They are found through the package's "exports", so set
-# "moduleResolution" to "nodenext" or "bundler" in tsconfig.json.
+# They are found through the package's "exports", so set one of these
+# pairs in tsconfig.json. Changing only one of the two can fail.
+#   Node.js:   "module": "nodenext", "moduleResolution": "nodenext"
+#   Bundlers:  "module": "esnext",   "moduleResolution": "bundler"
 npm install --save-dev typescript@^5
 ```
 
