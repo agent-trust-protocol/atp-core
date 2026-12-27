@@ -17,21 +17,21 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
       - name: Install locked SDK dependencies for shared cryptographic utilities
         run: npm ci --include=dev --ignore-scripts --prefix packages/sdk
       - name: Read pinned external revision-2 corpus
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: Agent-Authority-Conformance/aps-conformance-suite
           ref: 7141c6167acfdd5288ec7cc1ca8d2ba9207b3390
           path: .lab-reference
           persist-credentials: false
       - name: Read pinned external revision-3 corpus
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: Agent-Authority-Conformance/aps-conformance-suite
           ref: 7774daee77a7766f737c6da71265c9e214b47ff5
