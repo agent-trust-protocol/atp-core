@@ -6,7 +6,10 @@
     "moduleResolution": "Node16"
   },
   "include": [
+    "src/config.ts",
     "src/services/metrics-storage.ts",
+    "src/services/metrics-collector.ts",
+    "src/services/alerting-service.ts",
     "src/types/metrics.ts"
   ]
 }

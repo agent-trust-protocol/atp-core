@@ -2,7 +2,8 @@ import { z } from 'zod';
 
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
-  ATP_MONITORING_PORT: z.coerce.number().int().positive().default(3005),
+  // Not 3005: that is the audit logger, and monitoring would then check itself in its place.
+  ATP_MONITORING_PORT: z.coerce.number().int().positive().default(3010),
   // URLs to sibling ATP services (optional — monitoring degrades gracefully when absent)
   ATP_IDENTITY_URL: z.string().url().optional(),
   ATP_CREDENTIALS_URL: z.string().url().optional(),
