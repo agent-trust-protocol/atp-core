@@ -29,10 +29,11 @@ export function cardPage() {
   const parts = {
     '/*CSS*/': read('chat.css').toString('utf8'),
     '/*WORDS*/': read('words.js').toString('utf8'),
+    '/*BOUNDARY*/': read('boundary.js').toString('utf8'),
     '/*CARD*/': read('chat.js').toString('utf8'),
     MARK_SRC: `data:image/png;base64,${read('atp-mark.png').toString('base64')}`,
   };
-  return read('chat.html').toString('utf8').replace(/\/\*(?:CSS|WORDS|CARD)\*\/|MARK_SRC/g, (slot) => parts[slot]);
+  return read('chat.html').toString('utf8').replace(/\/\*(?:CSS|WORDS|BOUNDARY|CARD)\*\/|MARK_SRC/g, (slot) => parts[slot]);
 }
 
 function recordHead() {
@@ -79,6 +80,7 @@ export function chatServer({ version = '0', feed = liveFeed(), head = recordHead
       const today = totals(body);
       const lines = [
         `ATP today${today.partial ? ' (at least)' : ''}: ${today.allowed} allowed, ${today.needsApproval} needed approval, ${today.denied} denied.`,
+        ...(checked() === false ? ["Claude Code's ATP check is off in the user's settings, so its actions are missing here."] : []),
         "This covers only actions that asked ATP. This chat's own agent is not checked by ATP.",
         'Details are for the user, not for you: they can see them on the card if this app shows one, or by running `atp watch` in Terminal.',
       ];
@@ -118,7 +120,7 @@ export function chatServer({ version = '0', feed = liveFeed(), head = recordHead
       case 'resources/read': {
         if (!cards || params?.uri !== CARD_URI) throw Object.assign(new Error('Resource not found'), { code: -32002 });
         // No outside addresses are declared, so the host blocks every network request from the card.
-        return { contents: [{ uri: CARD_URI, mimeType: CARD_TYPE, text: cardPage(), _meta: { ui: { prefersBorder: true, csp: {} } } }] };
+        return { contents: [{ uri: CARD_URI, mimeType: CARD_TYPE, text: cardPage(), _meta: { ui: { prefersBorder: true, csp: {}, permissions: { clipboardWrite: {} } } } }] };
       }
       default: throw Object.assign(new Error('Method not found'), { code: -32601 });
     }

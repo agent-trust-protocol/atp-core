@@ -1,17 +1,156 @@
 'use strict';
 // The Agent Watch card. It talks only to the chat app that shows it, by the
 // MCP Apps messages, and asks for one read-only tool. Values from the record
-// are set as text, never as markup, and never sent to the chat.
-(() => {
-  const { kindOf, LABEL, nameOf, codeOf, explain } = AtpWords;
+// are set as text, never as markup, and what Ask sends comes from boundary.js.
+{
+  const W = self.AtpWords; const B = self.AtpBoundary;
   const $ = (id) => document.getElementById(id);
-  const make = (tag, props = {}, ...children) => { const el = Object.assign(document.createElement(tag), props); el.append(...children); return el; };
-  const clock = (t) => { const d = new Date(t); return Number.isNaN(d.getTime()) ? 'no time recorded' : d.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); };
-  const setText = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
+  const NS = 'http://www.w3.org/2000/svg';
+  const KINDS = ['allow', 'hold', 'deny'];
+  const COUNT_WORDS = { allow: 'allowed', hold: 'needing approval', deny: 'denied' };
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  const CLAUDE = 'Claude Code';
+
+  let data = null; let events = []; // newest first
+  let state = 'wait'; let misses = 0; let chosen = null; let filter = 'all'; let full = false; let canAsk = false; let stopped = false;
+  const newest = () => events[0] ?? null;
+  const shown = () => events.find((ev) => ev.id === chosen) ?? newest();
+  const nameOf = (ev) => W.nameOf(ev);
+  const agentOf = (ev) => ev.agentName ?? 'Unnamed agent';
+  const guardOff = () => data?.claudeChecked === false;
+  const say = (text) => { $('announce').textContent = text; };
+  function clock(time) {
+    const at = new Date(time);
+    if (Number.isNaN(at.getTime())) return 'an unknown time';
+    const hour = at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    return at.toDateString() === new Date().toDateString() ? hour : `${at.toLocaleDateString([], { month: 'short', day: 'numeric' })}, ${hour}`;
+  }
+
+  // ---- Small builders. Every word goes in as text, never as markup. ----
+  const el = (tag, props = {}, ...kids) => { const n = document.createElement(tag); for (const [k, v] of Object.entries(props)) n.setAttribute(k, v); n.append(...kids); return n; };
+  const sv = (tag, attrs = {}, ...kids) => { const n = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); n.append(...kids); return n; };
+  const icon = (kind, attrs = {}) => sv('svg', { class: 'ico', 'aria-hidden': 'true', ...attrs }, sv('use', { href: `#i-${kind}` }));
+  const verdict = (node, kind) => { node.dataset.verdict = kind; node.replaceChildren(icon(kind), W.LABEL[kind]); };
+  const short = (text, max) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+
+  // ---- The command floor: the agents on the left, one gate, one action. ----
+  const floors = { cardFloor: { run: 0, key: null }, panelFloor: { run: 0, key: null } };
+  /** Up to three agents: the one asking, Claude Code, then the latest others. In a fixed order, so nobody jumps about. */
+  function lineUp(ev) {
+    const names = [...new Set([agentOf(ev), CLAUDE, ...events.map(agentOf)])].slice(0, 3);
+    return names.sort((a, b) => (b === CLAUDE) - (a === CLAUDE) || (a < b ? -1 : 1));
+  }
+  function drawFloor(id, ev, animate) {
+    const box = $(id); const floor = floors[id];
+    const w = box.clientWidth; const h = box.clientHeight;
+    if (!w || !h || !ev) return;
+    const agents = lineUp(ev);
+    const key = [ev.id, w, h, guardOff(), ...agents].join('\n');
+    if (key === floor.key) return; // nothing changed: leave a running animation alone
+    floor.key = key;
+    const mine = ++floor.run;
+    const small = w < 420; const kind = W.kindOf(ev);
+    const gx = Math.round(w * (small ? .56 : .54)); const gy = (h - 40) / 2 + 4; const ax = w - (small ? 44 : 72); const step = (h - 62) / 3;
+    const svg = sv('svg', { viewBox: `0 0 ${w} ${h}` });
+    const lines = sv('g'); const top = sv('g');
+    const room = Math.max(6, Math.floor((gx - 48 - 64) / 7.4)); // letters that fit before the gate
+    let path = null;
+    agents.forEach((name, i) => {
+      const off = name === CLAUDE && guardOff();
+      const words = short(off ? 'Claude Code: check off' : name, room);
+      const y = gy + (i - (agents.length - 1) / 2) * step; const asking = name === agentOf(ev); const from = 48 + words.length * 7.4;
+      const d = `M${from} ${y} C${(from + gx) / 2} ${y} ${(from + gx) / 2} ${gy} ${gx - 40} ${gy}`;
+      if (!off || asking) lines.append(sv('path', { class: 'route', d }));
+      if (asking) path = d;
+      top.append(sv('g', asking ? {} : { class: 'dim' }, sv('g', { transform: `translate(20 ${y})` }, sv('rect', { class: 'bot-body', x: -13, y: -11, width: 26, height: 21, rx: 7 }), sv('rect', { class: 'visor', x: -8.5, y: -6, width: 17, height: 9, rx: 4 }), sv('circle', { class: 'eye', cx: -3.4, cy: -1.5, r: 1.6 }), sv('circle', { class: 'eye', cx: 3.4, cy: -1.5, r: 1.6 })), sv('text', { x: 41, y }, words)));
+    });
+    // The chat's own agent never asks ATP, so it has no line to the gate.
+    top.append(sv('g', { class: 'apart' }, sv('path', { class: 'fence', d: `M0 ${h - 42} H${w}` }), sv('g', { transform: `translate(20 ${h - 22})` }, sv('rect', { class: 'ghost', x: -13, y: -11, width: 26, height: 21, rx: 7 }), sv('circle', { class: 'ghost-eye', cx: -3.4, cy: -1, r: 1.8 }), sv('circle', { class: 'ghost-eye', cx: 3.4, cy: -1, r: 1.8 })), sv('text', { x: 41, y: h - 22 }, 'This chat: not checked by ATP')));
+    const out = `M${gx + 40} ${gy} L${ax - 24} ${gy}`;
+    lines.append(sv('path', { class: 'route', d: out }));
+    const badge = icon(kind, { class: 'ico badge', x: 14, y: -58, width: 30, height: 30 });
+    const gate = sv('g', { transform: `translate(${gx} ${gy})` },
+      sv('path', { class: 'shield', d: 'M0 -46 C13 -39 24 -38 33 -39 L33 -11 C33 10 19 26 0 36 C-19 26 -33 10 -33 -11 L-33 -39 C-24 -38 -13 -39 0 -46 Z' }),
+      sv('image', { href: $('mark').getAttribute('src'), x: -21, y: -32, width: 42, height: 39 }), badge);
+    const thing = sv('g', { transform: `translate(${ax} ${gy})`, ...(kind === 'allow' ? {} : { class: 'dim' }) }, sv('rect', { class: 'desk', x: -20, y: -20, width: 40, height: 40, rx: 7 }), sv('path', { class: 'slat', d: 'M-10 -8H10M-10 0H10M-10 8H4' }));
+    svg.append(lines, gate, thing, top, sv('text', { x: w - 10, y: gy + 38, 'text-anchor': 'end' }, short(nameOf(ev), small ? 13 : 24)));
+    const paths = [path, ...(kind === 'allow' ? [out] : [])].map((d) => sv('path', { class: 'route on', d }));
+    const dot = sv('circle', { class: 'packet', r: 7 });
+    const finish = () => { svg.dataset.verdict = kind; lines.append(...paths); if (kind === 'allow') dot.remove(); else { dot.setAttribute('cx', gx - 47); dot.setAttribute('cy', gy); svg.append(dot); } badge.style.visibility = ''; };
+    box.replaceChildren(svg);
+    if (!animate || calm.matches || document.hidden || typeof paths[0].getPointAtLength !== 'function') { finish(); return; }
+    badge.style.visibility = 'hidden';
+    svg.append(dot);
+    let leg = 0; let began = null;
+    lines.append(paths[0]); paths[0].style.visibility = 'hidden';
+    const tick = (now) => {
+      if (floor.run !== mine) return;
+      began ??= now;
+      const t = Math.min(1, (now - began) / (leg ? 520 : 820)); const line = paths[leg];
+      const at = line.getPointAtLength(line.getTotalLength() * (1 - (1 - t) ** 3));
+      dot.setAttribute('cx', at.x); dot.setAttribute('cy', at.y);
+      if (t < 1) { requestAnimationFrame(tick); return; }
+      if (leg === 0) { paths[0].style.visibility = ''; svg.dataset.verdict = kind; badge.style.visibility = ''; }
+      if (leg === 0 && paths[1]) { leg = 1; began = null; lines.append(paths[1]); requestAnimationFrame(tick); return; }
+      finish();
+    };
+    requestAnimationFrame(tick);
+  }
+
+  // ---- The words ----
+  const whoLine = (ev) => (ev.source === 'agent' ? `${agentOf(ev)} wrote this name at ${clock(ev.time)}` : `${agentOf(ev)} asked at ${clock(ev.time)}`);
+  /** Where a decision that waits for a person belongs. Never here. */
+  const whereOf = (ev) => (W.kindOf(ev) !== 'hold' ? '' : ev.enforcement === 'ask_user' ? (ev.outcome ? '' : 'Answer it in Claude Code, not in this chat.') : "It can't be approved from here. If you want it done, do it yourself.");
+  /** A name an agent wrote is quoted, and a long one is set small, so it never reads as ATP's own words. */
+  const title = (node, ev) => { const name = nameOf(ev); node.textContent = ev.source === 'agent' ? `“${name}”` : name; node.classList.toggle('long', name.length > 40); };
+
+  function render(animate = false) {
+    const last = newest(); const lost = state === 'lost';
+    $('app').classList.toggle('lost', lost);
+    for (const s of document.querySelectorAll('[data-live]')) { s.dataset.state = state; s.textContent = { wait: 'Connecting', live: 'Live', lost: 'Lost contact' }[state]; }
+    $('noData').hidden = Boolean(data) || !lost;
+    $('cardBody').hidden = !last; $('cardActs').hidden = !last; $('cardFoot').hidden = !last; $('cardEmpty').hidden = Boolean(last) || !data;
+    $('card').hidden = full; $('panel').hidden = !full;
+    for (const b of document.querySelectorAll('[data-ask]')) b.hidden = !canAsk;
+    if (!last) return;
+    if (full) { renderPanel(shown()); drawFloor('panelFloor', shown(), animate); return; }
+    verdict($('cVerdict'), W.kindOf(last));
+    title($('cAction'), last); $('cWho').textContent = whoLine(last); $('cLine').textContent = W.explain(last).headline;
+    $('cWhere').textContent = whereOf(last); $('cWhere').hidden = !whereOf(last);
+    const n = { allow: data.today.allowed, hold: data.today.needsApproval, deny: data.today.denied };
+    $('cCounts').replaceChildren(...KINDS.map((k) => el('li', { 'data-verdict': k }, icon(k), el('b', {}, `${n[k]}${data.today.partial ? '+' : ''}`), COUNT_WORDS[k])), el('li', { class: 'fine' }, 'today'));
+    $('cProblem').hidden = !(guardOff() || lost);
+    $('cProblem').textContent = lost ? "Newer decisions won't show until contact is back. Your agents may still be asking." : "Claude Code's check is off in your settings, so it can act without asking ATP. To turn it on, run: atp guard install claude-code";
+    drawFloor('cardFloor', last, animate);
+  }
+  function renderPanel(ev) {
+    const x = W.explain(ev);
+    verdict($('dVerdict'), x.kind);
+    title($('dAction'), ev); $('dWho').textContent = whoLine(ev);
+    $('dHead').textContent = x.headline; $('dRan').textContent = x.ran;
+    $('dWhy').textContent = x.known ? x.why : "ATP gave a reason this screen has no plain words for. The Agent Watch page shows it: atp watch";
+    $('dNext').textContent = x.next ?? ''; $('dNext').hidden = !x.next;
+    $('dCmdBox').hidden = !x.command; $('dCmd').textContent = x.command ?? '';
+    $('newest').hidden = ev === newest();
+    const lastClaude = events.find((e) => e.source === 'claude-code');
+    const asked = lastClaude ? ` It last asked at ${clock(lastClaude.time)}.` : '';
+    const rows = [
+      guardOff() ? ['deny', CLAUDE, "Its check is off in your settings, so it isn't asking ATP."] : data.claudeChecked ? ['allow', CLAUDE, `Its check is on.${asked}`] : ['none', CLAUDE, `ATP couldn't read its settings.${asked}`],
+      ['none', 'Your own agents', "Checked only where their code asks. ATP can't see the rest."],
+      ['none', "This chat's agent", "Not checked. ATP can't see or stop what it does."],
+    ];
+    $('whoList').replaceChildren(...rows.map(([k, name, words]) => el('li', k === 'none' ? {} : { 'data-verdict': k }, k === 'none' ? el('span', { class: 'open', 'aria-hidden': 'true' }) : icon(k), el('span', {}, el('b', {}, name), ` ${words}`))));
+    $('proof').hidden = !data.head;
+    if (data.head) $('match').textContent = `Record ${data.head.count}, code ${data.head.hash.slice(0, 16)}…`;
+    for (const b of $('chips').children) b.setAttribute('aria-pressed', String(b.dataset.filter === filter));
+    const listed = events.filter((e) => filter === 'all' || W.kindOf(e) === filter); const keep = document.activeElement?.dataset?.id;
+    $('list').replaceChildren(...listed.map((e) => { const k = W.kindOf(e); return el('li', { 'data-verdict': k }, el('button', { 'data-id': e.id, 'aria-current': String(e === ev) }, icon(k), el('b', {}, short(nameOf(e), 60)), el('span', {}, clock(e.time)), el('span', { class: 'fine' }, `${W.LABEL[k]} · ${agentOf(e)}`))); }));
+    if (keep) [...$('list').querySelectorAll('button')].find((b) => b.dataset.id === keep)?.focus();
+    $('listNote').textContent = data.more ? `Showing ${listed.length} of the newest ${events.length} decisions. The Agent Watch page has them all: atp watch` : listed.length ? 'Showing all of them.' : 'None yet.';
+  }
 
   // ---- Messages to and from the chat app ----
-  let nextId = 1;
-  const waiting = new Map();
+  let nextId = 1; const waiting = new Map(); let modes = []; let mode = null;
   const post = (message) => window.parent.postMessage({ jsonrpc: '2.0', ...message }, '*');
   function request(method, params, ms = 10000) {
     const id = nextId++;
@@ -21,188 +160,84 @@
       post({ id, method, params });
     });
   }
-  let host = {}; let modes = []; let canAsk = false; let stopped = false;
-  function hostSays(context = {}) {
-    host = { ...host, ...context };
-    if (host.theme === 'light' || host.theme === 'dark') document.documentElement.dataset.theme = host.theme;
-    if (Array.isArray(host.availableDisplayModes)) modes = host.availableDisplayModes;
-    if (context.displayMode && opened !== (context.displayMode === 'fullscreen') && modes.includes('fullscreen')) showFull(context.displayMode === 'fullscreen');
+  function hostSays(context) {
+    if (context?.theme === 'light' || context?.theme === 'dark') document.documentElement.dataset.theme = context.theme;
+    if (Array.isArray(context?.availableDisplayModes)) modes = context.availableDisplayModes;
+    if (typeof context?.displayMode === 'string' && context.displayMode !== mode) {
+      const before = mode; mode = context.displayMode;
+      if (mode === 'fullscreen' || before === 'fullscreen') { full = mode === 'fullscreen'; if (!full) chosen = null; render(); }
+    }
   }
   window.addEventListener('message', (event) => {
     if (event.source !== window.parent) return;
     const message = event.data;
     if (!message || message.jsonrpc !== '2.0') return;
-    if (message.method === undefined) { waiting.get(message.id)?.(message); return; }
-    if (message.method === 'ui/notifications/host-context-changed') hostSays(message.params);
+    if (message.method === undefined) waiting.get(message.id)?.(message);
+    else if (message.method === 'ui/notifications/host-context-changed') hostSays(message.params);
     else if (message.method === 'ui/resource-teardown') { stopped = true; post({ id: message.id, result: {} }); }
     else if (message.method === 'ping') post({ id: message.id, result: {} });
     else if (message.id !== undefined) post({ id: message.id, error: { code: -32601, message: 'Method not found' } });
   });
-
-  // ---- State ----
-  let events = []; let data = null; let picked = null; let opened = false; let filter = 'all'; let misses = 0; let run = 0; let drawn = null;
-  const current = () => events.find((ev) => ev.id === picked) ?? events.at(-1) ?? null;
-
-  // ---- The command floor ----
-  const still = matchMedia('(prefers-reduced-motion: reduce)');
-  const AT = { desk: [92, 116], gate: [150, 106], back: [112, 113], vault: [318, 75] };
-  const spot = ([x, y], opacity) => ({ transform: `translate(${x}px,${y}px)`, opacity });
-  function rest(kind) {
-    const { desk, gate } = AT;
-    $('stage').dataset.state = kind ?? 'idle';
-    $('legA').style.strokeDashoffset = kind ? '0' : '1';
-    $('legB').style.strokeDashoffset = kind === 'allow' ? '0' : '1';
-    Object.assign($('packet').style, spot(kind === 'hold' ? gate : desk, kind === 'hold' ? '1' : '0'));
-    const use = kind && document.createElementNS('http://www.w3.org/2000/svg', 'use');
-    if (use) for (const [name, value] of [['href', `#i-${kind}`], ['width', '30'], ['height', '30'], ['data-verdict', kind]]) use.setAttribute(name, value);
-    $('stamp').replaceChildren(...(use ? [use] : []));
-  }
-  async function play(kind) {
-    const mine = ++run;
-    if (still.matches || document.hidden) return rest(kind);
-    rest(null); $('stage').dataset.state = 'pending';
-    const move = (el, frames, duration) => el.animate(frames, { duration, easing: 'cubic-bezier(.65,0,.35,1)' }).finished.catch(() => {});
-    await Promise.all([move($('packet'), [spot(AT.desk, 0), { ...spot(AT.desk, 1), offset: .1 }, spot(AT.gate, 1)], 850), move($('legA'), [{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], 850)]);
-    if (mine !== run) return;
-    rest(kind);
-    if (kind === 'allow') await Promise.all([move($('packet'), [spot(AT.gate, 1), spot(AT.vault, 0)], 750), move($('legB'), [{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], 750)]);
-    if (kind === 'deny') await Promise.all([move($('gate'), [0, -4, 4, -2, 0].map((x) => ({ transform: `translateX(${x}px)` })), 320), move($('packet'), [spot(AT.gate, 1), spot(AT.back, 0)], 500)]);
-  }
-
-  // ---- What the card says ----
-  function showDecision() {
-    const ev = current();
-    const lost = $('card').dataset.state === 'lost';
-    $('decision').hidden = !ev; $('empty').hidden = Boolean(ev) || !data;
-    $('open').hidden = !data; $('ask').hidden = !ev || !canAsk || lost;
-    $('newest').hidden = !picked || picked === events.at(-1)?.id;
-    if (!ev) { if (drawn !== null) { drawn = null; run += 1; rest(null); } return; }
-    const say = explain(ev);
-    $('verdict').dataset.verdict = say.kind; $('verdictIcon').setAttribute('href', `#i-${say.kind}`);
-    setText('verdictText', LABEL[say.kind]); setText('action', nameOf(ev));
-    setText('who', `${ev.agentName ?? 'Unnamed agent'} · ${clock(ev.time)}`);
-    setText('headline', say.headline);
-    setText('why', say.known ? say.why : 'ATP gave a reason this card has no plain words for. Run atp watch in Terminal to read it.');
-    setText('ran', say.ran); setText('next', say.next ?? '');
-    const name = ev.agentName ?? 'Agent';
-    setText('agentLabel', name.length > 18 ? `${name.slice(0, 17)}…` : name);
-    if (drawn !== ev.id) { drawn = ev.id; $('asked').hidden = true; play(say.kind); }
-  }
-  function showList() {
-    const list = events.filter((ev) => filter === 'all' || kindOf(ev) === filter).reverse();
-    const id = document.activeElement?.dataset?.id;
-    $('list').replaceChildren(...list.map((ev) => {
-      const button = make('button', {}, make('b', { textContent: LABEL[kindOf(ev)] }), make('span', {}, nameOf(ev), make('small', { textContent: ev.agentName ?? 'Unnamed agent' })), make('small', { textContent: clock(ev.time) }));
-      button.dataset.id = ev.id; button.setAttribute('aria-current', String(ev.id === current()?.id));
-      button.addEventListener('click', () => { picked = ev.id; showDecision(); showList(); });
-      if (ev.id === id) queueMicrotask(() => button.focus());
-      return make('li', {}, button);
-    }));
-    $('listNote').hidden = list.length > 0 && !data?.more;
-    setText('listNote', list.length === 0 ? 'None among the latest decisions.' : 'Older decisions are in the full page: run atp watch in Terminal.');
-  }
-  function showWho() {
-    const counts = new Map();
-    for (const ev of events) { const name = ev.agentName ?? 'Unnamed agent'; counts.set(name, (counts.get(name) ?? 0) + 1); }
-    if (!counts.has('Claude Code')) counts.set('Claude Code', 0);
-    const row = (name, note) => make('li', {}, make('span', { textContent: name }), make('span', { textContent: note }));
-    const seen = (n) => (n ? `${n} of the latest ${events.length} decisions` : 'none of the latest decisions');
-    $('whoList').replaceChildren(
-      ...[...counts].map(([name, n]) => row(name, name === 'Claude Code' && data.claudeChecked === false ? `check is off · ${seen(n)}` : seen(n))),
-      row('This chat', 'not checked'),
-    );
-  }
-  function show() {
-    showDecision();
-    if (!data) return;
-    $('counts').hidden = false; $('atLeast').hidden = !data.today.partial;
-    setText('nAllow', String(data.today.allowed)); setText('nHold', String(data.today.needsApproval)); setText('nDeny', String(data.today.denied));
-    if ($('card').dataset.state === 'live') {
-      $('problem').hidden = data.claudeChecked !== false;
-      setText('problem', "Claude Code's ATP check isn't on in your user settings, so its actions may not show up here.");
-    }
-    $('proof').hidden = !data.head;
-    if (data.head) setText('match', `record ${data.head.count} · ${data.head.hash}`);
-    showWho(); showList();
-  }
-  function setState(state, words) { $('card').dataset.state = state; setText('live', words); }
-  function lose() {
-    if (++misses < 2) return;
-    setState('lost', 'Lost contact');
-    $('problem').hidden = false;
-    setText('problem', data ? "This card can't reach ATP's record right now. What you see may be out of date." : "This card can't read ATP's record. Run atp doctor in Terminal.");
-    show();
-  }
   async function refresh() {
-    let body;
-    try { const result = await request('tools/call', { name: 'agent_watch_card', arguments: {} }); body = result.isError ? null : result.structuredContent; } catch { body = null; }
-    if (!body || body.error || !Array.isArray(body.events) || !body.today) { lose(); return; }
-    misses = 0; data = body; events = body.events;
-    if (picked && !events.some((ev) => ev.id === picked)) picked = null;
-    setState('live', 'Live'); show();
+    let body = null;
+    try { const result = await request('tools/call', { name: 'agent_watch_card', arguments: {} }); if (!result.isError) body = result.structuredContent; } catch { /* counted as a miss below */ }
+    if (!body || body.error || !Array.isArray(body.events) || !body.today) { if (++misses > 1 && state !== 'lost') { state = 'lost'; render(); } return; }
+    const before = newest()?.id;
+    misses = 0; state = 'live'; data = body; events = [...body.events].reverse();
+    const last = newest(); const isNew = Boolean(last) && last.id !== before;
+    render(isNew);
+    if (isNew && before) say(`${agentOf(last)}: ${nameOf(last)}. ${W.LABEL[W.kindOf(last)]}.`);
   }
 
-  // ---- Buttons ----
-  function showFull(on) {
-    opened = on;
-    for (const el of document.querySelectorAll('.more')) el.hidden = !on;
-    $('open').textContent = on ? 'Close full view' : 'Open full view'; $('open').setAttribute('aria-expanded', String(on));
+  // ---- What the buttons do ----
+  function openPanel(open) {
+    full = open; if (!open) chosen = null;
+    render();
+    $(open ? 'panelTitle' : 'open').focus();
+    if (modes.includes('fullscreen')) request('ui/request-display-mode', { mode: open ? 'fullscreen' : 'inline' }).then((r) => { mode = r.mode ?? mode; }, () => {});
   }
-  $('open').addEventListener('click', async () => {
-    const want = !opened;
-    showFull(want);
-    if (modes.includes('fullscreen')) await request('ui/request-display-mode', { mode: want ? 'fullscreen' : 'inline' }).catch(() => {});
-  });
-  $('newest').addEventListener('click', () => { picked = null; show(); });
-  $('chips').addEventListener('click', (event) => {
-    const button = event.target.closest('button'); if (!button) return;
-    filter = button.dataset.filter;
-    for (const el of $('chips').children) el.setAttribute('aria-pressed', String(el === button));
-    showList();
-  });
-  // What Ask may tell the chat about the reason: ATP's own words only. A reason can hold a tool name or an
-  // address that an agent chose, so anything not listed here is left out.
-  const REASONS = {
-    allowed_by_profile: 'the policy allows this kind of action', session_tool: "it only affects Claude Code's own session",
-    control_blocked: "the policy doesn't allow this kind of action without approval", state_approval_required: "the policy needs a person's approval",
-    state_restricted: "the policy doesn't allow this at the agent's current stage", unknown_action_type: 'the policy has no rule for this kind of action',
-    filesystem_write_not_permitted: 'the policy allows reading files, not changing them', filesystem_read_not_permitted: "the policy doesn't allow reading files",
-    protected_path_atp_home: "it would touch ATP's own folder", protected_path_agent_identity: "it would touch an agent's secret keys",
-    protected_path_claude_settings: 'it would change the settings that control these checks', protected_path_atp_settings: 'it would change the settings that control these checks',
-    destination_not_listed: "the address isn't on the allowed list",
-    approval_unavailable_in_auto_mode: 'it needed approval, but Claude Code was in auto mode',
-    approval_unavailable_in_dontAsk_mode: "it needed approval, but Claude Code was in don't-ask mode",
-    approval_unavailable_in_bypassPermissions_mode: 'it needed approval, but Claude Code was in bypass mode',
-  };
-  function question(ev) {
-    const code = (codeOf(ev) ?? '').split(': ')[0];
-    const reason = Object.hasOwn(REASONS, code) ? ` ATP's reason: ${REASONS[code]}.` : '';
-    const id = /^[0-9a-f]{16}$/.test(ev.id) ? ` (record ${ev.id})` : '';
-    return `Explain this ATP decision to me${id}: ${LABEL[kindOf(ev)]}.${reason} Only explain it. Don't change my policy or settings, and don't retry the action.`;
+  async function ask(ev) {
+    if (!ev) return;
+    const sent = await request('ui/message', { role: 'user', content: [{ type: 'text', text: B.question(ev, B.reasonOf(W.codeOf(ev))) }] }, 60000).then((r) => !r.isError, () => false);
+    if (sent && full) openPanel(false);
+    say(sent ? 'Asked in the chat.' : "The chat app didn't take the question.");
   }
-  $('ask').addEventListener('click', async () => {
-    const ev = current(); if (!ev) return;
-    const sent = await request('ui/message', { role: 'user', content: [{ type: 'text', text: question(ev) }] }, 60000).then((r) => !r.isError, () => false);
-    $('asked').hidden = false;
-    setText('asked', sent ? "Asked in the chat. The action's name was left out, because an agent chose it." : "The chat app didn't accept the question.");
+  function copy(button) {
+    const text = button.parentElement.querySelector('code').textContent;
+    const done = (words) => { button.textContent = words; setTimeout(() => { button.textContent = 'Copy'; }, 1600); };
+    (navigator.clipboard?.writeText(text) ?? Promise.reject(new Error('no clipboard'))).then(() => done('Copied'), () => done('Select it'));
+  }
+  $('app').addEventListener('click', (event) => {
+    const b = event.target.closest('button'); if (!b) return;
+    if (b.dataset.filter) { filter = b.dataset.filter; render(); }
+    else if (b.dataset.id) { chosen = b.dataset.id; render(); say(`Showing ${nameOf(shown())}.`); }
+    else if (b.hasAttribute('data-copy')) copy(b);
   });
+  $('open').addEventListener('click', () => openPanel(true));
+  $('close').addEventListener('click', () => openPanel(false));
+  $('newest').addEventListener('click', () => { chosen = null; render(); $('panelTitle').focus(); });
+  $('cardAsk').addEventListener('click', () => ask(newest()));
+  $('panelAsk').addEventListener('click', () => ask(shown()));
 
   // ---- Start ----
-  const tell = () => { const height = Math.ceil($('card').getBoundingClientRect().height); post({ method: 'ui/notifications/size-changed', params: { height } }); };
   async function start() {
-    rest(null);
     try {
       const result = await request('ui/initialize', { appInfo: { name: 'atp-agent-watch', version: '1' }, appCapabilities: { availableDisplayModes: ['inline', 'fullscreen'] }, protocolVersion: '2026-01-26' });
       canAsk = Boolean(result.hostCapabilities?.message);
       hostSays(result.hostContext);
       post({ method: 'ui/notifications/initialized', params: {} });
-    } catch { misses = 1; lose(); return; }
-    if (typeof ResizeObserver === 'function') new ResizeObserver(tell).observe($('card'));
-    for (;;) {
-      if (stopped) return;
+    } catch { state = 'lost'; render(); return; }
+    if (typeof ResizeObserver === 'function') {
+      new ResizeObserver(() => {
+        post({ method: 'ui/notifications/size-changed', params: { height: Math.ceil($('app').getBoundingClientRect().height) } });
+        const ev = full ? shown() : newest();
+        if (ev) drawFloor(full ? 'panelFloor' : 'cardFloor', ev, false);
+      }).observe($('app'));
+    }
+    while (!stopped) {
       if (!document.hidden) await refresh();
       await new Promise((resolve) => setTimeout(resolve, misses > 1 ? 15000 : 4000));
     }
   }
   start();
-})();
+}

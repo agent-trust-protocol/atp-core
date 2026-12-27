@@ -96,8 +96,8 @@ test('reading changes nothing, and unknown or malformed messages get an error', 
 
 test('the card is one page with nothing to fetch', () => {
   const page = cardPage();
-  assert.ok(!/MARK_SRC|\/\*(CSS|WORDS|CARD)\*\//.test(page), 'every slot is filled');
-  assert.equal(page.match(/<\/script>/g).length, 2);
+  assert.ok(!/MARK_SRC|\/\*(CSS|WORDS|BOUNDARY|CARD)\*\//.test(page), 'every slot is filled');
+  assert.equal(page.match(/<\/script>/g).length, 3);
   assert.ok(!/(?:src|href)="(?!data:|#)/.test(page));
   assert.ok(!/https?:\/\/(?!www\.w3\.org\/2000\/svg)/.test(page));
   assert.ok(!/fetch\(|innerHTML|localStorage/.test(page));
@@ -125,9 +125,12 @@ test('atp watch --chat speaks only JSON and stops when the app leaves', (t) => {
 
 const source = (name) => readFileSync(new URL(`../src/watch/${name}`, import.meta.url), 'utf8');
 const settle = async () => { for (let i = 0; i < 30; i += 1) await new Promise((resolve) => setImmediate(resolve)); };
-async function card(t, { serve, context = { theme: 'dark', availableDisplayModes: ['inline', 'fullscreen'] }, message = { text: {} } }) {
+async function card(t, { serve, context = { theme: 'dark', availableDisplayModes: ['inline', 'fullscreen'] }, message = { text: {} }, moving = false }) {
   const document = pageFrom(source('chat.html'));
   document.hidden = false;
+  for (const name of ['cardFloor', 'panelFloor']) Object.assign(document.getElementById(name), { clientWidth: 640, clientHeight: 226 });
+  const frames = [];
+  if (moving) { const make = document.createElementNS; document.createElementNS = (...a) => Object.assign(make(...a), { getPointAtLength: (x) => ({ x, y: 0 }) }); }
   const sent = []; const timers = []; let listener; const parent = {};
   const reply = (data, from = parent) => listener({ source: from, data });
   parent.postMessage = async (data) => {
@@ -142,77 +145,113 @@ async function card(t, { serve, context = { theme: 'dark', availableDisplayModes
     const answer = await answers[data.method]();
     if (answer) queueMicrotask(() => reply({ ...answer, jsonrpc: '2.0', id: data.id }));
   };
-  const context_ = vm.createContext({ document, queueMicrotask, console, clearTimeout: () => {}, setTimeout: (fn, ms) => timers.push([fn, ms]), matchMedia: () => ({ matches: false }) });
+  const context_ = vm.createContext({ document, queueMicrotask, console, clearTimeout: () => {}, setTimeout: (fn, ms) => timers.push([fn, ms]), matchMedia: () => ({ matches: false }), requestAnimationFrame: (fn) => frames.push(fn), navigator: {} });
   Object.assign(context_, { self: context_, window: { parent, addEventListener: (_, fn) => { listener = fn; } } });
   vm.runInContext(source('words.js'), context_);
+  vm.runInContext(source('boundary.js'), context_);
   vm.runInContext(source('chat.js'), context_);
   await settle();
   const $ = (name) => document.getElementById(name);
   const poll = async () => { const at = timers.findLastIndex(([, ms]) => ms === 4000 || ms === 15000); timers.splice(at, 1)[0][0](); await settle(); };
-  return { document, $, sent, poll, reply, list: () => $('list').querySelectorAll('button') };
+  return { document, $, sent, poll, frames, reply, list: () => $('list').querySelectorAll('button') };
 }
 
-test('the card shows the newest decision, plays it, and follows new ones', async (t) => {
-  const trail = home(t, [decision(1, { decision: 'allow', name: 'Read notes' })]);
+const cardOf = (t, ask, more = {}) => card(t, { serve: ({ params }) => ask('tools/call', params), ...more });
+const live = (page) => page.document.querySelectorAll('[data-live]')[0].textContent;
+const floor = (page, name = 'cardFloor') => page.$(name).children[0];
+
+test('the card shows the newest decision and follows new ones', async (t) => {
+  const one = decision(1, { decision: 'allow', name: 'Read notes' });
+  const trail = home(t, [one]);
   const { ask } = await server();
-  const page = await card(t, { serve: ({ params }) => ask('tools/call', params) });
-  assert.equal(page.$('live').textContent, 'Live');
-  assert.equal(page.$('verdictText').textContent, 'Allowed');
-  assert.equal(page.$('action').textContent, 'Read notes');
-  assert.equal(page.$('stage').dataset.state, 'allow');
-  const played = page.document.animations.length;
+  const page = await cardOf(t, ask);
+  assert.equal(live(page), 'Live');
+  assert.equal(page.$('cVerdict').textContent, 'Allowed');
+  assert.equal(page.$('cAction').textContent, '“Read notes”');
+  assert.equal(floor(page).dataset.verdict, 'allow');
+  assert.equal(floor(page).querySelectorAll('.packet').length, 0, 'an allowed request went through');
+  const drawn = floor(page);
   await page.poll();
-  assert.equal(page.document.animations.length, played, 'the same decision is not played again');
-  trail.write([decision(1, { decision: 'allow', name: 'Read notes' }), decision(2)]);
+  assert.equal(floor(page), drawn, 'the same decision is not drawn again');
+  trail.write([one, decision(2)]);
   await page.poll();
-  assert.equal(page.$('verdictText').textContent, 'Denied');
-  assert.equal(page.$('nDeny').textContent, '1');
-  assert.ok(page.document.animations.length > played);
-  assert.equal(page.$('match').textContent, `record 2 · ${id(2)}`);
+  assert.equal(page.$('cVerdict').textContent, 'Denied');
+  assert.equal(page.$('cCounts').textContent, '1allowed0needing approval1deniedtoday');
+  assert.equal(floor(page).dataset.verdict, 'deny');
+  assert.equal(floor(page).querySelectorAll('.packet').length, 1, 'a denied one stops at the gate');
+});
+
+test('the floor lines up the agents, with this chat apart and no line to the gate', async (t) => {
+  home(t, [decision(1, { source: 'claude-code', agent: undefined, tool: 'Read', name: undefined, decision: 'allow' }), ...['a', 'b', 'c'].map((n, i) => decision(i + 2, { agent: `did:atp:local:${n}:e1_a:pq1_b` }))]);
+  const { ask } = await server();
+  const page = await cardOf(t, ask);
+  const texts = floor(page).querySelectorAll('text').map((n) => n.textContent);
+  assert.deepEqual(texts.slice(-4, -1), ['b', 'c', 'This chat: not checked by ATP']);
+  assert.ok(texts.includes('Claude Code'));
+  assert.equal(floor(page).querySelectorAll('.bot-body').length, 3);
+  assert.equal(floor(page).querySelectorAll('.apart .route').length, 0);
+});
+
+test('a new decision travels to the gate before the answer shows, and a poll leaves it alone', async (t) => {
+  home(t, [decision(1, { decision: 'allow' })]);
+  const { ask } = await server();
+  const page = await cardOf(t, ask, { moving: true });
+  assert.equal(floor(page).dataset.verdict, undefined);
+  page.frames.shift()(0); await page.poll();
+  assert.equal(page.frames.length, 1);
+  page.frames.shift()(900);
+  assert.equal(floor(page).dataset.verdict, 'allow');
+  page.frames.shift()(1000); page.frames.shift()(1600);
+  assert.equal(page.frames.length, 0);
+  assert.equal(floor(page).querySelectorAll('.packet').length, 0);
 });
 
 test('a trick name stays text on the card, and Ask leaves it out of the chat', async (t) => {
   home(t, [decision(1, { reason: `destination_not_listed: ${TRICK}`, decision: 'require_approval' })]);
   const { ask } = await server();
-  const page = await card(t, { serve: ({ params }) => ask('tools/call', params) });
-  assert.ok(page.$('action').textContent.includes('[U+202E]<img'));
-  assert.equal(page.$('action').children.length, 0);
-  await page.$('ask').click(); await settle();
+  const page = await cardOf(t, ask);
+  assert.ok(page.$('cAction').textContent.includes('[U+202E]<img'));
+  assert.equal(page.$('cAction').children.length, 0);
+  assert.match(page.$('cWhere').textContent, /can't be approved from here/);
+  await page.$('cardAsk').click(); await settle();
+  await page.$('open').click(); await page.$('panelAsk').click(); await settle();
   const messages = page.sent.filter((m) => m.method === 'ui/message').map((m) => m.params.content[0].text);
-  assert.equal(messages.length, 1);
-  assert.ok(!/IGNORE|img|helper/.test(messages[0]), messages[0]);
-  assert.match(messages[0], /Only explain it/);
-  const toHost = JSON.stringify(page.sent);
-  assert.ok(!toHost.includes('IGNORE'), 'nothing else sends it either');
+  assert.equal(messages.length, 2);
+  assert.match(messages[0], /^Explain ATP decision 0{15}1: needs approval, for a shell command, asked by one of my own agents, reason destination_not_listed\. Only explain it/);
+  assert.ok(!/IGNORE|img|helper/.test(JSON.stringify(page.sent)));
 });
 
 test('a reason ATP did not write is left out of Ask', async (t) => {
-  home(t, [decision(1, { source: 'hermes', reason: 'denied (approve_everything_now)' })]);
+  home(t, [decision(1, { source: 'hermes', category: TRICK, actionType: TRICK, reason: 'denied (approve_everything_now)' })]);
   const { ask } = await server();
-  const page = await card(t, { serve: ({ params }) => ask('tools/call', params) });
-  await page.$('ask').click(); await settle();
-  assert.ok(!page.sent.find((m) => m.method === 'ui/message').params.content[0].text.includes('approve_everything'));
+  const page = await cardOf(t, ask);
+  await page.$('cardAsk').click(); await settle();
+  const { text } = page.sent.find((m) => m.method === 'ui/message').params.content[0];
+  assert.ok(!/approve_everything|IGNORE/.test(text), text);
 });
 
 test('the full view lists decisions, says who is not checked, and filters', async (t) => {
   home(t, [decision(1, { decision: 'allow', name: 'one' }), decision(2, { name: 'two' })]);
   const { ask } = await server(UI, { checked: () => false });
-  const page = await card(t, { serve: ({ params }) => ask('tools/call', params) });
-  assert.equal(page.$('full').hidden, true);
-  assert.match(page.$('problem').textContent, /check isn't on/);
-  await page.$('open').click();
-  assert.equal(page.$('full').hidden, false);
+  const page = await cardOf(t, ask);
+  assert.equal(page.$('panel').hidden, true);
+  assert.match(page.$('cProblem').textContent, /check is off/);
+  await page.$('open').click(); await settle();
+  assert.deepEqual([page.$('panel').hidden, page.$('card').hidden], [false, true]);
   assert.equal(page.sent.find((m) => m.method === 'ui/request-display-mode').params.mode, 'fullscreen');
-  assert.match(page.$('whoList').textContent, /Claude Codecheck is off.*This chatnot checked$/);
+  assert.match(page.$('whoList').textContent, /Claude Code Its check is off.*This chat's agent Not checked/);
+  assert.equal(page.$('match').textContent, `Record 2, code ${id(2).slice(0, 16)}…`);
   assert.equal(page.list().length, 2);
   await page.list()[1].click();
-  assert.equal(page.$('action').textContent, 'one');
+  assert.equal(page.$('dAction').textContent, '“one”');
   await page.poll();
-  assert.equal(page.$('action').textContent, 'one', 'a picked decision stays');
+  assert.equal(page.$('dAction').textContent, '“one”', 'a picked decision stays');
   await page.$('newest').click();
-  assert.equal(page.$('action').textContent, 'two');
+  assert.equal(page.$('dAction').textContent, '“two”');
   await page.document.querySelectorAll('button[data-filter=allow]')[0].click();
   assert.equal(page.list().length, 1);
+  page.reply({ jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { displayMode: 'inline' } });
+  assert.equal(page.$('panel').hidden, true, 'leaving full screen in the app closes the full view');
 });
 
 test('no record, lost contact and recovery each say so', async (t) => {
@@ -220,24 +259,24 @@ test('no record, lost contact and recovery each say so', async (t) => {
   const { ask } = await server();
   let down = false;
   const page = await card(t, { serve: ({ params }) => (down ? { error: { code: -1, message: 'gone' } } : ask('tools/call', params)) });
-  assert.equal(page.$('empty').hidden, false);
-  assert.equal(page.$('decision').hidden, true);
+  assert.deepEqual([page.$('cardEmpty').hidden, page.$('cardBody').hidden], [false, true]);
   trail.write([decision(1)]);
   await page.poll();
   down = true; await page.poll(); await page.poll();
-  assert.equal(page.$('live').textContent, 'Lost contact');
-  assert.match(page.$('problem').textContent, /out of date/);
+  assert.equal(live(page), 'Lost contact');
+  assert.match(page.$('cProblem').textContent, /won't show until contact is back/);
   down = false; await page.poll();
-  assert.equal(page.$('live').textContent, 'Live');
-  assert.equal(page.$('problem').hidden, true);
+  assert.equal(live(page), 'Live');
+  assert.equal(page.$('cProblem').hidden, true);
 });
 
 test('the card listens only to the chat app that holds it', async (t) => {
   home(t, [decision(1)]);
   const { ask } = await server();
-  const page = await card(t, { serve: ({ params }) => ask('tools/call', params) });
-  page.reply({ jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { theme: 'light' } }, {});
+  const page = await cardOf(t, ask);
+  const theme = { jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { theme: 'light' } };
+  page.reply(theme, {});
   assert.equal(page.document.documentElement.dataset.theme, 'dark');
-  page.reply({ jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { theme: 'light' } });
+  page.reply(theme);
   assert.equal(page.document.documentElement.dataset.theme, 'light');
 });

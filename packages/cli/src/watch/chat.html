@@ -12,66 +12,66 @@
   <symbol id="i-hold" viewBox="0 0 20 20"><rect class="shape" x="1.5" y="1.5" width="17" height="17" rx="4"/><path class="mark" d="M7.4 6v8M12.6 6v8"/></symbol>
   <symbol id="i-deny" viewBox="0 0 20 20"><path class="shape" d="M6.3 1h7.4L19 6.3v7.4L13.7 19H6.3L1 13.7V6.3Z"/><path class="mark" d="M6.8 6.8l6.4 6.4M13.2 6.8l-6.4 6.4"/></symbol>
 </svg>
-<main id="card" data-state="loading">
-  <header class="head"><img src="MARK_SRC" alt="" width="24" height="22"><h1>Agent Watch</h1><span class="live" id="live" role="status">Connecting</span></header>
-  <div class="floor" id="floor" aria-hidden="true">
-    <div class="grid"></div>
-    <svg id="stage" viewBox="0 0 400 190" data-state="idle">
-      <path class="route" d="M82 118 L200 98"/><path class="route" d="M200 98 L322 74"/>
-      <path class="lit" id="legA" pathLength="1" d="M82 118 L200 98"/><path class="lit" id="legB" pathLength="1" d="M200 98 L322 74"/>
-      <g class="vault" transform="translate(330 84)"><rect x="-23" y="-44" width="46" height="46" rx="5"/><path d="M-13 -40V-2M-4 -40V-2M5 -40V-2M14 -40V-2"/></g>
-      <g transform="translate(330 104)"><text>Action</text></g>
-      <g class="robot" transform="translate(68 112)"><path class="stalk" d="M0 -36V-28"/><circle class="tip" cy="-38" r="3"/><rect class="shell" x="-19" y="-28" width="38" height="28" rx="8"/><rect class="visor" x="-13" y="-21" width="26" height="12" rx="6"/><circle class="eye" cx="-5" cy="-15" r="2.4"/><circle class="eye" cx="5" cy="-15" r="2.4"/><rect class="shell" x="-12" y="3" width="24" height="17" rx="6"/></g>
-      <g transform="translate(68 148)"><text id="agentLabel">Agent</text></g>
-      <g transform="translate(200 92)">
-        <circle class="ring" r="44"/>
-        <g class="gate" id="gate"><path class="shield" d="M0 -52C14 -44 27 -43 36 -44V-13C36 11 20 28 0 39C-20 28 -36 11 -36 -13V-44C-27 -43 -14 -44 0 -52Z"/><image href="MARK_SRC" x="-23" y="-34" width="46" height="43"/></g>
-        <g id="stamp" transform="translate(20 -60)"></g>
-      </g>
-      <g transform="translate(200 156)"><text>ATP check</text></g>
-      <circle class="packet" id="packet" r="7"/>
-    </svg>
-  </div>
-  <div id="body">
-    <div class="pad" id="decision" hidden>
-      <p class="verdict" id="verdict"><svg class="ico" aria-hidden="true"><use id="verdictIcon" href="#i-deny"/></svg><span id="verdictText"></span></p>
-      <h2 class="act" id="action"></h2>
-      <p class="fine" id="who"></p>
-      <p><strong id="headline"></strong> <span id="why"></span></p>
-      <div class="more" hidden><h3>Did it run?</h3><p id="ran"></p><p id="next"></p></div>
+<main id="app">
+  <article class="card" id="card" aria-labelledby="cardTitle">
+    <header class="w-head"><img id="mark" src="MARK_SRC" alt="" width="24" height="22"><h2 id="cardTitle">Agent Watch</h2><span class="live" data-live data-state="wait">Connecting</span></header>
+    <p class="w-pad" id="noData" role="status" hidden>This card can't read ATP's record. Run <code>atp doctor</code> in Terminal to see why.</p>
+    <div id="cardBody" hidden>
+      <div class="floor" id="cardFloor" aria-hidden="true"></div>
+      <div class="w-pad">
+        <p class="verdict" id="cVerdict"></p>
+        <p class="act" id="cAction"></p>
+        <p class="fine" id="cWho"></p>
+        <p id="cLine"></p>
+        <p id="cWhere"></p>
+        <p class="problem" id="cProblem" hidden></p>
+        <ul class="counts" id="cCounts" aria-label="Today"></ul>
+      </div>
     </div>
-    <div class="pad" id="empty" hidden>
-      <h2 class="act">No agent has asked ATP yet</h2>
+    <div class="w-pad" id="cardEmpty" hidden>
+      <p class="act">No agent has asked ATP yet</p>
       <p>That doesn't mean your agents are protected. ATP only knows about actions it's asked to check.</p>
-      <p>Using Claude Code? Run this in Terminal to turn the check on: <code>atp guard install claude-code</code></p>
+      <p>Using Claude Code? Run this in Terminal to turn the check on:</p>
+      <div class="cmd"><code>atp guard install claude-code</code><button data-copy>Copy</button></div>
     </div>
-    <p class="pad problem" id="problem" role="status" hidden></p>
-    <ul class="pad counts" id="counts" aria-label="Today" hidden>
-      <li data-verdict="allow"><svg class="ico" aria-hidden="true"><use href="#i-allow"/></svg><b id="nAllow">0</b> allowed today</li>
-      <li data-verdict="hold"><svg class="ico" aria-hidden="true"><use href="#i-hold"/></svg><b id="nHold">0</b> needed approval</li>
-      <li data-verdict="deny"><svg class="ico" aria-hidden="true"><use href="#i-deny"/></svg><b id="nDeny">0</b> denied</li>
-    </ul>
-    <p class="pad fine" id="atLeast" hidden>Today's numbers may be higher. ATP Shield sends only its latest decisions.</p>
-  </div>
-  <div class="pad acts"><button class="main" id="open" aria-expanded="false" hidden>Open full view</button><button id="ask" hidden>Ask about this</button><button id="newest" hidden>Back to the newest</button></div>
-  <p class="pad fine" id="asked" role="status" hidden></p>
-  <div class="more" id="full" hidden>
-    <section class="pad" aria-labelledby="whoTitle"><h3 id="whoTitle">Who ATP checks</h3><ul class="who" id="whoList"></ul></section>
-    <section class="pad" aria-labelledby="listTitle">
-      <h3 id="listTitle">Latest decisions</h3>
-      <div class="chips" role="group" aria-label="Show decisions" id="chips"><button data-filter="all" aria-pressed="true">All</button><button data-filter="allow" aria-pressed="false">Allowed</button><button data-filter="hold" aria-pressed="false">Needs approval</button><button data-filter="deny" aria-pressed="false">Denied</button></div>
-      <ul class="list" id="list"></ul><p class="fine" id="listNote" hidden></p>
-    </section>
-    <section class="pad" id="proof" aria-labelledby="proofTitle" hidden>
-      <h3 id="proofTitle">Check this outside the chat</h3>
-      <p>The chat app draws this screen, so it can't be proof. Run <code>atp audit head</code> in Terminal and compare:</p>
+    <div class="w-pad acts" id="cardActs" hidden><button class="main" id="open">Open full view</button><button id="cardAsk" data-ask hidden>Ask about this</button></div>
+    <p class="w-pad fine foot" id="cardFoot" hidden>This card can't approve or run anything. ATP gives your chat totals, never the names on it.</p>
+  </article>
+
+  <section class="panel" id="panel" aria-labelledby="panelTitle" hidden>
+    <header class="w-head"><img src="MARK_SRC" alt="" width="28" height="26"><h2 id="panelTitle" tabindex="-1">Agent Watch</h2><span class="live" data-live data-state="wait">Connecting</span><button id="close">Back to chat</button></header>
+    <div class="floor tall" id="panelFloor" aria-hidden="true"></div>
+    <div class="w-pad" id="detail">
+      <p class="verdict" id="dVerdict"></p>
+      <h3 class="act" id="dAction"></h3>
+      <p class="fine" id="dWho"></p>
+      <p><strong id="dHead"></strong> <span id="dWhy"></span></p>
+      <dl><dt>Did it run?</dt><dd id="dRan"></dd></dl>
+      <p id="dNext"></p>
+      <div class="cmd" id="dCmdBox"><code id="dCmd"></code><button data-copy>Copy</button></div>
+      <div class="acts"><button id="panelAsk" data-ask hidden>Ask about this</button><button id="newest" hidden>Back to the newest</button></div>
+    </div>
+    <div class="w-pad">
+      <h3>Who ATP checks</h3>
+      <ul class="who" id="whoList"></ul>
+    </div>
+    <div class="w-pad proof" id="proof">
+      <h3>Check this outside the chat</h3>
+      <p>The chat app draws this screen, so it can't be proof. Open Terminal and compare:</p>
       <p class="code" id="match"></p>
-      <p class="fine">If they match, this screen is reading the same record as ATP. Each new decision changes both. To look for changed records, run <code>atp audit verify</code>.</p>
-    </section>
-  </div>
-  <p class="pad fine foot">This card can't approve or run anything. This chat's own agent is not checked by ATP.</p>
+      <div class="cmd"><code>atp audit head</code><button data-copy>Copy</button></div>
+      <p class="fine">If they match, this screen is reading the same record as ATP. Each new decision changes both. To see the decision drawn by ATP itself, run <code>atp watch</code>. To look for changed records, run <code>atp audit verify</code>.</p>
+    </div>
+    <div class="w-pad">
+      <div class="list-head"><h3>Decisions</h3><div class="chips" role="group" aria-label="Show decisions" id="chips"><button data-filter="all" aria-pressed="true">All</button><button data-filter="allow" aria-pressed="false">Allowed</button><button data-filter="hold" aria-pressed="false">Needs approval</button><button data-filter="deny" aria-pressed="false">Denied</button></div></div>
+      <ul class="list" id="list"></ul>
+      <p class="fine" id="listNote"></p>
+    </div>
+  </section>
+  <p class="sr" id="announce" aria-live="polite"></p>
 </main>
 <script>/*WORDS*/</script>
+<script>/*BOUNDARY*/</script>
 <script>/*CARD*/</script>
 </body>
 </html>
