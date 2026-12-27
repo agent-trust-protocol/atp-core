@@ -10,6 +10,7 @@ import compression from 'compression';
 import { WebSocketServer } from 'ws';
 import { MonitoringController } from './controllers/monitoring.js';
 import { MetricsCollector } from './services/metrics-collector.js';
+import { createMonitoringRouter } from './routes/monitoring.js';
 import cron from 'node-cron';
 import { config } from './config.js';
 
@@ -33,24 +34,7 @@ const metricsCollector = new MetricsCollector();
 // Routes
 app.get('/health', (req, res) => monitoringController.healthCheck(req, res));
 
-// API Routes
-const apiRouter = express.Router();
-
-// Metrics endpoints
-apiRouter.get('/metrics', (req, res) => monitoringController.getCurrentMetrics(req, res));
-apiRouter.get('/metrics/history', (req, res) => monitoringController.getMetricsHistory(req, res));
-
-// Service health
-apiRouter.get('/services', (req, res) => monitoringController.getServiceHealth(req, res));
-
-// Alerts
-apiRouter.get('/alerts', (req, res) => monitoringController.getAlerts(req, res));
-apiRouter.post('/alerts/:id/resolve', (req, res) => monitoringController.resolveAlert(req, res));
-
-// Dashboard data
-apiRouter.get('/dashboard', (req, res) => monitoringController.getDashboardData(req, res));
-
-app.use('/api/monitoring', apiRouter);
+app.use('/api/monitoring', createMonitoringRouter(monitoringController, config.ATP_MONITORING_ADMIN_TOKEN));
 
 // Legacy routes for backward compatibility
 app.get('/monitoring/metrics', (req, res) => monitoringController.getCurrentMetrics(req, res));

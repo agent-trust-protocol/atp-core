@@ -19,6 +19,19 @@ export const ServiceSchema = z.object({
   serviceEndpoint: z.string(),
 });
 
+/** The service endpoints a caller may register. Unknown fields are refused. */
+export const RegisteredServicesSchema = z.array(ServiceSchema.strict()).max(20);
+
+/**
+ * What the holder of a key signs to publish service endpoints. It names the
+ * identity, the exact endpoints and the time, so a captured signature cannot
+ * publish anything else, or bring an old list back.
+ */
+export function servicesProofMessage(did: string, services: Service[], issuedAt: string): string {
+  const list = services.map(({ id, type, serviceEndpoint }) => [id, type, serviceEndpoint]);
+  return JSON.stringify(['atp:register-services:v1', did, issuedAt, list]);
+}
+
 export const MetadataSchema = z.object({
   protocol: z.string(),
   version: z.string(),
@@ -58,6 +71,13 @@ export type KeyPair = z.infer<typeof KeyPairSchema>;
 export interface DIDRegistrationRequest {
   publicKey?: string;
   services?: Service[];
+  /**
+   * Required when `publicKey` and `services` are both given: `publicKey`'s
+   * Ed25519 signature (hex) over `servicesProofMessage(did, services,
+   * servicesIssuedAt)`, and the time it was made (ISO 8601, UTC).
+   */
+  servicesProof?: string;
+  servicesIssuedAt?: string;
   // Quantum-safe options
   quantumSafe?: boolean;
   algorithm?: 'ed25519' | 'dilithium' | 'hybrid';

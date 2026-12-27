@@ -2,6 +2,7 @@ import { BaseStorage, DatabaseConfig } from '@atp/shared';
 import { DIDDocument, KeyPair } from '../models/did.js';
 import { CryptoUtils } from '../utils/crypto.js';
 import { encryptionService } from '@atp/shared';
+import { ConflictError } from '../errors.js';
 
 export class StorageService extends BaseStorage {
   constructor(config: DatabaseConfig) {
@@ -28,6 +29,43 @@ export class StorageService extends BaseStorage {
       this.toISOString(document.created),
       this.toISOString(document.updated)
     ]);
+  }
+
+  /**
+   * Store the document only if its DID has no record yet. Returns false, and
+   * leaves the stored record untouched, when one exists. Registration uses this
+   * rather than `storeDIDDocument`: a registration is not authenticated, so it
+   * must never replace a record.
+   */
+  async insertDIDDocument(document: DIDDocument): Promise<boolean> {
+    const query = `
+      INSERT INTO atp_identity.did_documents (did, document, created_at, updated_at)
+      VALUES ($1, $2, $3, $4)
+      ON CONFLICT (did) DO NOTHING
+      RETURNING did
+    `;
+
+    const result = await this.db.query(query, [
+      document.id,
+      this.safeJsonStringify(document),
+      this.toISOString(document.created),
+      this.toISOString(document.updated)
+    ]);
+    return result.rows.length > 0;
+  }
+
+  /**
+   * Replace a record only if it still is `previous`. Returns false when another
+   * request changed it first, so two changes at once cannot undo each other.
+   */
+  async replaceDIDDocument(previous: DIDDocument, next: DIDDocument): Promise<boolean> {
+    const result = await this.db.query(
+      `UPDATE atp_identity.did_documents SET document = $2::jsonb, updated_at = $4
+       WHERE did = $1 AND document = $3::jsonb
+       RETURNING did`,
+      [previous.id, this.safeJsonStringify(next), this.safeJsonStringify(previous), this.toISOString(next.updated)]
+    );
+    return result.rows.length > 0;
   }
 
   async getDIDDocument(did: string): Promise<DIDDocument | null> {
@@ -135,9 +173,15 @@ export class StorageService extends BaseStorage {
       UPDATE atp_identity.agents 
       SET public_key = $1, updated_at = $2
       WHERE did = $3
+      RETURNING did
     `;
     
-    await this.db.query(updateAgentQuery, [keyPair.publicKey, now, did]);
+    // An agent that registered its own public key has no row here. Rotating it
+    // would put a key in its document that nobody holds.
+    const updated = await this.db.query(updateAgentQuery, [keyPair.publicKey, now, did]);
+    if (updated.rows.length === 0) {
+      throw new ConflictError(`${did} holds its own key; this service cannot rotate it`);
+    }
     
     // Update private key in metadata
     const updateMetadataQuery = `
@@ -146,9 +190,13 @@ export class StorageService extends BaseStorage {
       WHERE did = $1
     `;
     
+    // Encrypted like the key it replaces (see storeKeyPair). The row already
+    // says `encrypted: true`, so a plain key here could not be read back either.
     const privateKeyMetadata = {
-      privateKey: keyPair.privateKey,
-      keyRotated: now
+      privateKey: encryptionService.encrypt(keyPair.privateKey),
+      keyRotated: now,
+      encrypted: true,
+      encryptionVersion: 'v1'
     };
     
     await this.db.query(updateMetadataQuery, [
