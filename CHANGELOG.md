@@ -5,7 +5,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
-### Changed (@atpdeveloper/atp-cli, next release)
+### Changed (@atpdeveloper/atp-cli 0.8.0)
 - **`atp watch` explains each decision in plain words.** The page says what happened, why, whether it is
   known to have run, and what to do next. The recorded reason stays under Technical details.
 - **"Needs approval" no longer looks like "Denied".** It has its own shape and scene. The page also tells
