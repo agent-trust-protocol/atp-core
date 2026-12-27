@@ -81,6 +81,15 @@ test('the card tool is marked for the card only, and every tool as read-only', a
   assert.deepEqual(result.structuredContent.head, { count: 1, hash: id(1) });
 });
 
+test("the connection and its tool carry ATP's own logo", async () => {
+  const { ask, hello } = await server();
+  const file = readFileSync(new URL('../src/watch/atp-mark.png', import.meta.url));
+  const size = `${file.readUInt32BE(16)}x${file.readUInt32BE(20)}`;
+  const logo = [{ src: `data:image/png;base64,${file.toString('base64')}`, mimeType: 'image/png', sizes: [size] }];
+  assert.deepEqual(hello.result.serverInfo.icons, logo);
+  assert.deepEqual((await ask('tools/list')).result.tools[0].icons, logo);
+});
+
 test('reading changes nothing, and unknown or malformed messages get an error', async (t) => {
   const { dir } = home(t, [decision(1)]);
   const before = readFileSync(join(dir, 'audit.jsonl'));

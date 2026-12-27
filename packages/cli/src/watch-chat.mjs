@@ -23,6 +23,10 @@ const MAX_LINE = 1024 * 1024;
 const SHOWN = ['id', 'time', 'source', 'agentName', 'action', 'category', 'decision', 'enforcement', 'reason', 'profile', 'outcome'];
 const shown = (event) => Object.fromEntries(SHOWN.map((key) => [key, event[key] ?? null]));
 
+const mark = () => `data:image/png;base64,${readFileSync(new URL('./watch/atp-mark.png', import.meta.url)).toString('base64')}`;
+/** ATP's own logo, for an app that shows one beside a connection or tool. Only ATP's: other companies' logos need their permission. */
+const icons = () => [{ src: mark(), mimeType: 'image/png', sizes: ['192x178'] }];
+
 /** The card as one page: the host's sandbox loads nothing else. */
 export function cardPage() {
   const read = (name) => readFileSync(new URL(`./watch/${name}`, import.meta.url));
@@ -31,7 +35,7 @@ export function cardPage() {
     '/*WORDS*/': read('words.js').toString('utf8'),
     '/*BOUNDARY*/': read('boundary.js').toString('utf8'),
     '/*CARD*/': read('chat.js').toString('utf8'),
-    MARK_SRC: `data:image/png;base64,${read('atp-mark.png').toString('base64')}`,
+    MARK_SRC: mark(),
   };
   return read('chat.html').toString('utf8').replace(/\/\*(?:CSS|WORDS|BOUNDARY|CARD)\*\/|MARK_SRC/g, (slot) => parts[slot]);
 }
@@ -61,7 +65,7 @@ export function chatServer({ version = '0', feed = liveFeed(), head = recordHead
   const inputSchema = { type: 'object', properties: {}, additionalProperties: false };
   const tools = () => [
     {
-      name: 'agent_watch', title: 'Agent Watch',
+      name: 'agent_watch', title: 'Agent Watch', icons: icons(),
       description: "Shows the user ATP's Agent Watch: how many actions ATP allowed, denied or held for approval today on this computer. Returns totals only. It can't approve, run or change anything.",
       inputSchema, annotations: readOnly,
       ...(cards ? { _meta: { ui: { resourceUri: CARD_URI, visibility: ['model', 'app'] } } } : {}),
@@ -105,7 +109,7 @@ export function chatServer({ version = '0', feed = liveFeed(), head = recordHead
         return {
           protocolVersion: PROTOCOLS.includes(params?.protocolVersion) ? params.protocolVersion : PROTOCOLS[0],
           capabilities: { tools: {}, ...(cards ? { resources: {} } : {}) },
-          serverInfo: { name: 'atp-agent-watch', title: 'ATP Agent Watch', version },
+          serverInfo: { name: 'atp-agent-watch', title: 'ATP Agent Watch', version, icons: icons() },
         };
       }
       case 'ping': return {};
