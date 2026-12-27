@@ -1,7 +1,10 @@
 import { Request, Response } from 'express';
 import { IdentityService } from '../services/identity.js';
 import { DIDRegistrationRequest, PairwiseDIDRegistrationRequest } from '../models/did.js';
-import { ValidationError } from '../errors.js';
+import { ConflictError, ValidationError } from '../errors.js';
+
+const statusFor = (error: unknown): number =>
+  error instanceof ValidationError ? 400 : error instanceof ConflictError ? 409 : 500;
 
 export class IdentityController {
   constructor(private identityService: IdentityService) {}
@@ -16,7 +19,7 @@ export class IdentityController {
         data: result,
       });
     } catch (error) {
-      res.status(500).json({
+      res.status(statusFor(error)).json({
         success: false,
         error: error instanceof Error ? error.message : 'Unknown error',
       });
@@ -55,8 +58,8 @@ export class IdentityController {
       // a storage/infrastructure fault from storeDIDDocument — is a
       // server-side fault → 500, so clients and monitoring can tell a
       // malformed request apart from an outage and retry/alert accordingly.
-      const status = error instanceof ValidationError ? 400 : 500;
-      res.status(status).json({
+      // Already registered with different details → 409.
+      res.status(statusFor(error)).json({
         success: false,
         error: error instanceof Error ? error.message : 'Unknown error',
       });
@@ -153,7 +156,7 @@ export class IdentityController {
         data: document,
       });
     } catch (error) {
-      res.status(500).json({
+      res.status(statusFor(error)).json({
         success: false,
         error: error instanceof Error ? error.message : 'Unknown error',
       });
@@ -189,7 +192,18 @@ export class IdentityController {
         return;
       }
       
-      const document = await this.identityService.updateTrustLevel(did, trustLevel);
+      // The route guard has authenticated the caller. An agent never sets its
+      // own level, whatever token it holds.
+      const changedBy = (req as Request & { serviceAuth?: { sub?: string } }).serviceAuth?.sub;
+      if (changedBy?.split('#')[0] === did) {
+        res.status(403).json({
+          success: false,
+          error: 'An identity cannot change its own trust level',
+        });
+        return;
+      }
+
+      const document = await this.identityService.updateTrustLevel(did, trustLevel, changedBy);
       
       if (!document) {
         res.status(404).json({
@@ -204,7 +218,7 @@ export class IdentityController {
         data: document,
       });
     } catch (error) {
-      res.status(500).json({
+      res.status(statusFor(error)).json({
         success: false,
         error: error instanceof Error ? error.message : 'Unknown error',
       });

@@ -261,20 +261,21 @@ log_test "E2E Agent Registration Workflow"
 # Create agent identity
 AGENT_DID=$(curl -s -X POST http://localhost:3001/identity/register \
     -H "Content-Type: application/json" \
-    -d '{"publicKey":"e2e-agent-key","metadata":{"name":"E2E Test Agent","type":"test"}}' \
+    -d '{"metadata":{"name":"E2E Test Agent","type":"test"}}' \
     | grep -o '"did":"[^"]*"' | cut -d'"' -f4)
 
 if [ -n "$AGENT_DID" ]; then
     log_success "E2E Agent Identity Created: $AGENT_DID"
     
-    # Update trust level
+    # Update trust level (ATP_TRUST_LEVEL_TOKEN: see docs/SERVICE-WRITE-ACCESS.md)
     if curl -sf -X POST "http://localhost:3001/identity/$AGENT_DID/trust-level" \
+        -H "Authorization: Bearer ${ATP_TRUST_LEVEL_TOKEN:-}" \
         -H "Content-Type: application/json" \
-        -d '{"trustLevel":"VERIFIED","reason":"E2E test"}'; then
+        -d '{"trustLevel":"verified"}'; then
         log_success "E2E Agent Trust Level Updated"
         
         # Verify trust level
-        if curl -sf "http://localhost:3001/identity/$AGENT_DID/trust-info" | grep -q "VERIFIED"; then
+        if curl -sf "http://localhost:3001/identity/$AGENT_DID/trust-info" | grep -qi "verified"; then
             log_success "E2E Agent Trust Level Verified"
             PASSED_TESTS=$((PASSED_TESTS + 1))
         else

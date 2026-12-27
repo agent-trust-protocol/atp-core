@@ -4,6 +4,7 @@ import cors from 'cors';
 import { StorageService } from './services/storage.js';
 import { IdentityService } from './services/identity.js';
 import { IdentityController } from './controllers/identity.js';
+import { createIdentityRouter } from './routes/identity.js';
 import { MFAController } from './controllers/mfa.js';
 import { DatabaseConfig } from '@atp/shared';
 import { Pool } from 'pg';
@@ -53,20 +54,9 @@ const pool = new Pool({
 
 const mfaController = new MFAController(pool);
 
-// API Endpoints: GET, POST, PUT operations for identity management
-
-app.post('/identity/register', (req, res) => identityController.register(req, res));
-app.post('/identity/register-pairwise', (req, res) => identityController.registerPairwise(req, res));
-app.get('/identity/resolve/:did', (req, res) => identityController.resolveDidDocument(req, res));
-app.get('/identity/:did', (req, res) => identityController.resolve(req, res));
-app.get('/identity/:did/document', (req, res) => identityController.getDocument(req, res));
-app.post('/identity/:did/rotate-keys', (req, res) => identityController.rotateKeys(req, res));
-app.post('/identity/:did/trust-level', (req, res) => identityController.updateTrustLevel(req, res));
-app.put('/identity/:did/trust-level', (req, res) => identityController.updateTrustLevel(req, res)); // PUT alternative
-app.get('/identity/:did/trust-info', (req, res) => identityController.getTrustLevelInfo(req, res));
-// GET /identity - List all identities  
-app.get('/identity', (req, res) => identityController.list(req, res));
-app.post('/identity', (req, res) => identityController.register(req, res)); // Alternative POST endpoint
+app.use(createIdentityRouter(identityController, {
+  jwtSecret: config.ATP_IDENTITY_SERVICE_JWT_SECRET,
+}));
 
 // MFA Endpoints
 app.post('/mfa/setup', (req, res) => mfaController.setupMFA(req, res));

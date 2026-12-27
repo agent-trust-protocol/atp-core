@@ -3,6 +3,7 @@ import cors from 'cors';
 import { StorageService } from './services/storage.js';
 import { CredentialService } from './services/credential.js';
 import { CredentialController } from './controllers/credential.js';
+import { createCredentialRouter } from './routes/credential.js';
 import { DatabaseConfig, resolveDatabaseTls } from '@atp/shared';
 import { config } from './config.js';
 import { createHybridTrustModule } from './controllers/hybrid-trust.js';
@@ -28,12 +29,7 @@ const storage = new StorageService(dbConfig);
 const credentialService = new CredentialService(storage);
 const credentialController = new CredentialController(credentialService);
 
-app.post('/vc/issue', (req, res) => credentialController.issue(req, res));
-app.post('/vc/verify', (req, res) => credentialController.verify(req, res));
-app.post('/vc/revoke/:credentialId', (req, res) => credentialController.revoke(req, res));
-app.post('/vc/schemas', (req, res) => credentialController.registerSchema(req, res));
-app.get('/vc/schemas/:schemaId', (req, res) => credentialController.getSchema(req, res));
-app.get('/vc/schemas', (req, res) => credentialController.listSchemas(req, res));
+app.use(createCredentialRouter(credentialController, { jwtSecret: config.ATP_VC_LEGACY_JWT_SECRET }));
 
 app.get('/health', async (req, res) => {
   try {

@@ -1,4 +1,5 @@
 import express from 'express';
+import { serviceWriteGuard } from '@atp/shared';
 import { A2ADiscoveryService } from './discovery.js';
 import { A2ACommunicationService } from './communication.js';
 import {
@@ -9,6 +10,9 @@ import {
   A2AErrorCode,
 } from '../types/a2a.js';
 import { TrustLevel } from '@atp/shared';
+
+export const A2A_AUDIENCE = 'atp:a2a-bridge';
+export const A2A_SCOPE = 'a2a:use';
 
 export class A2ABridge {
   private app: express.Application;
@@ -26,6 +30,17 @@ export class A2ABridge {
 
   private setupRoutes(): void {
     this.app.use(express.json());
+
+    // Agent profiles, handshakes and mailboxes name a DID and a trust level in
+    // the request itself, and this bridge cannot check either. Only a caller
+    // the operator gave a service token may use it. Health stays open.
+    const guard = serviceWriteGuard({
+      jwtSecret: process.env.ATP_INTEGRATIONS_JWT_SECRET || undefined,
+      secretName: 'ATP_INTEGRATIONS_JWT_SECRET',
+      audience: A2A_AUDIENCE,
+      requiredScopes: [A2A_SCOPE],
+    });
+    this.app.use('/a2a', (req, res, next) => (req.method === 'GET' && req.path === '/health' ? next() : guard(req, res, next)));
 
     // Discovery endpoints
     this.app.post('/a2a/discover', async (req, res) => {
