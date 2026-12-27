@@ -79,7 +79,7 @@ export class AlertingService {
 
   private async evaluateRule(rule: AlertRule, metrics: SystemMetrics): Promise<void> {
     try {
-      let metricValue: number;
+      let metricValue: number | null;
       let serviceName = rule.service;
 
       // Extract metric value based on rule
@@ -93,22 +93,23 @@ export class AlertingService {
         }
         return;
       } else if (rule.service === 'performance') {
-        metricValue = this.getPerformanceMetricValue(metrics.performance, rule.metric) ?? 0;
+        metricValue = this.getPerformanceMetricValue(metrics.performance, rule.metric);
       } else if (rule.service === 'security') {
-        metricValue = this.getSecurityMetricValue(metrics.security, rule.metric) ?? 0;
+        metricValue = this.getSecurityMetricValue(metrics.security, rule.metric);
       } else if (rule.service === 'business') {
-        metricValue = this.getBusinessMetricValue(metrics.business, rule.metric) ?? 0;
+        metricValue = this.getBusinessMetricValue(metrics.business, rule.metric);
       } else {
         // Specific service check
         const service = metrics.services.find(s => s.name.toLowerCase().includes(rule.service.toLowerCase()));
         if (service) {
-          metricValue = this.getServiceMetricValue(service, rule.metric) ?? 0;
+          metricValue = this.getServiceMetricValue(service, rule.metric);
           serviceName = service.name;
         } else {
           return; // Service not found
         }
       }
 
+      // A value that was not measured can neither raise an alert nor count as healthy.
       if (metricValue !== null && this.meetsCondition(metricValue, rule.condition, rule.threshold)) {
         await this.createAlert(rule, metricValue, serviceName, metrics);
       }
@@ -131,15 +132,15 @@ export class AlertingService {
   }
 
   private getPerformanceMetricValue(performance: any, metric: string): number | null {
-    return performance[metric] || null;
+    return performance[metric] ?? null;
   }
 
   private getSecurityMetricValue(security: any, metric: string): number | null {
-    return security[metric] || null;
+    return security[metric] ?? null;
   }
 
   private getBusinessMetricValue(business: any, metric: string): number | null {
-    return business[metric] || null;
+    return business[metric] ?? null;
   }
 
   private meetsCondition(value: number, condition: string, threshold: number): boolean {

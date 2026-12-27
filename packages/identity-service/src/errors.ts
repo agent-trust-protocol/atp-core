@@ -16,3 +16,16 @@ export class ValidationError extends Error {
     Object.setPrototypeOf(this, ValidationError.prototype);
   }
 }
+
+/**
+ * Error raised when a registration names a DID that already has a record and
+ * asks for something different. Mapped to HTTP 409; the stored record is
+ * never changed by a registration.
+ */
+export class ConflictError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ConflictError';
+    Object.setPrototypeOf(this, ConflictError.prototype);
+  }
+}

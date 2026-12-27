@@ -24,5 +24,6 @@ RUN mkdir -p /data && chown -R node:node /data
 USER node
 # The service writes monitoring.db to its working directory, so that must be writable by node.
 WORKDIR /data
+ENV ATP_MONITORING_PORT=3005
 EXPOSE 3005
 CMD ["node", "/app/packages/monitoring-service/dist/index.js"]

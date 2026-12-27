@@ -66,6 +66,7 @@ services:
       - ATP_ENCRYPTION_KEY=${ATP_ENCRYPTION_KEY:?ATP_ENCRYPTION_KEY is required (64 hex characters)}
       - DATABASE_URL=${DATABASE_URL:-postgresql://${POSTGRES_USER:-atp_user}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-atp_local}}
       - SESSION_SECRET=${SESSION_SECRET:?SESSION_SECRET is required}
+      - ATP_IDENTITY_SERVICE_JWT_SECRET=${ATP_IDENTITY_SERVICE_JWT_SECRET:-}
       - CORS_ORIGIN=${CORS_ORIGIN:-http://localhost:3000}
     depends_on:
       db-migrate:
@@ -86,6 +87,7 @@ services:
       - "3002:3002"
     environment:
       - PORT=3002
+      - ATP_VC_LEGACY_JWT_SECRET=${ATP_VC_LEGACY_JWT_SECRET:-}
       - NODE_ENV=${NODE_ENV:-production}
       - ATP_ENCRYPTION_KEY=${ATP_ENCRYPTION_KEY:?ATP_ENCRYPTION_KEY is required (64 hex characters)}
       - DATABASE_URL=${DATABASE_URL:-postgresql://${POSTGRES_USER:-atp_user}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-atp_local}}
@@ -161,6 +163,7 @@ services:
     environment:
       - PORT=3006
       - MCP_PORT=3007
+      - ATP_INTEGRATIONS_JWT_SECRET=${ATP_INTEGRATIONS_JWT_SECRET:-}
     depends_on:
       - identity-service
       - audit-logger
@@ -228,6 +231,7 @@ services:
     environment:
       - NODE_ENV=${NODE_ENV:-production}
       - ATP_MONITORING_PORT=3005
+      - ATP_MONITORING_ADMIN_TOKEN=${ATP_MONITORING_ADMIN_TOKEN:-}
       - ATP_IDENTITY_URL=http://identity-service:3001
       - ATP_CREDENTIALS_URL=http://vc-service:3002
       - ATP_PERMISSIONS_URL=http://permission-service:3003
@@ -255,6 +259,7 @@ services:
     environment:
       - PORT=3000
       - WS_PORT=8081
+      - ATP_GATEWAY_SERVICE_JWT_SECRET=${ATP_GATEWAY_SERVICE_JWT_SECRET:-}
       - ATP_IDENTITY_URL=http://identity-service:3001
       - ATP_CREDENTIALS_URL=http://vc-service:3002
       - ATP_PERMISSIONS_URL=http://permission-service:3003

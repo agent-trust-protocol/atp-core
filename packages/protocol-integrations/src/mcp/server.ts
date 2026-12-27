@@ -1,6 +1,6 @@
 import express from 'express';
 import WebSocket, { WebSocketServer } from 'ws';
-import http from 'http';
+import http, { type IncomingHttpHeaders } from 'http';
 import {
   MCPRequest,
   MCPResponse,
@@ -10,6 +10,7 @@ import {
   MCPAuthContext,
   MCPErrorCode,
 } from '../types/mcp.js';
+import { authenticateMcpClient, closeAtExpiry } from './client-auth.js';
 import { TrustLevel, TrustLevelManager } from '@atp/shared';
 
 export class ATPMCPServer {
@@ -91,8 +92,8 @@ export class ATPMCPServer {
     this.wss.on('connection', (ws: WebSocket, request) => {
       console.log('New MCP client connection');
 
-      // Extract ATP™ authentication headers
-      const authContext = this.extractAuthContext(request.headers);
+      // The client is whoever its service token says, never what its headers claim
+      const authContext = this.authenticate(request.headers);
       
       if (!authContext) {
         ws.close(1008, 'Authentication required');
@@ -100,6 +101,7 @@ export class ATPMCPServer {
       }
 
       this.clients.set(ws, authContext);
+      closeAtExpiry(ws, authContext.expiresAt);
 
       ws.on('message', async (data: WebSocket.Data) => {
         try {
@@ -123,32 +125,16 @@ export class ATPMCPServer {
     });
   }
 
-  private extractAuthContext(headers: any): MCPAuthContext | null {
-    const clientDID = headers['x-atp-did'];
-    const trustLevel = headers['x-atp-trust-level'];
-    const authMethod = headers['x-atp-auth-method'];
-    const sessionId = headers['x-atp-session-id'];
-
-    if (!clientDID || !trustLevel || !authMethod || !sessionId) {
-      return null;
-    }
-
-    // TODO: Validate authentication with ATP™ gateway
-    // For now, trust the headers (in production, validate with identity service)
-
+  private authenticate(headers: IncomingHttpHeaders): (MCPAuthContext & { expiresAt: number }) | null {
+    const client = authenticateMcpClient(headers, process.env.ATP_INTEGRATIONS_JWT_SECRET);
+    if (!client) return null;
     return {
-      clientDID,
-      trustLevel,
-      capabilities: this.getCapabilitiesForTrustLevel(trustLevel),
-      authenticated: true,
-      authMethod: authMethod as any,
-      sessionId,
+      ...client,
+      capabilities: this.getCapabilitiesForTrustLevel(client.trustLevel),
     };
   }
 
   private getCapabilitiesForTrustLevel(trustLevel: string): string[] {
-    // TODO: Get capabilities from ATP™ identity service
-    // For now, return default capabilities based on trust level
     const level = trustLevel as TrustLevel;
     return TrustLevelManager.hasCapability(level, 'basic-operations') 
       ? ['basic-operations', 'read-public'] 

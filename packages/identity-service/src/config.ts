@@ -6,6 +6,9 @@ const envSchema = z
     PORT: z.coerce.number().int().positive().default(3001),
     DATABASE_URL: z.string().min(1, 'DATABASE_URL must not be empty'),
     SESSION_SECRET: z.string().optional(),
+    // Signs the service tokens that may change a trust level or rotate keys.
+    // Unset: those routes answer 503. Use a value no other service has.
+    ATP_IDENTITY_SERVICE_JWT_SECRET: z.string().min(32).optional(),
     CORS_ORIGIN: z.string().default('http://localhost:3000'),
   })
   .superRefine((data, ctx) => {
@@ -26,7 +29,11 @@ const envSchema = z
   });
 
 function loadConfig() {
-  const result = envSchema.safeParse(process.env);
+  const result = envSchema.safeParse({
+    ...process.env,
+    // An empty value in a .env file means "not set".
+    ATP_IDENTITY_SERVICE_JWT_SECRET: process.env.ATP_IDENTITY_SERVICE_JWT_SECRET || undefined,
+  });
 
   if (!result.success) {
     const errors = result.error.issues
