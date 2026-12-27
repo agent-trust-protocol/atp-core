@@ -5,6 +5,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added (@atpdeveloper/atp-cli, experimental)
+- **`atp audit crumbs`** packs signed audit records, unchanged, so another system can check them.
+  `atp audit crumbs verify <file>` checks such a file on any machine, and `atp audit crumbs send --to
+  <address>` sends new records to a system you run. Nothing is sent unless you run it, and the guard
+  never sends. The format and its limits are in `packages/cli/SPEC-CRUMB-TRAIL.md`, with shared
+  pass and fail examples for other implementations.
+
 ### Changed (@atpdeveloper/atp-cli 0.8.0)
 - **`atp watch` explains each decision in plain words.** The page says what happened, why, whether it is
   known to have run, and what to do next. The recorded reason stays under Technical details.

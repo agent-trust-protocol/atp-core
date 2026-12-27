@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { BUILTIN_PROFILES, evaluateActionWithProfile } from 'atp-profiles';
 import { addMlDsa87Key, createIdentity, describeIdentity } from './identity.mjs';
 import { readEntries, readHead, verifyAudit } from './audit.mjs';
+import { packCrumbs, readCrumbFile, sendCrumbs, verifyCrumbs } from './crumbs.mjs';
 import { loadSettings, setUserProfile } from './settings.mjs';
 import { claudeStatus, effectiveDecision, installClaude, uninstallClaude } from './guard-claude.mjs';
 import { hermesStatus, installHermes } from './guard-hermes.mjs';
@@ -41,6 +42,9 @@ export const COMMANDS = [
   ['audit verify [--require-pq] [--expect-did <did>]', 'Verify the audit chain and its Ed25519 and ML-DSA-65 signatures'],
   ['audit head', 'Print the signed end receipt: how many records the trail has and the hash of the last. Keep a copy somewhere else'],
   ['audit verify --witness <file>', 'Also check the trail against a receipt you kept elsewhere, to catch records removed from the end'],
+  ['audit crumbs [--from n] [--limit n]', 'EXPERIMENTAL: print signed records so another system can check them'],
+  ['audit crumbs verify <file> [--expect-did <did>]', 'EXPERIMENTAL: check a file made by audit crumbs, on any machine'],
+  ['audit crumbs send --to <https address>', 'EXPERIMENTAL: send new records to your ATP Studio (token in ATP_STUDIO_TOKEN)'],
   ['audit verify [--require-ml-dsa-87] [--expect-ml-dsa-87 <fingerprint>]', 'Also require an ML-DSA-87 signature on every record, optionally from one pinned key'],
   ['version', 'Show the CLI version'],
 ];
@@ -55,7 +59,7 @@ export function parseArgs(tokens) {
     const token = tokens[i];
     if (!token.startsWith('--')) { positional.push(token); continue; }
     const [name, inline] = token.slice(2).split(/=(.*)/s, 2);
-    const takesValue = ['name', 'domain', 'state', 'profile', 'scope', 'read', 'write', 'limit', 'user', 'expect-did', 'expect-ml-dsa-87', 'witness'].includes(name);
+    const takesValue = ['name', 'domain', 'state', 'profile', 'scope', 'read', 'write', 'limit', 'user', 'expect-did', 'expect-ml-dsa-87', 'witness', 'from', 'to'].includes(name);
     const value = takesValue ? (inline ?? tokens[(i += 1)]) : true;
     if (takesValue && (value === undefined || value === '')) throw new Error(`--${name} needs a value`);
     if (name === 'read' || name === 'write' || name === 'user') (flags[name] ??= []).push(value);
@@ -223,7 +227,34 @@ async function service(positional, flags) {
   return fail('usage: service install --experimental --profile <id> --user <name> [--dry-run] · service uninstall · service status');
 }
 
+async function crumbs([action, file, ...extra], flags) {
+  const only = (...names) => { for (const name of Object.keys(flags)) if (name !== 'json' && !names.includes(name)) throw new Error(`audit crumbs: unknown flag --${name}`); };
+  if (action === undefined) {
+    only('from', 'limit');
+    const trail = await packCrumbs({ from: Number(flags.from ?? 1), ...(flags.limit === undefined ? {} : { limit: Number(flags.limit) }) });
+    if (trail === null) return fail('there are no records from that position on yet');
+    return ok(JSON.stringify(trail), trail);
+  }
+  if (action === 'verify' && file && !extra.length) {
+    only('expect-did');
+    if (flags['expect-did'] !== undefined && typeof flags['expect-did'] !== 'string') throw new Error('audit crumbs verify: --expect-did needs a DID');
+    const result = await verifyCrumbs(readCrumbFile(file), { expectDid: flags['expect-did'] ?? null });
+    const text = result.ok
+      ? `${c.green('✓')} records ${result.from} to ${result.to} · unchanged · signed by ${plainText(result.did)}${result.complete ? ' · up to the signer\'s latest receipt' : ` · the signer had ${result.missing} newer record${result.missing === 1 ? '' : 's'} not in this file`}`
+      : [`${c.red('✗')} these records failed the check`, ...result.problems.map((p) => `  ${plainText(p)}`)].join('\n');
+    return { ok: result.ok, text, data: result };
+  }
+  if (action === 'send' && file === undefined) {
+    only('to');
+    if (typeof flags.to !== 'string') throw new Error('audit crumbs send: --to needs the address of your ATP Studio');
+    const result = await sendCrumbs({ to: flags.to, token: process.env.ATP_STUDIO_TOKEN });
+    return ok(result.sent ? `${c.green('✓')} sent ${result.sent} record${result.sent === 1 ? '' : 's'} to ${result.origin} · it now holds up to record ${result.last}` : `${c.green('✓')} ${result.origin} already holds every record (up to ${result.last})`, result);
+  }
+  return fail('usage: audit crumbs [--from n] [--limit n] · audit crumbs verify <file> [--expect-did <did>] · audit crumbs send --to <https address>');
+}
+
 async function audit(positional, flags) {
+  if (positional[0] === 'crumbs') return crumbs(positional.slice(1), flags);
   if (positional[0] === 'verify') {
     // A check that was mistyped must not pass as if it had been made.
     const known = new Set(['require-pq', 'expect-did', 'require-ml-dsa-87', 'expect-ml-dsa-87', 'witness', 'json']);

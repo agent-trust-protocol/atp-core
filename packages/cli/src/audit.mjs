@@ -415,7 +415,7 @@ export function readHead(file = paths.auditHead()) {
 }
 
 /** Problems with a receipt taken by itself (shape and signatures), or [] when it is sound. `signed` says whether it carries signatures. */
-async function receiptProblems(receipt) {
+export async function receiptProblems(receipt) {
   if (!receipt || receipt.__invalid) return { problems: ['it cannot be read'], signed: false };
   if (receipt.type !== HEAD_TYPE) return { problems: [`it is not an ${HEAD_TYPE} receipt`], signed: false };
   if (!validSeq(receipt.count) || typeof receipt.head !== 'string' || typeof receipt.ts !== 'string') return { problems: ['it is malformed'], signed: false };

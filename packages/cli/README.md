@@ -261,6 +261,8 @@ Both are caught by a receipt kept where that person cannot change it: another ma
 
 Sending receipts to an outside witness automatically is not built yet. The format, `atp.audit-head.v1`, is described in [SPEC-AUDIT-HEAD.md](https://github.com/agent-trust-protocol/atp-core/blob/main/packages/cli/SPEC-AUDIT-HEAD.md) so that a witness can store and compare the same object.
 
+**Sending records to another system (experimental).** `atp audit crumbs` prints signed records, unchanged, so that something outside this machine can check them, and `atp audit crumbs send --to <address>` sends new ones to a system you run. Nothing is sent unless you run it. Records can hold tool names and reasons, so look at them first. See [SPEC-CRUMB-TRAIL.md](https://github.com/agent-trust-protocol/atp-core/blob/main/packages/cli/SPEC-CRUMB-TRAIL.md).
+
 A trail written by an earlier version keeps verifying. `audit verify` reports `end receipt: none` for it until its next entry, which is numbered from the count of the entries before it.
 
 ## ATP service mode (experimental, Linux)

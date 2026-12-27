@@ -1,0 +1,176 @@
+// Crumb trails: packing signed records, checking them elsewhere, and sending them to Studio.
+import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import test from 'node:test';
+import { receiverUrl, verifyCrumbs } from '../src/crumbs.mjs';
+
+const bin = fileURLToPath(new URL('../bin/atp.mjs', import.meta.url));
+const vectors = JSON.parse(readFileSync(new URL('./vectors/crumb-trail.v1.json', import.meta.url), 'utf8'));
+
+export function changed(trail, changes) {
+  const copy = structuredClone(trail);
+  for (const change of changes) {
+    const path = (change.set ?? change.remove).split('.');
+    const last = path.pop();
+    const at = path.reduce((value, key) => value[key], copy);
+    if (change.set) at[last] = structuredClone(change.value);
+    else if (Array.isArray(at)) at.splice(Number(last), 1);
+    else delete at[last];
+  }
+  return copy;
+}
+
+function sandbox() {
+  const home = mkdtempSync(join(tmpdir(), 'atp-crumbs-'));
+  const env = { ...process.env, ATP_HOME: home, NO_COLOR: '1' };
+  const run = (args, input) => spawnSync(process.execPath, [bin, ...args], { env, cwd: home, input, encoding: 'utf8' });
+  let n = 0;
+  const decide = (count = 1) => { for (let i = 0; i < count; i += 1) { n += 1; run(['guard', 'hook', 'claude-code'], JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: { n }, tool_use_id: `t${n}` })); } };
+  // Async, so a server in this process can answer it.
+  const runAsync = (args, extra = {}) => new Promise((resolve) => {
+    const child = spawn(process.execPath, [bin, ...args], { env: { ...env, ...extra }, cwd: home });
+    let out = '';
+    child.stdout.on('data', (d) => { out += d; });
+    child.stderr.on('data', (d) => { out += d; });
+    child.on('close', (status) => resolve({ status, out }));
+  });
+  return { home, run, runAsync, decide, trail: join(home, 'audit.jsonl'), cleanup: () => rmSync(home, { recursive: true, force: true }) };
+}
+
+for (const { name, ok, missing, changes } of vectors.cases) {
+  test(`CRUMB-01: ${ok ? 'accepts' : 'refuses'}: ${name}`, async () => {
+    const result = await verifyCrumbs(changed(vectors.trail, changes));
+    assert.equal(result.ok, ok, result.problems.join('; '));
+    if (ok) assert.equal(result.missing, missing);
+  });
+}
+
+test('CRUMB-02: values that are not a trail are refused, never thrown on', async () => {
+  for (const value of [null, 1, 'x', [], {}, { type: 'atp.crumb-trail.v1' }, { ...vectors.trail, records: [null] }, { ...vectors.trail, records: [] }, { ...vectors.trail, receipt: null }, { ...vectors.trail, receipt: {} }]) {
+    assert.equal((await verifyCrumbs(value)).ok, false);
+  }
+  assert.equal((await verifyCrumbs(vectors.trail, { expectDid: 'did:atp:someone-else' })).ok, false);
+});
+
+test('CRUMB-03: the crumb is the stored record, byte for byte in meaning, and its ID is the record hash', () => {
+  const s = sandbox();
+  try {
+    s.run(['identity', 'create']);
+    s.decide(3);
+    const packed = JSON.parse(s.run(['audit', 'crumbs', '--from', '2']).stdout);
+    const stored = readFileSync(s.trail, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    assert.deepEqual(packed.records, stored.slice(1));
+    assert.deepEqual([packed.from, packed.to, packed.receipt.count], [2, 3, 3]);
+    const file = join(s.home, 'out.json');
+    writeFileSync(file, JSON.stringify(packed));
+    const check = s.run(['audit', 'crumbs', 'verify', file, '--expect-did', packed.did]);
+    assert.equal(check.status, 0, check.stdout);
+    assert.match(check.stdout, /records 2 to 3 · unchanged/);
+    assert.notEqual(s.run(['audit', 'crumbs', '--from', '4']).status, 0);
+  } finally { s.cleanup(); }
+});
+
+test('CRUMB-04: a damaged, cut or unsigned trail is not packed', () => {
+  const s = sandbox();
+  try {
+    s.decide(1);
+    assert.notEqual(s.run(['audit', 'crumbs']).status, 0, 'no identity, so nothing is signed');
+  } finally { s.cleanup(); }
+  const t = sandbox();
+  try {
+    t.run(['identity', 'create']);
+    t.decide(3);
+    const whole = readFileSync(t.trail, 'utf8');
+    const lines = whole.trim().split('\n');
+    writeFileSync(t.trail, `${lines.slice(0, 2).join('\n')}\n`);
+    const cut = t.run(['audit', 'crumbs']);
+    assert.notEqual(cut.status, 0);
+    assert.match(cut.stdout + cut.stderr, /3 records but the trail ends at 2/);
+    writeFileSync(t.trail, whole.replace('"decision":"allow"', '"decision":"deny"'));
+    assert.match(t.run(['audit', 'crumbs']).stdout, /content does not match its hash/);
+  } finally { t.cleanup(); }
+});
+
+test('CRUMB-05: the token is never sent over plain HTTP to another machine, or to a dressed-up address', () => {
+  for (const bad of ['http://studio.example.com', 'http://localhost.example.com', 'ftp://localhost', 'https://a:b@studio.example.com', 'https://studio.example.com/?x=1', 'nonsense']) assert.throws(() => receiverUrl(bad));
+  assert.equal(receiverUrl('https://studio.example.com').href, 'https://studio.example.com/v1/runtime/crumbs');
+  assert.equal(receiverUrl('http://127.0.0.1:3000').href, 'http://127.0.0.1:3000/v1/runtime/crumbs');
+});
+
+async function receiver(handler, use) {
+  const server = createServer((req, res) => {
+    let body = '';
+    req.on('data', (d) => { body += d; });
+    req.on('end', () => handler(req, res, body));
+  });
+  await new Promise((r) => { server.listen(0, '127.0.0.1', r); });
+  try { return await use(`http://127.0.0.1:${server.address().port}`); } finally { server.close(); server.closeAllConnections(); }
+}
+
+test('CRUMB-06: send starts where the receiver says, sends everything new, and then only shows its newest record', async () => {
+  const s = sandbox();
+  try {
+    s.run(['identity', 'create']);
+    s.decide(3);
+    const { did } = JSON.parse(s.run(['audit', 'crumbs']).stdout);
+    let next = 2;
+    const got = [];
+    await receiver((req, res, body) => {
+      assert.equal(req.headers.authorization, 'Bearer secret');
+      if (req.method === 'POST') { const trail = JSON.parse(body); got.push(...trail.records.map((r) => r.seq)); next = Math.max(next, trail.to + 1); }
+      res.end(JSON.stringify({ did, nextSeq: next }));
+    }, async (to) => {
+      const first = await s.runAsync(['audit', 'crumbs', 'send', '--to', to], { ATP_STUDIO_TOKEN: 'secret' });
+      assert.equal(first.status, 0, first.out);
+      assert.deepEqual(got, [2, 3]);
+      const second = await s.runAsync(['audit', 'crumbs', 'send', '--to', to], { ATP_STUDIO_TOKEN: 'secret' });
+      assert.match(second.out, /already holds every record/);
+      assert.deepEqual(got, [2, 3, 3], 'the newest record is shown again so the receiver can compare');
+      assert.notEqual((await s.runAsync(['audit', 'crumbs', 'send', '--to', to], { ATP_STUDIO_TOKEN: '' })).status, 0);
+    });
+  } finally { s.cleanup(); }
+});
+
+test('CRUMB-07: send stops at a redirect, at the wrong identity, and at a receiver that does not move on', async () => {
+  const s = sandbox();
+  try {
+    s.run(['identity', 'create']);
+    s.decide(1);
+    const { did } = JSON.parse(s.run(['audit', 'crumbs']).stdout);
+    const send = (to) => s.runAsync(['audit', 'crumbs', 'send', '--to', to], { ATP_STUDIO_TOKEN: 'secret' });
+    let elsewhere = 0;
+    await receiver((_q, r) => { elsewhere += 1; r.end('{}'); }, (target) => receiver((_q, r) => { r.writeHead(307, { location: target }); r.end(); }, async (to) => {
+      assert.notEqual((await send(to)).status, 0);
+      assert.equal(elsewhere, 0, 'the redirect was not followed');
+    }));
+    await receiver((_q, r) => r.end(JSON.stringify({ did: 'did:atp:other', nextSeq: 1 })), async (to) => assert.match((await send(to)).out, /this token is for/));
+    await receiver((_q, r) => r.end(JSON.stringify({ did, nextSeq: 1 })), async (to) => assert.match((await send(to)).out, /did not confirm/));
+  } finally { s.cleanup(); }
+});
+
+test('CRUMB-08: a trail that was wiped and started again is shown to the receiver, not reported as up to date', async () => {
+  const s = sandbox();
+  try {
+    s.run(['identity', 'create']);
+    s.decide(3);
+    const { did } = JSON.parse(s.run(['audit', 'crumbs']).stdout);
+    rmSync(s.trail);
+    rmSync(join(s.home, 'audit.head.json'));
+    s.decide(1);
+    await receiver((req, res, body) => {
+      if (req.method === 'GET') return res.end(JSON.stringify({ did, nextSeq: 4 }));
+      assert.equal(JSON.parse(body).from, 1);
+      res.statusCode = 409;
+      return res.end(JSON.stringify({ detail: 'two different histories' }));
+    }, async (to) => {
+      const result = await s.runAsync(['audit', 'crumbs', 'send', '--to', to], { ATP_STUDIO_TOKEN: 'secret' });
+      assert.notEqual(result.status, 0);
+      assert.match(result.out, /two different histories/);
+    });
+  } finally { s.cleanup(); }
+});
