@@ -70,6 +70,12 @@ async function main(argv) {
 
   if (args[0] === 'watch') {
     const flags = args.slice(1);
+    // Experimental: a chat app starts this and speaks MCP over standard input and output.
+    if (!json && flags.length === 1 && flags[0] === '--chat') {
+      const [{ serveChat }, { VERSION }] = await Promise.all([import('../src/watch-chat.mjs'), import('../src/commands.mjs')]);
+      await serveChat({ version: VERSION });
+      return 0;
+    }
     const known = flags.every((flag) => flag === '--demo' || flag === '--no-open') && new Set(flags).size === flags.length;
     if (!json && known) {
       const { watchDemo, watchLive } = await import('../src/watch.mjs');
@@ -77,7 +83,7 @@ async function main(argv) {
       await (flags.includes('--demo') ? watchDemo({ open }) : watchLive({ open }));
       return 0;
     }
-    process.stderr.write('Usage: atp watch [--demo] [--no-open]\n');
+    process.stderr.write('Usage: atp watch [--demo] [--no-open] | atp watch --chat\n');
     return 2;
   }
 
