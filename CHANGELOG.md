@@ -11,6 +11,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   <address>` sends new records to a system you run. Nothing is sent unless you run it, and the guard
   never sends. The format and its limits are in `packages/cli/SPEC-CRUMB-TRAIL.md`, with shared
   pass and fail examples for other implementations.
+- **`atp studio connect`** lets an ATP Studio you run stop this machine's identity. Once connected, the
+  guard asks Studio before each action it would allow: stopped means every action is refused, and no
+  clear answer means only reading is allowed. It is off unless you run it, it can only tighten a
+  decision, and `atp studio disconnect` undoes it. `packages/cli/SPEC-STUDIO-STOP.md` says what it
+  does not do. Once connected, `atp audit crumbs send` needs no `--to`.
 
 ### Changed (@atpdeveloper/atp-cli 0.8.0)
 - **`atp watch` explains each decision in plain words.** The page says what happened, why, whether it is

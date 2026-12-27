@@ -8,6 +8,7 @@
 import { readFileSync } from 'node:fs';
 import { entryHash, readEntries, readHead, receiptProblems } from './audit.mjs';
 import { didNamesKeys, verifyIdentitySignature, verifyPqSignature } from './identity.mjs';
+import { callStudio, studioUrl } from './studio-link.mjs';
 
 export const CRUMB_TRAIL_TYPE = 'atp.crumb-trail.v1';
 /** Most records in one trail file: about 1.1 MB with two signatures each, 1.7 MB with three. */
@@ -93,37 +94,14 @@ export function readCrumbFile(file) {
   try { return JSON.parse(text); } catch { throw new Error(`${file} is not JSON`); }
 }
 
-/** HTTPS, or plain HTTP to this machine only: the token must not cross a network in the clear. */
-export function receiverUrl(value) {
-  let url;
-  try { url = new URL(value); } catch { throw new Error('--to needs the address of your ATP Studio, for example https://studio.example.com'); }
-  const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
-  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) throw new Error('--to must be an https:// address');
-  if (url.username || url.password || url.search || url.hash) throw new Error('--to must be a plain address, with no sign-in details, query or fragment');
-  return new URL('/v1/runtime/crumbs', url);
-}
-
-async function call(url, token, init, fetchImpl) {
-  let response;
-  try {
-    // Never follow a redirect: it could carry the token and the records to another host.
-    response = await fetchImpl(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(20_000), headers: { ...init.headers, authorization: `Bearer ${token}` } });
-  } catch (error) {
-    throw new Error(`could not reach ${url.origin} (${error.cause?.code ?? error.name})`);
-  }
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(`${url.origin} refused: ${typeof body.detail === 'string' ? body.detail.slice(0, 300) : `HTTP ${response.status}`}`);
-  return body;
-}
-
 /**
  * Send every record the receiver does not have yet; it says where to start. When there is nothing
  * new it is still shown our newest record, so a trail that was replaced here is noticed there.
  */
 export async function sendCrumbs({ to, token, fetchImpl = fetch }) {
-  const url = receiverUrl(to);
+  const url = studioUrl(to, '/v1/runtime/crumbs');
   if (!token) throw new Error('set ATP_STUDIO_TOKEN to the token Studio showed when you connected this machine');
-  const state = await call(url, token, { method: 'GET' }, fetchImpl);
+  const state = await callStudio(url, token, {}, { fetchImpl });
   const receipt = readHead();
   if (receipt?.did && state.did !== receipt.did) throw new Error(`this token is for ${state.did}, but this machine signs as ${receipt.did}`);
   if (!wholePosition(state.nextSeq)) throw new Error(`${url.origin} did not say which record it needs next`);
@@ -138,7 +116,7 @@ export async function sendCrumbs({ to, token, fetchImpl = fetch }) {
       // so it is always shown the newest record here to compare with what it holds.
       trail = await packCrumbs({ from: readHead().count, limit: 1 });
     }
-    const result = await call(url, token, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(trail) }, fetchImpl);
+    const result = await callStudio(url, token, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(trail) }, { fetchImpl });
     if (!fresh) return { origin: url.origin, sent: 0, last: next - 1 };
     // Progress is ours to check: a receiver that never moves on must not keep us here.
     if (result.nextSeq !== trail.to + 1) throw new Error(`${url.origin} did not confirm record ${trail.to}`);

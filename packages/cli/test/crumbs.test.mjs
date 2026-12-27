@@ -7,7 +7,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { receiverUrl, verifyCrumbs } from '../src/crumbs.mjs';
+import { verifyCrumbs } from '../src/crumbs.mjs';
+import { studioUrl } from '../src/studio-link.mjs';
 
 const bin = fileURLToPath(new URL('../bin/atp.mjs', import.meta.url));
 const vectors = JSON.parse(readFileSync(new URL('./vectors/crumb-trail.v1.json', import.meta.url), 'utf8'));
@@ -97,9 +98,9 @@ test('CRUMB-04: a damaged, cut or unsigned trail is not packed', () => {
 });
 
 test('CRUMB-05: the token is never sent over plain HTTP to another machine, or to a dressed-up address', () => {
-  for (const bad of ['http://studio.example.com', 'http://localhost.example.com', 'ftp://localhost', 'https://a:b@studio.example.com', 'https://studio.example.com/?x=1', 'nonsense']) assert.throws(() => receiverUrl(bad));
-  assert.equal(receiverUrl('https://studio.example.com').href, 'https://studio.example.com/v1/runtime/crumbs');
-  assert.equal(receiverUrl('http://127.0.0.1:3000').href, 'http://127.0.0.1:3000/v1/runtime/crumbs');
+  for (const bad of ['http://studio.example.com', 'http://localhost.example.com', 'ftp://localhost', 'https://a:b@studio.example.com', 'https://studio.example.com/?x=1', 'nonsense']) assert.throws(() => studioUrl(bad, '/'));
+  assert.equal(studioUrl('https://studio.example.com', '/v1/runtime/crumbs').href, 'https://studio.example.com/v1/runtime/crumbs');
+  assert.equal(studioUrl('http://127.0.0.1:3000', '/v1/runtime/crumbs').href, 'http://127.0.0.1:3000/v1/runtime/crumbs');
 });
 
 async function receiver(handler, use) {

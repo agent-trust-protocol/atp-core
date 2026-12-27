@@ -15,6 +15,7 @@ export const paths = {
   auditLock: () => join(atpHome(), 'audit.lock'),
   auditHead: () => join(atpHome(), 'audit.head.json'),
   history: () => join(atpHome(), 'history'),
+  studioLink: () => join(atpHome(), 'studio.json'),
   hermesConfig: () => join(atpHome(), 'hermes-hook.json'),
 };
 

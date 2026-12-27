@@ -54,7 +54,7 @@ ATP_STUDIO_TOKEN=… atp audit crumbs send --to https://studio.example.com
 
 `send` asks `GET /v1/runtime/crumbs` for `{ "did", "nextSeq" }`, then posts trails to the same address until the receiver has everything. When there is nothing new it still posts the newest record, so that a trail wiped and started again here is noticed there. The token travels as a bearer token, over HTTPS only (plain HTTP is allowed to this machine), and redirects are not followed.
 
-**Nothing is sent unless a person runs `send`.** The guard never sends anything and never waits for a receiver.
+**Nothing is sent unless a person runs `send`.** Sending records never makes the guard wait. A separate, opt-in connection lets a Studio stop this identity: see [SPEC-STUDIO-STOP.md](./SPEC-STUDIO-STOP.md).
 
 ## What this does not do
 

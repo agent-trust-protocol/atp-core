@@ -13,6 +13,7 @@ import { readServiceConfig } from './service/layout.mjs';
 import { decideHermes } from './guard-hermes.mjs';
 import { AgentRequestError, agentDecisionRecord, decideAgent, signAgentRequest, verifyAgentRequest } from './guard-agent.mjs';
 import { loadSettings, settingsLayers } from './settings.mjs';
+import { stopAgent, stopClaude, stopHermes } from './studio-link.mjs';
 
 function readStdin() {
   return readFileSync(0, 'utf8');
@@ -111,7 +112,7 @@ export async function runClaudeHook({ stdout = process.stdout, stderr = process.
   let settings;
   try {
     settings = loadSettings(typeof payload?.cwd === 'string' ? payload.cwd : process.cwd());
-    result = decideClaude(payload, settings);
+    result = await stopClaude(payload, decideClaude(payload, settings));
   } catch (error) {
     stderr.write(`ATP: ${error.message}; blocking\n`);
     return 2;
@@ -160,7 +161,7 @@ export async function runHermesHook({ stdout = process.stdout, stderr = process.
   }
   let result;
   try {
-    result = decideHermes(payload);
+    result = await stopHermes(decideHermes(payload));
   } catch (error) {
     stdout.write(`${JSON.stringify({ action: 'block', message: `ATP: hook configuration error: ${error.message}` })}\n`);
     return 2;
@@ -243,7 +244,7 @@ export async function runAgentHook({ stdout = process.stdout, stderr = process.s
     // The same check the service makes, so local mode never records a request a decider would refuse.
     const statement = await verifyAgentRequest(request);
     const settings = loadSettings(cwd);
-    result = decideAgent(statement, settings);
+    result = await stopAgent(decideAgent(statement, settings));
     // A decision that cannot be recorded is not given.
     await recordDecision(agentDecisionRecord(statement, result));
   } catch (error) {

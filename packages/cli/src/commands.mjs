@@ -7,12 +7,14 @@ import { readFileSync } from 'node:fs';
 import { BUILTIN_PROFILES, evaluateActionWithProfile } from 'atp-profiles';
 import { addMlDsa87Key, createIdentity, describeIdentity } from './identity.mjs';
 import { readEntries, readHead, verifyAudit } from './audit.mjs';
+import { connectStudio, disconnectStudio, readLink, stopState } from './studio-link.mjs';
 import { packCrumbs, readCrumbFile, sendCrumbs, verifyCrumbs } from './crumbs.mjs';
 import { loadSettings, setUserProfile } from './settings.mjs';
 import { claudeStatus, effectiveDecision, installClaude, uninstallClaude } from './guard-claude.mjs';
 import { hermesStatus, installHermes } from './guard-hermes.mjs';
 import { c, decisionBadge, kv } from './ui.mjs';
-import { paths } from './home.mjs';
+import { atpHome, paths } from './home.mjs';
+import { readServiceDeclaration, serviceLayout } from './service/layout.mjs';
 import { plainText } from './plain-text.mjs';
 
 export const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
@@ -44,7 +46,10 @@ export const COMMANDS = [
   ['audit verify --witness <file>', 'Also check the trail against a receipt you kept elsewhere, to catch records removed from the end'],
   ['audit crumbs [--from n] [--limit n]', 'EXPERIMENTAL: print signed records so another system can check them'],
   ['audit crumbs verify <file> [--expect-did <did>]', 'EXPERIMENTAL: check a file made by audit crumbs, on any machine'],
-  ['audit crumbs send --to <https address>', 'EXPERIMENTAL: send new records to your ATP Studio (token in ATP_STUDIO_TOKEN)'],
+  ['audit crumbs send [--to <https address>]', 'EXPERIMENTAL: send new records to your ATP Studio (token in ATP_STUDIO_TOKEN)'],
+  ['studio connect --to <https address>', 'EXPERIMENTAL: let your ATP Studio stop this identity (token in ATP_STUDIO_TOKEN)'],
+  ['studio status', 'EXPERIMENTAL: is this identity connected, and may it continue?'],
+  ['studio disconnect', 'EXPERIMENTAL: remove the connection; the guard decides alone again'],
   ['audit verify [--require-ml-dsa-87] [--expect-ml-dsa-87 <fingerprint>]', 'Also require an ML-DSA-87 signature on every record, optionally from one pinned key'],
   ['version', 'Show the CLI version'],
 ];
@@ -246,11 +251,46 @@ async function crumbs([action, file, ...extra], flags) {
   }
   if (action === 'send' && file === undefined) {
     only('to');
-    if (typeof flags.to !== 'string') throw new Error('audit crumbs send: --to needs the address of your ATP Studio');
-    const result = await sendCrumbs({ to: flags.to, token: process.env.ATP_STUDIO_TOKEN });
+    const link = flags.to === undefined ? readLink() : null;
+    if (link === null && typeof flags.to !== 'string') throw new Error('audit crumbs send: --to needs the address of your ATP Studio, or run studio connect first');
+    const result = await sendCrumbs(link ? { to: link.origin, token: link.token } : { to: flags.to, token: process.env.ATP_STUDIO_TOKEN });
     return ok(result.sent ? `${c.green('✓')} sent ${result.sent} record${result.sent === 1 ? '' : 's'} to ${result.origin} · it now holds up to record ${result.last}` : `${c.green('✓')} ${result.origin} already holds every record (up to ${result.last})`, result);
   }
-  return fail('usage: audit crumbs [--from n] [--limit n] · audit crumbs verify <file> [--expect-did <did>] · audit crumbs send --to <https address>');
+  return fail('usage: audit crumbs [--from n] [--limit n] · audit crumbs verify <file> [--expect-did <did>] · audit crumbs send [--to <https address>]');
+}
+
+/** A link saved outside the home that makes the decisions would look connected and stop nothing. */
+function requireDecidingHome() {
+  if (readServiceDeclaration() === null || atpHome() === serviceLayout().home) return;
+  throw new Error('ATP Shield decides for this machine, so the connection belongs to it. An administrator must run this as the atpd account with ATP_HOME=/var/lib/atp');
+}
+
+async function studio([action, ...extra], flags) {
+  for (const name of Object.keys(flags)) if (name !== 'json' && !(name === 'to' && action === 'connect')) throw new Error(`studio: unknown flag --${name}`);
+  if (extra.length) throw new Error(`studio: unexpected ${extra[0]}`);
+  if (action === 'connect') {
+    if (typeof flags.to !== 'string') throw new Error('studio connect: --to needs the address of your ATP Studio');
+    requireDecidingHome();
+    const result = await connectStudio({ to: flags.to, token: process.env.ATP_STUDIO_TOKEN, did: describeIdentity()?.did });
+    return ok(`${c.green('✓')} connected to ${result.origin} · before each action it would allow, the guard now asks there whether this identity was stopped\n${c.dim('If it cannot get an answer, only reading is allowed. Undo with: atp studio disconnect')}`, result);
+  }
+  if (action === 'status') {
+    requireDecidingHome();
+    const state = await stopState();
+    const words = {
+      unlinked: 'not connected · the guard decides alone',
+      running: `${c.green('●')} connected · this identity may continue`,
+      stopped: `${c.red('■')} stopped from ATP Studio · every action is refused`,
+      unknown: `${c.red('○')} connected, but there was no clear answer · only reading is allowed`,
+    };
+    return { ok: state === 'running' || state === 'unlinked', text: words[state], data: { state } };
+  }
+  if (action === 'disconnect') {
+    requireDecidingHome();
+    disconnectStudio();
+    return ok(`${c.green('✓')} not connected · the guard decides alone`, { state: 'unlinked' });
+  }
+  return fail('usage: studio connect --to <https address> · studio status · studio disconnect');
 }
 
 async function audit(positional, flags) {
@@ -353,6 +393,8 @@ export async function runCommand(tokens, { cwd = process.cwd() } = {}) {
         return await guard(positional, flags, cwd);
       case 'service':
         return await service(positional, flags);
+      case 'studio':
+        return await studio(positional, flags);
       case 'audit':
         return await audit(positional, flags);
       case 'init': {

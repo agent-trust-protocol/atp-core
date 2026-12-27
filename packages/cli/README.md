@@ -263,6 +263,8 @@ Sending receipts to an outside witness automatically is not built yet. The forma
 
 **Sending records to another system (experimental).** `atp audit crumbs` prints signed records, unchanged, so that something outside this machine can check them, and `atp audit crumbs send --to <address>` sends new ones to a system you run. Nothing is sent unless you run it. Records can hold tool names and reasons, so look at them first. See [SPEC-CRUMB-TRAIL.md](https://github.com/agent-trust-protocol/atp-core/blob/main/packages/cli/SPEC-CRUMB-TRAIL.md).
 
+**Letting an ATP Studio stop this machine (experimental).** `atp studio connect --to <address>` makes the guard ask your Studio, before each action it would allow, whether this identity was stopped there. Stopped: everything is refused. No clear answer: only reading is allowed. It is off unless you run it, and `atp studio disconnect` undoes it. See [SPEC-STUDIO-STOP.md](https://github.com/agent-trust-protocol/atp-core/blob/main/packages/cli/SPEC-STUDIO-STOP.md) for what it does not do.
+
 A trail written by an earlier version keeps verifying. `audit verify` reports `end receipt: none` for it until its next entry, which is numbered from the count of the entries before it.
 
 ## ATP service mode (experimental, Linux)

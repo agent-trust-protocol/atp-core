@@ -23,6 +23,7 @@ import { chmodSync, existsSync, lstatSync, realpathSync, unlinkSync } from 'node
 import { isAbsolute } from 'node:path';
 import { recordDecision } from '../audit.mjs';
 import { decideClaude } from '../guard-claude.mjs';
+import { stopAgent, stopClaude } from '../studio-link.mjs';
 import { atpHome, paths } from '../home.mjs';
 import { claudeDecisionRecord, claudeOutcomeRecord, OUTCOME_EVENTS } from '../hook.mjs';
 import { composeSettings, readLayer, SettingsError } from '../settings.mjs';
@@ -134,7 +135,7 @@ async function decide(params, serviceHome, requester) {
     { file: paths.settings(), value: readLayer(paths.settings()) },
     projectLayer(context.project),
   );
-  const result = decideClaude(payload, settings, pathContextFrom(context, serviceHome));
+  const result = await stopClaude(payload, decideClaude(payload, settings, pathContextFrom(context, serviceHome)));
   // The record is committed before the answer leaves: a decision the service
   // cannot record is not given.
   await recordDecision({ ...claudeDecisionRecord(payload, settings, result), custody: 'service', ...requester });
@@ -166,7 +167,7 @@ async function agentDecide(params, requester) {
     { file: paths.settings(), value: readLayer(paths.settings()) },
     projectLayer(params.context?.project),
   );
-  const result = decideAgent(statement, settings);
+  const result = await stopAgent(decideAgent(statement, settings));
   await recordDecision({ ...agentDecisionRecord(statement, result), custody: 'service', ...requester });
   return { exitCode: result.exitCode, decision: result.decision, reason: result.reason, profile: result.profile };
 }
