@@ -1,11 +1,14 @@
 # Mandate export verifier (experimental)
 
-Checks one ATP **mandate authority export** (`atp.mandate-authority-export.v1`) against an
-attestation key you pin yourself. It reads files only: no network call, no database, no access to
-the deployment that issued the bundle.
+Checks one ATP export against an attestation key you pin yourself. It reads files only: no network
+call, no database, no access to the deployment that issued the bundle. It handles two kinds:
 
-Experimental and unpublished. The format is described in [SPEC.md](./SPEC.md); it is an
-implementation format, not a W3C Community Group draft.
+| Export | Question it answers | Format |
+|---|---|---|
+| Mandate authority (`atp.mandate-authority-export.v1`) | Was this action properly authorized? | [SPEC.md](./SPEC.md) |
+| Audit evidence (`atp.audit-evidence-export.v1`) | Is this stretch of the audit log complete and unchanged? | [SPEC-AUDIT-EVIDENCE.md](./SPEC-AUDIT-EVIDENCE.md) |
+
+Experimental and unpublished. Both are implementation formats, not W3C Community Group drafts.
 
 ## Use
 
@@ -36,6 +39,22 @@ node dist/cli.js --bundle vectors/accept-ml-dsa-87.json --key vectors/pinned-att
   --max-status-age-ms 60000 --now 2026-12-10T12:00:00.000Z
 ```
 
+## Audit evidence
+
+The same command; the bundle's `type` selects the check.
+
+```
+node dist/cli.js --bundle vectors/audit-evidence/accept.json \
+  --key vectors/audit-evidence/pinned-attestation-key.json --tenant ten_evidence_fixture
+```
+
+`--tenant` rejects evidence from any other workspace; without it, compare the `tenantId` in the
+result yourself. Repeat `--key` to also accept batches signed by a retired key. On acceptance, read
+`laterEventsNotIncluded` (events that existed but are not in the bundle) and `anchorDrivers`
+(`local` means no outside witness).
+
+As a library: `verifyAuditEvidenceExport(bundle, { trustedAttestationKeys, expectedTenantId })`.
+
 ## As a library
 
 ```ts
@@ -50,8 +69,8 @@ const result = verifyMandateAuthorityExport(bundle, {
 
 ## Limits
 
-Read "What acceptance does and does not establish" in the spec before relying on a verdict. In
-short: the bundle proves authority, approval, completion and status as of a stated time. It does
+Read "What acceptance does and does not establish" in each spec before relying on a verdict. In
+short: a mandate bundle proves authority, approval, completion and status as of a stated time. It does
 not carry the action's content, and this version does not re-evaluate mandate constraints.
 
 ## Tests
