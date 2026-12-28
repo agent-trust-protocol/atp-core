@@ -12,9 +12,11 @@
   const CLAUDE = 'Claude Code';
 
   let data = null; let events = []; // newest first
+  // `chosen` is the decision a person picked, kept as the record itself: the list holds only the newest few,
+  // and a picked one that newer ones push off it must not turn into a different decision under the person's hand.
   let state = 'wait'; let misses = 0; let chosen = null; let filter = 'all'; let full = false; let canAsk = false; let stopped = false;
   const newest = () => events[0] ?? null;
-  const shown = () => events.find((ev) => ev.id === chosen) ?? newest();
+  const shown = () => chosen ?? newest();
   const nameOf = (ev) => W.nameOf(ev);
   const agentOf = (ev) => ev.agentName ?? 'Unnamed agent';
   const guardOff = () => data?.claudeChecked === false;
@@ -135,6 +137,7 @@
     $('dNext').textContent = x.next ?? ''; $('dNext').hidden = !x.next;
     $('dCmdBox').hidden = !x.command; $('dCmd').textContent = x.command ?? '';
     $('newest').hidden = ev === newest();
+    $('dGone').hidden = events.includes(ev);
     const lastClaude = events.find((e) => e.source === 'claude-code');
     const asked = lastClaude ? ` It last asked at ${clock(lastClaude.time)}.` : '';
     const rows = [
@@ -187,6 +190,8 @@
     if (!body || body.error || !Array.isArray(body.events) || !body.today) { if (++misses > 1 && state !== 'lost') { state = 'lost'; render(); } return; }
     const before = newest()?.id;
     misses = 0; state = 'live'; data = body; events = [...body.events].reverse();
+    // Take the fresh copy of a picked decision (it may now say how the action ended); keep the old one if the list has moved past it.
+    if (chosen) chosen = events.length ? events.find((ev) => ev.id === chosen.id) ?? chosen : null;
     const last = newest(); const isNew = Boolean(last) && last.id !== before;
     render(isNew);
     if (isNew && before) say(`${agentOf(last)}: ${nameOf(last)}. ${W.LABEL[W.kindOf(last)]}.`);
@@ -213,7 +218,7 @@
   $('app').addEventListener('click', (event) => {
     const b = event.target.closest('button'); if (!b) return;
     if (b.dataset.filter) { filter = b.dataset.filter; render(); }
-    else if (b.dataset.id) { chosen = b.dataset.id; render(); say(`Showing ${nameOf(shown())}.`); }
+    else if (b.dataset.id) { chosen = events.find((ev) => ev.id === b.dataset.id) ?? null; render(); say(`Showing ${nameOf(shown())}.`); }
     else if (b.hasAttribute('data-copy')) copy(b);
   });
   $('open').addEventListener('click', () => openPanel(true));

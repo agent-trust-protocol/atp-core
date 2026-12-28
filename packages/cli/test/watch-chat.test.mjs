@@ -278,6 +278,31 @@ test('the full view lists decisions, says who is not checked, and filters', asyn
   assert.equal(page.$('panel').hidden, true, 'leaving full screen in the app closes the full view');
 });
 
+test('a picked decision stays when newer ones push it off the list, and says so', async (t) => {
+  const records = Array.from({ length: 50 }, (_, i) => decision(i + 1, { name: `act ${i + 1}` }));
+  const trail = home(t, records);
+  const { ask } = await server();
+  const page = await cardOf(t, ask);
+  await page.$('open').click(); await settle();
+  assert.equal(page.list().length, 50);
+  await page.list()[49].click();
+  assert.equal(page.$('dAction').textContent, '“act 1”');
+  assert.equal(page.$('dGone').hidden, true);
+  trail.write([...records, decision(51, { name: 'act 51' })]);
+  await page.poll();
+  assert.equal(page.list().length, 50);
+  assert.ok(!page.list().some((b) => b.dataset.id === id(1).slice(0, 16)), 'the list has moved on');
+  assert.equal(page.$('dAction').textContent, '“act 1”', 'the details did not switch to another decision');
+  assert.equal(page.$('dGone').hidden, false);
+  assert.match(page.$('dGone').textContent, /no longer in the list below/);
+  await page.$('panelAsk').click(); await settle();
+  assert.match(page.sent.find((m) => m.method === 'ui/message').params.content[0].text, /^Explain ATP decision 0{15}1:/);
+  await page.$('open').click(); await settle();
+  await page.$('newest').click();
+  assert.equal(page.$('dAction').textContent, '“act 51”');
+  assert.equal(page.$('dGone').hidden, true);
+});
+
 test('a record that empties while the full view is open goes back to the empty card', async (t) => {
   const trail = home(t, [decision(1, { name: 'one' })]);
   const { ask } = await server();
