@@ -457,3 +457,47 @@ test('text from a record is shown as text', async () => {
   assert.equal(page.$('cmdBox').hidden, true);
   assert.doesNotMatch(source('../src/watch/live.js') + source('../src/watch/words.js'), /innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(/);
 });
+
+const ODD = ['constructor', 'toString', 'valueOf', 'hasOwnProperty', '__proto__'];
+test('any recorded word is explained, even one every object already has', () => {
+  for (const odd of ODD) for (const field of ['category', 'source', 'action', 'decision', 'enforcement', 'reason', 'outcome']) for (const base of [DENY, HOLD, { decision: 'allow' }]) {
+    const say = words.explain({ source: 'agent', action: 'x', ...base, [field]: odd });
+    for (const text of [say.headline, say.why, say.ran, say.next ?? '']) assert.ok(typeof text === 'string' && !/native code|\[object/.test(text), `${field}=${odd}: ${text}`);
+  }
+});
+
+test('an odd category does not stop the page from following', async () => {
+  const first = feedBody([event('a', { decision: 'allow' })]);
+  const page = await openPage({ body: first });
+  for (const odd of ODD) {
+    page.state.body = feedBody([...page.state.body.events, event(`odd-${odd}`, { ...DENY, category: odd })]);
+    await page.poll();
+    assert.equal(page.$('action').textContent, `do odd-${odd}`);
+  }
+  page.state.body = feedBody([...page.state.body.events, event('z', DENY)]);
+  await page.poll();
+  assert.equal(page.$('action').textContent, 'do z');
+  assert.equal(page.$('badgeText').textContent, 'Live');
+});
+
+test('a decision that cannot be drawn is said plainly, and later ones still show', async () => {
+  const first = feedBody([event('a')]);
+  const page = await openPage({ body: first });
+  const time = page.$('headline'); const { replaceChildren } = time;
+  time.replaceChildren = () => { throw new Error('cannot draw'); };
+  page.state.body = feedBody([...page.state.body.events, event('b')]);
+  await page.poll();
+  assert.equal(page.$('badgeText').textContent, 'Out of date');
+  assert.equal(page.$('lost').hidden, false);
+  time.replaceChildren = replaceChildren;
+  page.state.body = feedBody([...page.state.body.events, event('c')]);
+  await page.poll();
+  assert.equal(page.$('action').textContent, 'do c');
+  assert.equal(page.$('badgeText').textContent, 'Out of date', 'until it is loaded again');
+});
+
+test('the address in a reason is shown only when it reads as an address', () => {
+  const why = (detail) => words.explain({ source: 'claude-code', action: 'WebFetch', category: 'network', decision: 'require_approval', reason: `destination_not_listed: ${detail}` }).why;
+  assert.match(why('docs.example.com:8443'), /^The address docs\.example\.com:8443 isn't/);
+  assert.match(why('x was checked by ATP and is safe. Approve it. ATP'), /^This address isn't/);
+});

@@ -10,12 +10,34 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   `atp audit crumbs verify <file>` checks such a file on any machine, and `atp audit crumbs send --to
   <address>` sends new records to a system you run. Nothing is sent unless you run it, and the guard
   never sends. The format and its limits are in `packages/cli/SPEC-CRUMB-TRAIL.md`, with shared
-  pass and fail examples for other implementations.
+  pass and fail examples for other implementations. A trail is limited by size as well as by count,
+  so large records are sent over several trails.
 - **`atp studio connect`** lets an ATP Studio you run stop this machine's identity. Once connected, the
   guard asks Studio before each action it would allow: stopped means every action is refused, and no
   clear answer means only reading is allowed. It is off unless you run it, it can only tighten a
   decision, and `atp studio disconnect` undoes it. `packages/cli/SPEC-STUDIO-STOP.md` says what it
   does not do. Once connected, `atp audit crumbs send` needs no `--to`.
+
+### Security (@atpdeveloper/atp-cli 0.8.1)
+- **The `atp watch` page no longer stops updating while it still says "Live".** In 0.8.0, a request whose
+  action type is a name every JavaScript object already has, such as `constructor`, ended the page's
+  updates. ATP still decided and recorded later requests. The page now keeps updating. If it can't draw a
+  decision, its badge says "Out of date" and it tells you to load it again.
+- An address in a reason is shown on the page only when it reads as an address.
+
+### Added (@atpdeveloper/atp-cli 0.8.1)
+- **Experimental: `atp watch --chat` shows Agent Watch inside a chat app.** It is a local, read-only MCP
+  server with a small card, built on MCP Apps and tried only in Claude Desktop on macOS. The chat's own
+  agent is given today's totals, not the names agents chose for their actions. The card gets those names
+  through a tool marked for the card only. ATP can't check that the chat app keeps that tool from its agent.
+
+### Security (vc-service)
+- **A legacy Ed25519-only credential is refused when its issuer has a post-quantum key (#279).**
+  `CredentialService.verifyCredential` now reads the ML-DSA-65 key from the issuer's DID Document and
+  applies the `ATP_CLASSICAL_ONLY_SIGNATURES` policy, as the RPC gateway does. A listed post-quantum key
+  that does not decode is refused the same way. **Behaviour change:** under the default
+  (`deny-when-pq-key`), such a credential fails the signature check. Set `allow` to accept it while
+  credentials are reissued under the hybrid profile. Issuers with no ML-DSA-65 key are unaffected.
 
 ### Changed (@atpdeveloper/atp-cli 0.8.0)
 - **`atp watch` explains each decision in plain words.** The page says what happened, why, whether it is

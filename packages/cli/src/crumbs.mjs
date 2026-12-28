@@ -11,8 +11,15 @@ import { didNamesKeys, verifyIdentitySignature, verifyPqSignature } from './iden
 import { callStudio, studioUrl } from './studio-link.mjs';
 
 export const CRUMB_TRAIL_TYPE = 'atp.crumb-trail.v1';
-/** Most records in one trail file: about 1.1 MB with two signatures each, 1.7 MB with three. */
+/** Most records in one trail file. */
 export const MAX_CRUMBS = 100;
+/**
+ * Most bytes of records in one trail file, as JSON. A count alone is not a size: a record may hold
+ * 8,192 characters of text that take six bytes each once escaped, so 100 records can pass 5 MB. A
+ * trail always holds at least one record; the largest single record ATP writes is far below this.
+ * A receiver should accept a body of at least 2,500,000 bytes, which leaves room for the receipt.
+ */
+export const MAX_TRAIL_BYTES = 2_000_000;
 const GENESIS = 'genesis';
 const HASH = /^[0-9a-f]{64}$/;
 const SIG_ALGS = new Set(['Ed25519+ML-DSA-65', 'Ed25519+ML-DSA-65+ML-DSA-87']);
@@ -36,7 +43,14 @@ export async function packCrumbs({ from = 1, limit = MAX_CRUMBS } = {}) {
   const start = all.findIndex((e) => e.seq === from);
   if (from > receipt.count) return null; // nothing new
   if (start === -1) throw new Error(`there is no record ${from} (records written before atp-cli 0.7.0 have no position and cannot be packed)`);
-  const records = all.slice(start, start + limit).filter((e) => !(e.seq > receipt.count));
+  const records = [];
+  let bytes = 0;
+  for (const record of all.slice(start, start + limit)) {
+    if (record.seq > receipt.count) break;
+    bytes += Buffer.byteLength(JSON.stringify(record)) + 1;
+    if (records.length && bytes > MAX_TRAIL_BYTES) break; // left for the next trail
+    records.push(record);
+  }
   const trail = { type: CRUMB_TRAIL_TYPE, did: receipt.did, from, to: records.at(-1).seq, records, receipt };
   const result = await verifyCrumbs(trail);
   if (!result.ok) throw new Error(`these records do not pass their own check, so they were not packed:\n  ${result.problems.join('\n  ')}\nrun: atp audit verify`);

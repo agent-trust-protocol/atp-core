@@ -23,6 +23,7 @@ export const COMMANDS = [
   ['help', 'Show commands'],
   ['watch [--no-open]', 'Follow guard decisions live in your browser (this account\'s audit trail, or ATP Shield\'s)'],
   ['watch --demo [--no-open]', 'Replay a simulated agent policy decision in your browser'],
+  ['watch --chat', 'EXPERIMENTAL: started by a chat app such as Claude Desktop to show Agent Watch as a read-only card'],
   ['doctor', 'Check local versions and settings; show guard verification gaps'],
   ['status', 'Profile, identity, guards and audit at a glance'],
   ['init [name]', 'Create a starter agent project (runs create-atp-agent)'],

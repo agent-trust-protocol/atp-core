@@ -146,6 +146,7 @@ let trail = null; let most = 0; // most: the largest record seen since the page 
 let custody = null; let partial = false; // partial: today may hold more than ATP Shield sent
 let check = null; let checkFailed = null; let checking = false;
 let covered = new Set(); // the decisions already here when the last check began
+let broken = false; // a decision could not be drawn, so this page may be behind until it is loaded again
 let lost = false; let lastGood = null; let first = true;
 
 /** What is known about a record's signature. Carrying one is not the same as having it checked. */
@@ -293,14 +294,17 @@ function showCounts(today) {
 }
 function showContact(problem) {
   document.documentElement.classList.toggle('lost', lost);
-  $('badge').dataset.state = lost ? 'lost' : 'live';
-  $('badgeText').textContent = lost ? 'Lost contact' : 'Live';
+  $('badge').dataset.state = lost || broken ? 'lost' : 'live';
+  $('badgeText').textContent = lost ? 'Lost contact' : broken ? 'Out of date' : 'Live';
   floorTitle(seen.get(selected));
-  $('lost').hidden = !lost && !problem;
+  $('lost').hidden = !lost && !problem && !broken;
   $('todayTitle').textContent = `Today${partial ? ', latest decisions only' : ''}${lost && lastGood ? `, as of ${clock(lastGood)}` : ''}`;
   if (lost) {
     $('lostTitle').textContent = `Lost contact with atp watch${lastGood ? ` at ${clock(lastGood)}` : ''}.`;
     $('lostText').textContent = "This page may be out of date. That doesn't turn any checks off. Look at the terminal window where you ran atp watch. If it stopped, run it again and use the new page it opens.";
+  } else if (broken) {
+    $('lostTitle').textContent = "This page couldn't show a decision.";
+    $('lostText').textContent = 'What you see here may be out of date. Load the page again. To list every decision in the terminal, run atp audit.';
   } else if (problem) {
     $('lostTitle').textContent = "ATP Watch can't read the record right now.";
     $('lostText').textContent = String(problem);
@@ -440,5 +444,6 @@ narrow.addEventListener('change', () => { run += 1; layFloor(); const ev = seen.
 
 motionClass(); layFloor();
 showDecision(null); rest(null); showList(); showHealth(); showContact();
-const follow = async () => { await poll(); setTimeout(follow, 1500); };
+// One decision that can't be drawn must not end the updates, or leave the page saying Live.
+const follow = async () => { try { await poll(); } catch { broken = true; showContact(); } setTimeout(follow, 1500); };
 follow();

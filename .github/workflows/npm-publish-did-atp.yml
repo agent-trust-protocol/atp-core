@@ -49,7 +49,7 @@ jobs:
           fi
       - name: Install package toolchain from lockfile
         working-directory: packages/did-atp
-        run: npm ci --include=dev
+        run: npm ci --include=dev --ignore-scripts
       - name: Run known-answer tests and build
         working-directory: packages/did-atp
         run: npm test

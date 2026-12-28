@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ATP Agent Watch</title>
+<style>/*CSS*/</style>
+</head>
+<body>
+<svg class="defs" aria-hidden="true" focusable="false">
+  <symbol id="i-allow" viewBox="0 0 20 20"><circle class="shape" cx="10" cy="10" r="9"/><path class="mark" d="M5.8 10.4 8.7 13.3 14.4 7.2"/></symbol>
+  <symbol id="i-hold" viewBox="0 0 20 20"><rect class="shape" x="1.5" y="1.5" width="17" height="17" rx="4"/><path class="mark" d="M7.4 6v8M12.6 6v8"/></symbol>
+  <symbol id="i-deny" viewBox="0 0 20 20"><path class="shape" d="M6.3 1h7.4L19 6.3v7.4L13.7 19H6.3L1 13.7V6.3Z"/><path class="mark" d="M6.8 6.8l6.4 6.4M13.2 6.8l-6.4 6.4"/></symbol>
+</svg>
+<main id="app">
+  <p class="w-pad problem" id="stuck" role="status" hidden>This card couldn't show a decision, so it may be out of date. To list every decision, run <code>atp audit</code> in Terminal.</p>
+  <article class="card" id="card" aria-labelledby="cardTitle">
+    <header class="w-head"><img id="mark" src="MARK_SRC" alt="" width="24" height="22"><h2 id="cardTitle">Agent Watch</h2><span class="live" data-live data-state="wait">Connecting</span></header>
+    <p class="w-pad" id="noData" role="status" hidden>This card can't read ATP's record. Run <code>atp doctor</code> in Terminal to see why.</p>
+    <p class="w-pad problem" data-missing role="status" hidden></p>
+    <div id="cardBody" hidden>
+      <div class="floor" id="cardFloor" aria-hidden="true"></div>
+      <div class="w-pad">
+        <p class="verdict" id="cVerdict"></p>
+        <p class="act" id="cAction"></p>
+        <p class="fine" id="cWho"></p>
+        <p id="cLine"></p>
+        <p id="cWhere"></p>
+        <p class="problem" id="cProblem" hidden></p>
+        <ul class="counts" id="cCounts" aria-label="Today"></ul>
+      </div>
+    </div>
+    <div class="w-pad" id="cardEmpty" hidden>
+      <p class="act">No agent has asked ATP yet</p>
+      <p>That doesn't mean your agents are protected. ATP only knows about actions it's asked to check.</p>
+      <p>Using Claude Code? Run this in Terminal to turn the check on:</p>
+      <div class="cmd"><code>atp guard install claude-code</code><button data-copy>Copy</button></div>
+    </div>
+    <div class="w-pad acts" id="cardActs" hidden><button class="main" id="open">Open full view</button><button id="cardAsk" data-ask hidden>Ask about this</button></div>
+    <p class="w-pad fine foot" id="cardFoot" hidden>This card can't approve or run anything. ATP sends the names only to this card. Your chat app has to keep them from its agent.</p>
+  </article>
+
+  <section class="panel" id="panel" aria-labelledby="panelTitle" hidden>
+    <header class="w-head"><img src="MARK_SRC" alt="" width="28" height="26"><h2 id="panelTitle" tabindex="-1">Agent Watch</h2><span class="live" data-live data-state="wait">Connecting</span><button id="close">Back to chat</button></header>
+    <p class="w-pad problem" data-missing role="status" hidden></p>
+    <div class="floor tall" id="panelFloor" aria-hidden="true"></div>
+    <div class="w-pad" id="detail">
+      <p class="verdict" id="dVerdict"></p>
+      <h3 class="act" id="dAction"></h3>
+      <p class="fine" id="dWho"></p>
+      <p class="fine" id="dGone" role="status" hidden>Newer decisions have come in since you picked this one, so it is no longer in the list below.</p>
+      <p><strong id="dHead"></strong> <span id="dWhy"></span></p>
+      <dl><dt>Did it run?</dt><dd id="dRan"></dd></dl>
+      <p id="dNext"></p>
+      <div class="cmd" id="dCmdBox"><code id="dCmd"></code><button data-copy>Copy</button></div>
+      <div class="acts"><button id="panelAsk" data-ask hidden>Ask about this</button><button id="newest" hidden>Back to the newest</button></div>
+    </div>
+    <div class="w-pad">
+      <h3>Who ATP checks</h3>
+      <ul class="who" id="whoList"></ul>
+    </div>
+    <div class="w-pad proof" id="proof">
+      <h3>Check this outside the chat</h3>
+      <p>The chat app draws this screen, so it can't be proof. Open Terminal and compare:</p>
+      <p class="code" id="match"></p>
+      <div class="cmd"><code>atp audit head</code><button data-copy>Copy</button></div>
+      <p class="fine">A match shows only that both read the same end receipt. It doesn't check the decisions. To do that, run <code>atp audit verify</code>. To see them drawn by ATP itself, run <code>atp watch</code>.</p>
+    </div>
+    <div class="w-pad">
+      <div class="list-head"><h3>Decisions</h3><div class="chips" role="group" aria-label="Show decisions" id="chips"><button data-filter="all" aria-pressed="true">All</button><button data-filter="allow" aria-pressed="false">Allowed</button><button data-filter="hold" aria-pressed="false">Needs approval</button><button data-filter="deny" aria-pressed="false">Denied</button></div></div>
+      <ul class="list" id="list"></ul>
+      <p class="fine" id="listNote"></p>
+    </div>
+  </section>
+  <p class="sr" id="announce" aria-live="polite"></p>
+</main>
+<script>/*WORDS*/</script>
+<script>/*BOUNDARY*/</script>
+<script>/*CARD*/</script>
+</body>
+</html>

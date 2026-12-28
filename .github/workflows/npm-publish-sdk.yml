@@ -50,10 +50,10 @@ jobs:
             exit 1
           fi
       - name: Install repository dependencies
-        run: npm ci --include=dev
+        run: npm ci --include=dev --ignore-scripts
       - name: Install SDK dependencies
         working-directory: packages/sdk
-        run: npm ci --include=dev
+        run: npm ci --include=dev --ignore-scripts
       - name: Test and build SDK
         working-directory: packages/sdk
         run: |

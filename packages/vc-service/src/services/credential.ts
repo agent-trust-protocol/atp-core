@@ -1,7 +1,7 @@
 import { VerifiableCredential, CredentialIssuanceRequest, CredentialVerificationRequest, VerificationResult, CredentialSchema, Proof } from '../models/credential.js';
 import { CryptoUtils } from '../utils/crypto.js';
 import { jcsCanonicalize } from '../utils/jcs.js';
-import { verifySignatureCompat } from '@atp/shared';
+import { verifySignatureCompat, resolveClassicalOnlyPolicy } from '@atp/shared';
 import { StorageService } from './storage.js';
 import { randomUUID } from 'crypto';
 
@@ -19,6 +19,48 @@ export const HYBRID_ONLY_ERROR =
 
 export function requiresHybridProfile(types: unknown): boolean {
   return Array.isArray(types) && types.some((t) => HYBRID_ONLY_CREDENTIAL_TYPES.includes(t as string));
+}
+
+const ML_DSA_65_PUBLIC_KEY_BYTES = 1952;
+
+/** The issuer keys read from one DID Document. */
+interface IssuerKeys {
+  ed25519PublicKeyHex: string;
+  /** Set when the document lists an ML-DSA-65 key that decodes. */
+  mlDsa65PublicKeyHex?: string;
+  /** True when the document lists a post-quantum key, whether or not it decodes. */
+  pqKeyDeclared: boolean;
+}
+
+interface ResolvedVerificationMethod {
+  id?: string;
+  type?: string;
+  publicKeyMultibase?: string;
+  publicKeyHex?: string;
+  publicKeyJwk?: { kty?: unknown; alg?: unknown; pub?: unknown };
+}
+
+/**
+ * Find the issuer's ML-DSA-65 key among its verification methods. The
+ * identity service publishes it as a JsonWebKey with kty AKP (RFC 9964).
+ * The older `DilithiumVerificationKey2023` encoding counts as declared but is
+ * not decoded here.
+ */
+function readMlDsa65Key(methods: ResolvedVerificationMethod[]): { declared: boolean; hex?: string } {
+  let declared = false;
+  for (const method of methods) {
+    const jwk = method?.publicKeyJwk;
+    if (jwk && jwk.alg === 'ML-DSA-65') {
+      declared = true;
+      if (jwk.kty === 'AKP' && typeof jwk.pub === 'string' && /^[A-Za-z0-9_-]+$/.test(jwk.pub)) {
+        const bytes = Buffer.from(jwk.pub, 'base64url');
+        if (bytes.length === ML_DSA_65_PUBLIC_KEY_BYTES) return { declared, hex: bytes.toString('hex') };
+      }
+    } else if (method?.type === 'DilithiumVerificationKey2023') {
+      declared = true;
+    }
+  }
+  return { declared };
 }
 
 export class CredentialService {
@@ -149,17 +191,27 @@ export class CredentialService {
     const canonicalized = this.canonicalizeCredential(credentialWithoutProof);
     
     const issuer = typeof credential.issuer === 'string' ? credential.issuer : credential.issuer.id;
-    const publicKey = await this.getPublicKeyForDID(issuer);
+    const keys = await this.getIssuerKeys(issuer);
     
-    if (!publicKey) {
+    if (!keys) {
+      return false;
+    }
+
+    // The issuer lists a post-quantum key we could not read. The compat
+    // verifier would not see it and would accept an Ed25519 signature, so
+    // apply the classical-only policy here: refuse unless it is `allow`.
+    if (keys.pqKeyDeclared && !keys.mlDsa65PublicKeyHex && resolveClassicalOnlyPolicy() !== 'allow') {
       return false;
     }
 
     // Backward-compatible verification: legacy Ed25519Signature2020 proofs
-    // still verify, and v2 post-quantum (ML-DSA-65) proofs verify once issuers
-    // rotate to hybrid keys, without changing this call site.
+    // still verify for issuers with no ML-DSA-65 key. Passing the issuer's
+    // ML-DSA-65 key lets the classical-only policy (ATP_CLASSICAL_ONLY_SIGNATURES,
+    // default deny-when-pq-key) refuse an Ed25519-only proof from an issuer
+    // that has moved to post-quantum keys.
     const result = await verifySignatureCompat(canonicalized, proof.proofValue, {
-      ed25519PublicKeyHex: publicKey,
+      ed25519PublicKeyHex: keys.ed25519PublicKeyHex,
+      mlDsa65PublicKeyHex: keys.mlDsa65PublicKeyHex,
     });
     return result.valid;
   }
@@ -240,12 +292,14 @@ export class CredentialService {
   }
 
   /**
-   * Look up the issuer's public key via the Identity Service. Returns null
+   * Look up the issuer's keys via the Identity Service: the Ed25519 key that
+   * legacy proofs verify against, and the ML-DSA-65 key if one is listed, so
+   * the caller can refuse a classical-only proof for that issuer. Returns null
    * if the service is unreachable, the DID cannot be resolved, or no
    * verification method is available — in which case `verifySignature`
    * must fail closed (it already does at the call site).
    */
-  private async getPublicKeyForDID(did: string): Promise<string | null> {
+  private async getIssuerKeys(did: string): Promise<IssuerKeys | null> {
     const identityUrl = process.env.ATP_IDENTITY_URL;
     const serviceToken = process.env.ATP_SERVICE_TOKEN;
     if (!identityUrl || !serviceToken) {
@@ -269,11 +323,7 @@ export class CredentialService {
       const body = await response.json() as {
         didDocument?: {
           id?: string;
-          verificationMethod?: Array<{
-            id?: string;
-            publicKeyMultibase?: string;
-            publicKeyHex?: string;
-          }>;
+          verificationMethod?: ResolvedVerificationMethod[];
         };
       };
 
@@ -282,9 +332,14 @@ export class CredentialService {
       // its own keys).
       if (!body.didDocument || body.didDocument.id !== did) return null;
 
-      const method = body.didDocument.verificationMethod?.[0];
+      const methods = body.didDocument.verificationMethod;
+      const method = Array.isArray(methods) ? methods[0] : undefined;
       if (!method) return null;
-      return method.publicKeyHex ?? method.publicKeyMultibase ?? null;
+      const ed25519PublicKeyHex = method.publicKeyHex ?? method.publicKeyMultibase;
+      if (!ed25519PublicKeyHex) return null;
+
+      const pq = readMlDsa65Key(methods as ResolvedVerificationMethod[]);
+      return { ed25519PublicKeyHex, mlDsa65PublicKeyHex: pq.hex, pqKeyDeclared: pq.declared };
     } catch (err) {
       console.warn(`[vc-service] public key lookup failed for ${did}:`, (err as Error).message);
       return null;

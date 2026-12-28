@@ -151,9 +151,15 @@ class SafeEvaluator {
           const objPath = token.slice(0, dotIdx);
           const method = token.slice(dotIdx + 1);
           const obj = getPath(this.ctx, objPath);
-          const SAFE_METHODS = ['includes', 'startsWith', 'endsWith'];
-          if (SAFE_METHODS.includes(method) && (Array.isArray(obj) || typeof obj === 'string')) {
+          // Each method means what it says. All three previously evaluated as `includes`, so
+          // `resource.startsWith("public/")` matched "private/public/x".
+          if (method === 'includes' && (Array.isArray(obj) || typeof obj === 'string')) {
             return (obj as string[]).includes(arg as string);
+          }
+          // Prefix and suffix tests are defined for strings only; anything else does not match.
+          if (typeof obj === 'string' && typeof arg === 'string') {
+            if (method === 'startsWith') return obj.startsWith(arg);
+            if (method === 'endsWith') return obj.endsWith(arg);
           }
         }
         return null;
