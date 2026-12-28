@@ -1,0 +1,85 @@
+:root{color-scheme:light dark;
+--ink:light-dark(#17181b,#f2f2f3);--muted:light-dark(#575a61,#b1b4bb);--line:light-dark(#d9dbe0,#3b3d43);--soft:light-dark(#f0f1f3,#27292e);--field:light-dark(#fff,#202226);
+/* ATP's colors: the same as the Agent Watch page. */
+--blue:light-dark(#1259b0,#8fc0ff);--fill:light-dark(#1259b0,#a9caff);--onfill:light-dark(#fff,#07142c);
+--teal:light-dark(#0a735c,#5fe0c0);--warn:light-dark(#875000,#ffb24d);--deny:light-dark(#b1330f,#ff8c70);--markink:light-dark(#fff,#06121f);
+--floor-in:light-dark(#cfe1fd,#1a3673);--floor-out:light-dark(#eaf2ff,#0a1430);--gridline:light-dark(#a8c0e6,#2f4d88);--route:light-dark(#9fb8e0,#3a5592);
+--shield:light-dark(#fff,#0f2147);--shield-edge:light-dark(#3a72bd,#5a92dd);--plate:light-dark(#0e1c38,#e2ecff)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--field);color:var(--ink);font:16px/1.5 system-ui,sans-serif;overflow-x:clip}
+.defs{position:absolute;width:0;height:0}
+.sr{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+h2,h3,p,ul,dl,dd{margin:0}h2{font-size:1.0625rem;line-height:1.3}h3{font-size:1rem}
+ul{padding:0;list-style:none}
+code{font:.9375rem/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+.fine{font-size:.875rem;color:var(--muted)}
+button{font:inherit;color:inherit;min-height:44px;border:1px solid var(--line);border-radius:9px;background:var(--field);padding:8px 14px;cursor:pointer}
+button:hover{background:var(--soft)}
+button.main{background:var(--fill);border-color:transparent;color:var(--onfill);font-weight:600}button.main:hover{filter:brightness(1.1)}
+button[aria-pressed=true]{background:var(--ink);color:var(--field);border-color:transparent}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+
+/* Agent Watch. The chat app draws the card's own border. */
+.card{background:var(--field);overflow:hidden}
+.w-head{display:flex;align-items:center;gap:9px;padding:11px 16px}
+.w-head img{display:block;flex:none;width:26px;height:auto}.w-head h2,.w-head button{flex:none}
+.live{display:flex;align-items:center;gap:7px;margin-inline-end:auto;font-size:.875rem;color:var(--muted)}
+.live::before{content:'';flex:none;width:9px;height:9px;border-radius:50%;background:var(--teal)}
+.live[data-state=wait]::before{background:var(--muted)}
+.live[data-state=lost]{color:var(--warn);font-weight:600}.live[data-state=lost]::before{background:none;border:2px solid var(--warn)}
+.w-pad{padding:14px 16px}
+.w-pad>p+p{margin-top:5px}
+.verdict{display:flex;align-items:center;gap:8px;font-weight:700;color:var(--v)}
+.act{font-size:1.3rem;font-weight:650;line-height:1.25;letter-spacing:-.015em;overflow-wrap:anywhere}
+.act.long{font-size:1rem;font-weight:500;letter-spacing:0}
+.ico{width:1.25em;height:1.25em;flex:none}
+.shape{fill:currentColor}.mark{fill:none;stroke:var(--markink);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+[data-verdict=allow]{--v:var(--teal)}[data-verdict=hold]{--v:var(--warn)}[data-verdict=deny]{--v:var(--deny)}
+.counts{display:flex;flex-wrap:wrap;gap:4px 20px;margin-top:13px;padding-top:12px;border-top:1px solid var(--line)}
+.counts li{flex:none;display:flex;align-items:center;gap:6px}.counts .ico{color:var(--v)}.counts b{flex:none;font-variant-numeric:tabular-nums}
+.problem{padding:9px 12px;border-radius:9px;border:1px solid var(--deny);color:var(--deny);font-weight:600}
+.acts{display:flex;flex-wrap:wrap;gap:8px}.card .acts{padding-top:0;padding-bottom:12px}
+#detail .acts{margin-top:14px}
+.foot{padding-top:0}
+.cmd{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;padding:5px 5px 5px 13px;border-radius:10px;background:var(--soft)}
+.cmd button{flex:none}.cmd code{flex:1}
+.lost .floor{filter:grayscale(1);opacity:.55}
+
+.panel{background:var(--field)}
+.panel .w-pad+.w-pad{border-top:1px solid var(--line)}
+.panel dl{display:flex;flex-wrap:wrap;gap:0 8px;margin:10px 0}.panel dt{font-weight:650}
+.who{display:grid;gap:8px;margin-top:8px}.who li{display:grid;grid-template-columns:20px minmax(0,1fr);gap:9px}.who .ico{color:var(--v);margin-top:2px}
+.open{width:18px;height:18px;margin-top:3px;border:2px dashed var(--muted);border-radius:6px}
+.proof p{margin-top:5px}.proof .code{font:650 1.15rem/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.proof .fine{margin-top:10px}.fine code{font-size:.8125rem}
+.list-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}.chips button{padding:6px 11px}
+.list button{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:2px 10px;align-items:center;width:100%;padding:9px 10px;text-align:start;border:0;border-radius:9px;background:none}
+.list button:hover{background:var(--soft)}.list button[aria-current=true]{background:light-dark(#dce9fd,#1f3a69)}
+.list .ico{color:var(--v)}.list b{font-weight:600;overflow-wrap:anywhere}.list .fine{grid-column:2/-1;color:inherit;opacity:.85}
+#listNote{margin-top:8px}
+
+/* The command floor, drawn at its real size so its words stay readable */
+.floor{position:relative;height:226px;overflow:hidden;isolation:isolate;background:radial-gradient(ellipse at 50% 56%,var(--floor-in),var(--floor-out) 78%)}
+.floor.tall{height:310px}
+.floor::before{content:'';position:absolute;z-index:-1;inset:10% -10% -40%;transform:perspective(400px) rotateX(45deg);background-image:linear-gradient(var(--gridline) 1px,transparent 1px),linear-gradient(90deg,var(--gridline) 1px,transparent 1px);background-size:34px 34px;mask-image:radial-gradient(ellipse,#000 22%,transparent 72%)}
+.floor svg{display:block;width:100%;height:100%}
+.floor text{font-size:13px;font-weight:600;fill:var(--plate);dominant-baseline:central}
+.floor .dim{opacity:.62}
+.route{fill:none;stroke:var(--route);stroke-width:3;stroke-linecap:round}
+.route.on{stroke:var(--v,var(--blue));stroke-width:4}
+.shield{fill:var(--shield);stroke:var(--shield-edge);stroke-width:4}
+[data-verdict=hold] .shield{stroke:var(--v);stroke-dasharray:9 6}[data-verdict=allow] .shield,[data-verdict=deny] .shield{stroke:var(--v)}
+.bot-body{fill:#dfeaff;stroke:#4a80d2;stroke-width:1.5}.visor{fill:#092449}.eye{fill:#7bdfff}
+.desk{fill:#2b539f;stroke:#76acf3;stroke-width:1.5}.slat{fill:none;stroke:#76acf3;stroke-width:2.5;stroke-linecap:round}
+.packet{fill:light-dark(#fff,#e9f6ff);stroke:var(--v,var(--blue));stroke-width:4}
+.floor .ico{color:var(--v)}
+.fence{stroke:var(--plate);stroke-width:1.5;stroke-dasharray:3 6;opacity:.55}
+.ghost{fill:none;stroke:var(--plate);stroke-width:1.5;stroke-dasharray:4 3}.ghost-eye{fill:var(--plate)}
+@media(max-width:560px){.panel .w-head{flex-wrap:wrap}}
+
+/* A name an agent wrote: it wraps, stays in its own direction, and stacked marks can't cover the lines around it. */
+.act, #cWho, #dWho, .list b, .list .fine { overflow-wrap: anywhere; unicode-bidi: isolate; }
+.act { overflow: clip; overflow-clip-margin: 2px; }

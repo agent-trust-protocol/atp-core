@@ -44,7 +44,7 @@ jobs:
             echo "Version already published"
             exit 1
           fi
-      - run: npm ci --include=dev
+      - run: npm ci --include=dev --ignore-scripts
         working-directory: packages/atp-profiles
       - run: npm test
         working-directory: packages/atp-profiles

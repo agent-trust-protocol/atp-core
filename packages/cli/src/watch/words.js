@@ -6,13 +6,14 @@
 self.AtpWords = (() => {
   const kindOf = (ev) => (ev.decision === 'allow' ? 'allow' : ev.decision === 'require_approval' ? 'hold' : 'deny');
   const LABEL = { allow: 'Allowed', hold: 'Needs approval', deny: 'Denied' };
-  const HOST = { agent: 'your agent', 'claude-code': 'Claude Code', hermes: 'Hermes' };
+  // No prototype: a recorded value is looked up in these, and it can be any word, such as 'constructor'.
+  const HOST = { __proto__: null, agent: 'your agent', 'claude-code': 'Claude Code', hermes: 'Hermes' };
   const TOOLS = {
     Read: 'Read a file', Glob: 'Look for files', Grep: 'Search in files', NotebookRead: 'Read a notebook', LS: 'List a folder',
     Write: 'Write a file', Edit: 'Edit a file', MultiEdit: 'Edit a file', NotebookEdit: 'Edit a notebook',
     Bash: 'Run a shell command', PowerShell: 'Run a shell command', WebFetch: 'Open a web page', WebSearch: 'Search the web', SendMessage: 'Send a message',
   };
-  const THINGS = { shell: 'shell commands', filesystem: 'file actions', network: 'network requests', credentials: 'actions that use credentials', messaging: 'messages' };
+  const THINGS = { __proto__: null, shell: 'shell commands', filesystem: 'file actions', network: 'network requests', credentials: 'actions that use credentials', messaging: 'messages' };
   const things = (ev) => (ev.category === 'filesystem' && ev.source === 'claude-code' && !/Edit|Write/.test(ev.action) ? 'reading files' : THINGS[ev.category] ?? 'this kind of action');
   const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
   const nameOf = (ev) => (ev.source !== 'agent' && ev.category === 'session' ? "Change Claude Code's own session" : ev.source !== 'agent' && Object.hasOwn(TOOLS, ev.action) ? TOOLS[ev.action] : ev.action);
@@ -63,7 +64,7 @@ self.AtpWords = (() => {
       case 'protected_path_agent_identity': return "This would touch an agent's identity file, which holds its secret keys.";
       case 'protected_path_claude_settings':
       case 'protected_path_atp_settings': return 'This would change the settings that control these checks.';
-      case 'destination_not_listed': return `${detail ? `The address ${detail}` : 'This address'} isn't on your allowed list, so it needs your OK.`;
+      case 'destination_not_listed': return `${/^[\w.:[\]-]{1,253}$/.test(detail ?? '') ? `The address ${detail}` : 'This address'} isn't on your allowed list, so it needs your OK.`;
       case 'destination_unknown':
       case 'destination_missing':
       case 'destination_unclear': return "ATP couldn't tell where this would connect, so it needs your OK.";

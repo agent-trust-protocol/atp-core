@@ -338,6 +338,25 @@ Apache-2.0. Part of [ATP Core](https://github.com/agent-trust-protocol/atp-core)
 
 The page only reads. It can't approve, run or change anything, and it lists only actions that asked ATP. It fetches `events.json` every 1.5 seconds, and `older.json` and `check.json` when you ask, all from the same local address. Nothing is sent anywhere else, and requests that come from another site's page are refused. It follows your system's light or dark setting.
 
+### In a chat app (experimental)
+
+`atp watch --chat` lets a chat app show Agent Watch as a card in the conversation, using the MCP Apps standard. It is an experiment, built for Claude Desktop first. The chat app starts it; you don't run it yourself. In Claude Desktop, open **Settings > Developer > Edit Config**, add this under `mcpServers` with full paths, and restart the app:
+
+```json
+"atp-agent-watch": {
+  "command": "/full/path/to/node",
+  "args": ["/full/path/to/atp.mjs", "watch", "--chat"]
+}
+```
+
+Then ask "Show me Agent Watch".
+
+- **It only reads.** It can't approve, run or change anything, and it opens no network connection.
+- **The chat's agent gets today's totals, not names.** An agent chooses its own action names, so a name could carry instructions. The card gets the names through a separate tool, given only to an app that says it draws cards. The standard tells the app to keep that tool from its agent; ATP can't check that it does.
+- **Ask about this** sends the chat the decision, its record ID and ATP's own words, never the action's name.
+- **The screen isn't proof.** The chat app draws it. A record number and code that match `atp audit head` show only that both read the same end receipt. Run `atp audit verify` to check the decisions.
+- **The chat's own agent isn't checked by ATP.**
+
 ### Demo
 
 Run `atp watch --demo` from a build containing Agent Watch. It opens a local browser view with a built-in simulation. Use `--no-open` to print the URL without launching a browser.

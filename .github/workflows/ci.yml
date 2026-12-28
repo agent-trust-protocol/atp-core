@@ -125,3 +125,53 @@ jobs:
           name: coverage
           path: coverage/
           retention-days: 7
+
+  # did-atp and atp-profiles declare engines.node >=18.0.0. Every other Node 18
+  # job in this repository is a negative probe for packages that require Node 20,
+  # so this job is the positive check that keeps the two >=18 claims true.
+  node18-engine-claims:
+    name: Node 18 engine claims (did-atp, atp-profiles)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '18'
+
+      - name: Both packages still declare Node 18 support
+        run: |
+          test "$(node -p "process.versions.node.split('.')[0]")" = "18"
+          for package in did-atp atp-profiles; do
+            test "$(node -p "require('./packages/$package/package.json').engines.node")" = ">=18.0.0"
+          done
+
+      - name: Build and test on Node 18
+        run: |
+          for package in did-atp atp-profiles; do
+            npm ci --include=dev --prefix "packages/$package"
+            npm test --prefix "packages/$package"
+          done
+
+      - name: Packed tarballs install and import on Node 18
+        run: |
+          for package in did-atp atp-profiles; do
+            (cd "packages/$package" && npm pack --pack-destination "$RUNNER_TEMP")
+          done
+          mkdir "$RUNNER_TEMP/node18-consumer"
+          cd "$RUNNER_TEMP/node18-consumer"
+          npm init -y
+          npm install --engine-strict "$RUNNER_TEMP"/atpdeveloper-did-atp-*.tgz "$RUNNER_TEMP"/atp-profiles-*.tgz
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import { buildAtpV2Did, parseAtpV2PathDid, verifyAtpV2KeyBindings } from '@atpdeveloper/did-atp';
+          import { BUILTIN_PROFILES, evaluateActionWithProfile } from 'atp-profiles';
+          const ed = new Uint8Array(32), pq = new Uint8Array(1952);
+          const did = buildAtpV2Did('example.com', ['agent'], ed, pq);
+          assert.deepEqual(parseAtpV2PathDid(did).path, ['agent']);
+          assert.equal(verifyAtpV2KeyBindings(did, ed, pq), true);
+          assert.ok(Object.keys(BUILTIN_PROFILES).length > 0);
+          assert.equal(typeof evaluateActionWithProfile, 'function');
+          JS
