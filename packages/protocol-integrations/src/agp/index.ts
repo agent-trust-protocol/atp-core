@@ -1,6 +1,7 @@
 /**
  * Cisco Agent Gateway Protocol (AGP) Integration
- * Provides quantum-safe security wrapper for Cisco's AGP framework
+ * Wraps AGP messages with ATP identity and signature checks.
+ * It does not encrypt payloads: the wrapper refuses a configuration that asks for encryption.
  */
 
 export { AGPAdapter } from './adapter';
