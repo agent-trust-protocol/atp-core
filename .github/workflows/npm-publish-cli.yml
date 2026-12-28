@@ -52,7 +52,7 @@ jobs:
           fi
       - name: Install CLI dependencies
         working-directory: packages/create-atp-agent
-        run: npm ci --include=dev
+        run: npm ci --include=dev --ignore-scripts
       - name: Test and build CLI
         working-directory: packages/create-atp-agent
         run: npm test
@@ -62,7 +62,7 @@ jobs:
           cd "$tmpdir"
           node "$GITHUB_WORKSPACE/packages/create-atp-agent/dist/index.js" test-agent --no-dashboard --skip-install
           cd test-agent
-          npm install
+          npm install --ignore-scripts
           node -e "const assert=require('node:assert/strict'); const version=require('./node_modules/atp-sdk/package.json').version; assert.equal(version.split('.')[0], '6'); console.log('Generated project SDK:', version)"
           npm start | tee starter-output.log
           grep -q 'Standalone: true' starter-output.log
