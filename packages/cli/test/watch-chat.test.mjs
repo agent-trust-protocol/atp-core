@@ -278,6 +278,22 @@ test('the full view lists decisions, says who is not checked, and filters', asyn
   assert.equal(page.$('panel').hidden, true, 'leaving full screen in the app closes the full view');
 });
 
+test('a record that empties while the full view is open goes back to the empty card', async (t) => {
+  const trail = home(t, [decision(1, { name: 'one' })]);
+  const { ask } = await server();
+  const page = await cardOf(t, ask);
+  await page.$('open').click(); await settle();
+  assert.equal(page.$('dAction').textContent, '“one”');
+  trail.write([]);
+  await page.poll();
+  assert.equal(live(page), 'Live');
+  assert.deepEqual([page.$('panel').hidden, page.$('card').hidden, page.$('cardEmpty').hidden, page.$('cardBody').hidden], [true, false, false, true], 'no old decision is left on screen');
+  trail.write([decision(2, { name: 'two' })]);
+  await page.poll();
+  assert.deepEqual([page.$('panel').hidden, page.$('card').hidden], [false, true], 'the full view comes back with the record');
+  assert.equal(page.$('dAction').textContent, '“two”');
+});
+
 test('no record, lost contact and recovery each say so', async (t) => {
   const trail = home(t, []);
   const { ask } = await server();

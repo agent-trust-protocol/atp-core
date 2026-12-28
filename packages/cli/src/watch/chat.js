@@ -112,7 +112,8 @@
     for (const s of document.querySelectorAll('[data-live]')) { s.dataset.state = state; s.textContent = { wait: 'Connecting', live: 'Live', lost: 'Lost contact' }[state]; }
     $('noData').hidden = Boolean(data) || !lost;
     $('cardBody').hidden = !last; $('cardActs').hidden = !last; $('cardFoot').hidden = !last; $('cardEmpty').hidden = Boolean(last) || !data;
-    $('card').hidden = full; $('panel').hidden = !full;
+    const open = full && Boolean(last); // with no decision, the full view has nothing true to show: the card says so instead
+    $('card').hidden = open; $('panel').hidden = !open;
     for (const b of document.querySelectorAll('[data-ask]')) b.hidden = !canAsk;
     if (!last) return;
     if (full) { renderPanel(shown()); drawFloor('panelFloor', shown(), animate); return; }
