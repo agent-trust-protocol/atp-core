@@ -27,6 +27,13 @@ self.AtpWords = (() => {
     return (inside ? inside[1] : raw).split(';')[0].trim();
   }
 
+  /** The two refusals that come from a link to ATP Studio (experimental), whichever guard recorded them. */
+  function whyStop(raw) {
+    if (/stopped from ATP Studio/.test(raw)) return 'Someone stopped this machine from ATP Studio. ATP refuses every action until someone there lets it continue.';
+    if (/ATP Studio did not confirm/.test(raw)) return "ATP couldn't reach ATP Studio to check whether this machine has been stopped. Until it can, only reading is allowed.";
+    return null;
+  }
+
   function whyHermes(raw) {
     if (/requires approval/.test(raw)) return /escalation is disabled/.test(raw) ? "This needed your OK, but Hermes isn't set up to ask you. So ATP said no." : "Your policy needs a person's OK for this.";
     if (/not mapped to an ATP action/.test(raw)) return 'ATP has no rule for this Hermes tool, so the answer is no.';
@@ -39,6 +46,8 @@ self.AtpWords = (() => {
 
   /** Why, in plain words; null when this page has no words for the code. */
   function whyOf(ev) {
+    const stop = whyStop(ev.reason ?? '');
+    if (stop) return stop;
     if (ev.source === 'hermes' && ev.reason) return whyHermes(ev.reason);
     if (/unrecognized hook event$/.test(ev.reason ?? '')) return "ATP couldn't read this request, so the answer is no.";
     const code = codeOf(ev) ?? '';
@@ -102,7 +111,9 @@ self.AtpWords = (() => {
       command = `atp profile check ${ev.category}`;
     } else if (kind === 'deny') {
       const code = codeOf(ev) ?? '';
-      if (code.startsWith('approval_unavailable')) next = 'To be asked next time, switch Claude Code to a mode that asks you, like Manual or Plan.';
+      if (/stopped from ATP Studio/.test(ev.reason ?? '')) next = "Ask whoever runs your ATP Studio to let this machine continue. Changing your policy won't help.";
+      else if (/ATP Studio did not confirm/.test(ev.reason ?? '')) { next = 'Check that this machine can reach ATP Studio, then try again. This shows what ATP knows about the link:'; command = 'atp studio status'; }
+      else if (code.startsWith('approval_unavailable')) next = 'To be asked next time, switch Claude Code to a mode that asks you, like Manual or Plan.';
       else if (code.startsWith('protected_path')) next = "There's nothing to allow here. If you didn't expect this, look at what the agent was working on.";
       else {
         next = "If your agent needs this, change its task or your policy. If you didn't expect it, look at what the agent was working on.";

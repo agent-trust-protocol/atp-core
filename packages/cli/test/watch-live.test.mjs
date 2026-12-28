@@ -173,6 +173,21 @@ test('every reason a guard can record has plain words', () => {
   }
 });
 
+test('a stop from ATP Studio, and no answer from it, are said in plain words', async () => {
+  const { STOPPED_REASON, UNKNOWN_REASON } = await import('../src/studio-link.mjs');
+  for (const source of ['claude-code', 'agent', 'hermes']) {
+    const stopped = words.explain({ source, action: 'Bash', category: 'shell', decision: 'deny', enforcement: 'blocked', reason: STOPPED_REASON });
+    assert.ok(stopped.known, source);
+    assert.match(stopped.why, /stopped this machine from ATP Studio/);
+    assert.match(stopped.next, /let this machine continue/);
+    assert.equal(stopped.command, null, 'a policy command would not help');
+    const unknown = words.explain({ source, action: 'Bash', category: 'shell', decision: 'deny', enforcement: 'blocked', reason: UNKNOWN_REASON });
+    assert.ok(unknown.known, source);
+    assert.match(unknown.why, /couldn't reach ATP Studio/);
+    assert.equal(unknown.command, 'atp studio status');
+  }
+});
+
 test('what the guards decide is explained by what really happened to it', () => {
   const settings = { profile: 'safe-default', state: 'executing', tools: {}, destinations: {}, project: null };
   const agent = (actionType, state) => { const r = decideAgent({ actionType, state }, settings); return words.explain({ source: 'agent', action: 'x', category: actionType, decision: r.decision, enforcement: r.decision === 'allow' ? 'allowed' : 'blocked', reason: r.reason }); };
