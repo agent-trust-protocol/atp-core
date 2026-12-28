@@ -45,13 +45,33 @@ function recordHead() {
   return head && Number.isSafeInteger(head.count) && /^[0-9a-f]{16,128}$/i.test(head.head ?? '') ? { count: head.count, hash: head.head } : null;
 }
 
-/** Whether ATP's check is on in this account's Claude Code settings: true, false, or null when they can't be read. */
-function claudeChecked() {
+/**
+ * What the Claude Code settings this server can see say about ATP's check:
+ *   'all'   a hook that every tool call reaches
+ *   'some'  a hook that only some tools reach, such as one whose matcher is Bash
+ *   'none'  no hook, or hooks turned off
+ *   null    the settings can't be read
+ * It sees this account's own settings and the machine's managed ones. It can't see a project's settings,
+ * because the chat app starts this server outside any project, so 'none' is not a claim about every project.
+ */
+export function claudeChecked() {
   try {
-    const status = claudeStatus('user', process.cwd());
-    return status.installed && !status.disableAllHooks;
+    const user = claudeStatus('user', process.cwd());
+    // Managed settings this account can't read are ones Claude Code can't read under it either.
+    let managed = null;
+    try { managed = claudeStatus('managed', process.cwd()); } catch { /* left out */ }
+    if (managed?.disableAllHooks) return 'none';
+    // disableAllHooks in the user's settings turns off every hook but the managed ones.
+    const hooks = [...(managed ? [managed] : []), ...(user.disableAllHooks ? [] : [user])].flatMap((status) => status.events.PreToolUse);
+    return hooks.some((entry) => entry.matchesAll) ? 'all' : hooks.length ? 'some' : 'none';
   } catch { return null; }
 }
+
+/** What the chat's agent is told about Claude Code. Fixed words: nothing from the settings crosses. */
+const CLAUDE_GAP = {
+  none: "ATP's check is not in the user's own Claude Code settings. Unless a project's settings add it, Claude Code's actions are missing here.",
+  some: "ATP's check in the user's Claude Code settings covers only some tools, so Claude Code's other actions are missing here.",
+};
 
 const totals = (body) => ({
   allowed: body.today?.allow ?? 0, needsApproval: body.today?.require_approval ?? 0, denied: body.today?.deny ?? 0,
@@ -84,7 +104,7 @@ export function chatServer({ version = '0', feed = liveFeed(), head = recordHead
       const today = totals(body);
       const lines = [
         `ATP today${today.partial ? ' (at least)' : ''}: ${today.allowed} allowed, ${today.needsApproval} needed approval, ${today.denied} denied.`,
-        ...(checked() === false ? ["Claude Code's ATP check is off in the user's settings, so its actions are missing here."] : []),
+        ...(Object.hasOwn(CLAUDE_GAP, checked() ?? '') ? [CLAUDE_GAP[checked()]] : []),
         "This covers only actions that asked ATP. This chat's own agent is not checked by ATP.",
         'Details are for the user, not for you: they can see them on the card if this app shows one, or by running `atp watch` in Terminal.',
       ];

@@ -19,7 +19,13 @@
   const shown = () => chosen ?? newest();
   const nameOf = (ev) => W.nameOf(ev);
   const agentOf = (ev) => ev.agentName ?? 'Unnamed agent';
-  const guardOff = () => data?.claudeChecked === false;
+  // What the server could see of Claude Code's own settings: 'all', 'some', 'none', or null when unreadable. A project's settings are out of its sight.
+  const guardOff = () => data?.claudeChecked === 'none';
+  const guardPart = () => data?.claudeChecked === 'some';
+  const GUARD_WORDS = {
+    none: "ATP's check isn't in your own Claude Code settings. Unless a project's settings add it, Claude Code can act without asking ATP. To add it, run: atp guard install claude-code",
+    some: "ATP's check in your Claude Code settings covers only some tools, so Claude Code can use the others without asking ATP. To cover every tool, run: atp guard install claude-code",
+  };
   const say = (text) => { $('announce').textContent = text; };
   function clock(time) {
     const at = new Date(time);
@@ -59,7 +65,7 @@
     let path = null;
     agents.forEach((name, i) => {
       const off = name === CLAUDE && guardOff();
-      const words = short(off ? 'Claude Code: check off' : name, room);
+      const words = short(off ? 'Claude Code: check not set' : name, room);
       const y = gy + (i - (agents.length - 1) / 2) * step; const asking = name === agentOf(ev); const from = 48 + words.length * 7.4;
       const d = `M${from} ${y} C${(from + gx) / 2} ${y} ${(from + gx) / 2} ${gy} ${gx - 40} ${gy}`;
       if (!off || asking) lines.append(sv('path', { class: 'route', d }));
@@ -124,8 +130,8 @@
     $('cWhere').textContent = whereOf(last); $('cWhere').hidden = !whereOf(last);
     const n = { allow: data.today.allowed, hold: data.today.needsApproval, deny: data.today.denied };
     $('cCounts').replaceChildren(...KINDS.map((k) => el('li', { 'data-verdict': k }, icon(k), el('b', {}, `${n[k]}${data.today.partial ? '+' : ''}`), COUNT_WORDS[k])), el('li', { class: 'fine' }, 'today'));
-    $('cProblem').hidden = !(guardOff() || lost);
-    $('cProblem').textContent = lost ? "Newer decisions won't show until contact is back. Your agents may still be asking." : "Claude Code's check is off in your settings, so it can act without asking ATP. To turn it on, run: atp guard install claude-code";
+    $('cProblem').hidden = !(guardOff() || guardPart() || lost);
+    $('cProblem').textContent = lost ? "Newer decisions won't show until contact is back. Your agents may still be asking." : GUARD_WORDS[guardOff() ? 'none' : 'some'];
     drawFloor('cardFloor', last, animate);
   }
   function renderPanel(ev) {
@@ -141,7 +147,9 @@
     const lastClaude = events.find((e) => e.source === 'claude-code');
     const asked = lastClaude ? ` It last asked at ${clock(lastClaude.time)}.` : '';
     const rows = [
-      guardOff() ? ['deny', CLAUDE, "Its check is off in your settings, so it isn't asking ATP."] : data.claudeChecked ? ['allow', CLAUDE, `Its check is on.${asked}`] : ['none', CLAUDE, `ATP couldn't read its settings.${asked}`],
+      guardOff() ? ['deny', CLAUDE, "Its check isn't in your own settings. Unless a project's settings add it, it isn't asking ATP."]
+        : guardPart() ? ['hold', CLAUDE, `Its check covers only some tools. It can use the others without asking ATP.${asked}`]
+          : data.claudeChecked === 'all' ? ['allow', CLAUDE, `Its check is on in your settings, for every tool.${asked}`] : ['none', CLAUDE, `ATP couldn't read its settings.${asked}`],
       ['none', 'Your own agents', "Checked only where their code asks. ATP can't see the rest."],
       ['none', "This chat's agent", "Not checked. ATP can't see or stop what it does."],
     ];

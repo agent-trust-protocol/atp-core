@@ -9,7 +9,7 @@ import { Readable } from 'node:stream';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
-import { CARD_URI, cardPage, chatServer, serveChat } from '../src/watch-chat.mjs';
+import { CARD_URI, cardPage, chatServer, claudeChecked, serveChat } from '../src/watch-chat.mjs';
 import { liveFeed } from '../src/watch.mjs';
 import { pageFrom } from './helpers/mini-dom.mjs';
 
@@ -31,7 +31,7 @@ function home(t, records) {
   return { dir, write };
 }
 async function server(init = UI, options = {}) {
-  const handle = chatServer({ feed: liveFeed({ serviceConfig: () => null }), checked: () => true, ...options });
+  const handle = chatServer({ feed: liveFeed({ serviceConfig: () => null }), checked: () => 'all', ...options });
   const ask = async (method, params) => handle({ jsonrpc: '2.0', id: 1, method, params });
   const hello = await ask('initialize', init);
   return { handle, ask, hello };
@@ -53,6 +53,36 @@ test("an error reaches the chat's agent without its details", async () => {
   assert.equal(result.isError, true);
   assert.ok(!JSON.stringify(result).includes('someone'));
   assert.deepEqual((await ask('tools/call', { name: 'agent_watch_card' })).result.structuredContent, { error: true });
+});
+
+test("Claude Code's check is read from the settings this server can see, and no further", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'atp-chat-claude-'));
+  const before = { CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR, ATP_CLAUDE_MANAGED_SETTINGS: process.env.ATP_CLAUDE_MANAGED_SETTINGS };
+  Object.assign(process.env, { CLAUDE_CONFIG_DIR: dir, ATP_CLAUDE_MANAGED_SETTINGS: join(dir, 'managed.json') });
+  t.after(() => { for (const [name, value] of Object.entries(before)) { if (value === undefined) delete process.env[name]; else process.env[name] = value; } rmSync(dir, { recursive: true, force: true }); });
+  const hook = (matcher) => ({ hooks: { PreToolUse: [{ matcher, hooks: [{ type: 'command', command: '"node" "atp.mjs" guard hook claude-code' }] }] } });
+  const user = (settings) => writeFileSync(join(dir, 'settings.json'), typeof settings === 'string' ? settings : JSON.stringify(settings));
+  assert.equal(claudeChecked(), 'none', 'no settings at all');
+  user(hook('*'));
+  assert.equal(claudeChecked(), 'all');
+  user(hook('Bash'));
+  assert.equal(claudeChecked(), 'some', 'a hook that only shell commands reach is not the whole check');
+  user({ ...hook('*'), disableAllHooks: true });
+  assert.equal(claudeChecked(), 'none');
+  writeFileSync(join(dir, 'managed.json'), JSON.stringify(hook('*')));
+  assert.equal(claudeChecked(), 'all', "a managed hook stays on when the user's hooks are off");
+  rmSync(join(dir, 'managed.json'));
+  user('{oops');
+  assert.equal(claudeChecked(), null);
+});
+
+test("the chat's agent is told only what the user's own settings show about Claude Code", async (t) => {
+  home(t, [decision(1)]);
+  const said = async (state) => (await (await server(UI, { checked: () => state })).ask('tools/call', { name: 'agent_watch' })).result.content[0].text;
+  assert.ok(!/Claude Code/.test(await said('all')));
+  assert.ok(!/Claude Code/.test(await said(null)));
+  assert.match(await said('none'), /not in the user's own Claude Code settings\. Unless a project's settings add it, Claude Code's actions are missing here\./);
+  assert.match(await said('some'), /covers only some tools, so Claude Code's other actions are missing here\./);
 });
 
 test('names are neither listed nor given to an app that draws no cards', async (t) => {
@@ -256,14 +286,14 @@ test('a decision Hermes asks about is answered in Hermes, and one nobody asks ab
 
 test('the full view lists decisions, says who is not checked, and filters', async (t) => {
   home(t, [decision(1, { decision: 'allow', name: 'one' }), decision(2, { name: 'two' })]);
-  const { ask } = await server(UI, { checked: () => false });
+  const { ask } = await server(UI, { checked: () => 'none' });
   const page = await cardOf(t, ask);
   assert.equal(page.$('panel').hidden, true);
-  assert.match(page.$('cProblem').textContent, /check is off/);
+  assert.match(page.$('cProblem').textContent, /isn't in your own Claude Code settings\. Unless a project's settings add it/);
   await page.$('open').click(); await settle();
   assert.deepEqual([page.$('panel').hidden, page.$('card').hidden], [false, true]);
   assert.equal(page.sent.find((m) => m.method === 'ui/request-display-mode').params.mode, 'fullscreen');
-  assert.match(page.$('whoList').textContent, /Claude Code Its check is off.*This chat's agent Not checked/);
+  assert.match(page.$('whoList').textContent, /Claude Code Its check isn't in your own settings\. Unless a project's settings add it.*This chat's agent Not checked/);
   assert.equal(page.$('match').textContent, `Record 2, code ${id(2).slice(0, 16)}…`);
   assert.equal(page.list().length, 2);
   await page.list()[1].click();
@@ -317,6 +347,20 @@ test('a record that empties while the full view is open goes back to the empty c
   await page.poll();
   assert.deepEqual([page.$('panel').hidden, page.$('card').hidden], [false, true], 'the full view comes back with the record');
   assert.equal(page.$('dAction').textContent, '“two”');
+});
+
+test('a check that covers only some tools is not shown as on', async (t) => {
+  home(t, [decision(1, { source: 'claude-code', agent: undefined, name: undefined, tool: 'Bash', decision: 'allow' })]);
+  const page = await cardOf(t, (await server(UI, { checked: () => 'some' })).ask);
+  assert.match(page.$('cProblem').textContent, /covers only some tools/);
+  assert.equal(page.$('cProblem').hidden, false);
+  await page.$('open').click(); await settle();
+  assert.match(page.$('whoList').textContent, /Claude Code Its check covers only some tools/);
+  assert.ok(!/check is on/.test(page.$('whoList').textContent));
+  const on = await cardOf(t, (await server()).ask);
+  assert.equal(on.$('cProblem').hidden, true);
+  await on.$('open').click(); await settle();
+  assert.match(on.$('whoList').textContent, /Claude Code Its check is on in your settings, for every tool\./);
 });
 
 test('no record, lost contact and recovery each say so', async (t) => {
