@@ -5,6 +5,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Security (vc-service)
+- **A legacy Ed25519-only credential is refused when its issuer has a post-quantum key (#279).**
+  `CredentialService.verifyCredential` now reads the ML-DSA-65 key from the issuer's DID Document and
+  applies the `ATP_CLASSICAL_ONLY_SIGNATURES` policy, as the RPC gateway does. A listed post-quantum key
+  that does not decode is refused the same way. **Behaviour change:** under the default
+  (`deny-when-pq-key`), such a credential fails the signature check. Set `allow` to accept it while
+  credentials are reissued under the hybrid profile. Issuers with no ML-DSA-65 key are unaffected.
+
 ### Changed (@atpdeveloper/atp-cli 0.8.0)
 - **`atp watch` explains each decision in plain words.** The page says what happened, why, whether it is
   known to have run, and what to do next. The recorded reason stays under Technical details.
