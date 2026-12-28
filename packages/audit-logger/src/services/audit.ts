@@ -304,7 +304,9 @@ export class AuditService {
     for (let offset = 0; ; offset += PAGE) {
       const page = await this.storage.queryEvents({ limit: PAGE, offset });
       for (const event of page.events) byId.set(event.id, event);
-      if (page.events.length < PAGE || offset + page.events.length >= page.total) break;
+      // Stop only when the store runs out. Its count is taken in a separate query before the
+      // page is read, so an event appended in between makes it stale and it cannot end the loop.
+      if (page.events.length < PAGE) break;
     }
     return Array.from(byId.values());
   }

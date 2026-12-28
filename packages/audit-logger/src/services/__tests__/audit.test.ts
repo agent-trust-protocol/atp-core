@@ -232,6 +232,27 @@ describe('AuditService', () => {
     }, 60_000);
   });
 
+  describe('verifyIntegrity while events are being appended', () => {
+    it('does not trust a count taken before the page was read', async () => {
+      // The store counts, then reads the page in a second query. An event appended between the
+      // two makes the count one short: 5,000 counted, 5,001 stored, and the page holds the
+      // newest 5,000. Stopping on that count would leave out genesis.
+      storage = makeStorageMock();
+      const staleTotal = 5_000;
+      storage.queryEvents = jest.fn(async (query: any) => {
+        const all = Array.from(storage._events.values()).sort(
+          (a, b) => (b.blockNumber || 0) - (a.blockNumber || 0),
+        );
+        const offset = query.offset ?? 0;
+        return { events: all.slice(offset, offset + query.limit), total: staleTotal };
+      });
+      service = new AuditService(storage as any, ipfs as any);
+      for (let i = 0; i < staleTotal + 1; i++) await service.logEvent(makeRequest({ action: `step:${i}` }));
+
+      expect(await service.verifyIntegrity()).toMatchObject({ valid: true });
+    }, 60_000);
+  });
+
   describe('hash chain integrity', () => {
     it('two consecutive events form a valid chain link', async () => {
       const e1 = await service.logEvent(makeRequest({ action: 'step:1' }));
