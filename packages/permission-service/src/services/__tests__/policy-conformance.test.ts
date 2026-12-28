@@ -173,6 +173,38 @@ const DECISION_VECTORS: DecisionVector[] = [
     expected: { allowed: false, reasonContains: 'default deny' },
   },
 
+  // --- prefix / suffix semantics ---------------------------------------------
+  {
+    name: 'ALLOW when resource starts with the prefix',
+    rules: [makeRule({ name: 'Public Prefix', condition: 'resource.startsWith("public/")', effect: 'allow' })],
+    context: makeContext({ resource: 'public/report' }),
+    expected: { allowed: true },
+  },
+  {
+    name: 'startsWith does not match the prefix mid-string',
+    rules: [makeRule({ name: 'Public Prefix', condition: 'resource.startsWith("public/")', effect: 'allow' })],
+    context: makeContext({ resource: 'private/public/report' }),
+    expected: { allowed: false, reasonContains: 'default deny' },
+  },
+  {
+    name: 'ALLOW when resource ends with the suffix',
+    rules: [makeRule({ name: 'Read Suffix', condition: 'resource.endsWith(".public")', effect: 'allow' })],
+    context: makeContext({ resource: 'report.public' }),
+    expected: { allowed: true },
+  },
+  {
+    name: 'endsWith does not match the suffix mid-string',
+    rules: [makeRule({ name: 'Read Suffix', condition: 'resource.endsWith(".public")', effect: 'allow' })],
+    context: makeContext({ resource: 'report.public.secret' }),
+    expected: { allowed: false, reasonContains: 'default deny' },
+  },
+  {
+    name: 'startsWith on an array does not match',
+    rules: [makeRule({ name: 'Scope Prefix', condition: 'grant.scopes.startsWith("admin")', effect: 'allow' })],
+    context: makeContext({ grant: makeGrant({ scopes: ['admin'] }) }),
+    expected: { allowed: false, reasonContains: 'default deny' },
+  },
+
   // --- inactive rule ignored ------------------------------------------------
   {
     name: 'inactive ALLOW rule is ignored -> deny-by-default',
