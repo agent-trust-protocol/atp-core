@@ -9,7 +9,7 @@
     "test": "node --test test/*.test.mjs"
   },
   "dependencies": {
-    "@atpdeveloper/atp-cli": "^0.7.0",
+    "@atpdeveloper/atp-cli": "^0.8.0",
     "atp-sdk": "^6.2.0"
   }
 }
