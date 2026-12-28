@@ -165,6 +165,13 @@
 
   // ---- Messages to and from the chat app ----
   let nextId = 1; const waiting = new Map(); let modes = []; let mode = null;
+  // Why '*', and why the listener below checks who sent a message and not event.origin:
+  // The MCP Apps standard (2026-01-26, "Transport Layer" and "Sandbox proxy") has the card post to window.parent
+  // with '*'. The parent is the chat app's sandbox frame, on an origin of the app's choosing that the card is never
+  // told, so there is no origin to name or to compare. Naming a guessed one would stop every message.
+  // What holds instead: the card sends to window.parent alone and takes messages from window.parent alone, as the
+  // standard's own client does. Nothing sent is secret (fixed words, a record ID, a height), and nothing received
+  // is run or set as markup. A frame that could stand in as the parent could already draw its own card.
   const post = (message) => window.parent.postMessage({ jsonrpc: '2.0', ...message }, '*');
   function request(method, params, ms = 10000) {
     const id = nextId++;
@@ -182,6 +189,7 @@
       if (mode === 'fullscreen' || before === 'fullscreen') { full = mode === 'fullscreen'; if (!full) chosen = null; render(); }
     }
   }
+  // The sender is checked by window, not by origin: see the note above `post`.
   window.addEventListener('message', (event) => {
     if (event.source !== window.parent) return;
     const message = event.data;
