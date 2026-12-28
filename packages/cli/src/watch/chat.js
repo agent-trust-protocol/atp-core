@@ -18,7 +18,17 @@
   const newest = () => events[0] ?? null;
   const shown = () => chosen ?? newest();
   const nameOf = (ev) => W.nameOf(ev);
-  const agentOf = (ev) => ev.agentName ?? 'Unnamed agent';
+  const OWN = ' (your own agent)';
+  /** Shortened in the middle when it has to be, so the words that say whose agent it is always stay. */
+  const short = (text, max) => {
+    if (text.length <= max) return text;
+    const tail = text.endsWith(OWN) && max > OWN.length + 2 ? OWN : '';
+    return `${text.slice(0, max - tail.length - 1)}…${tail}`;
+  };
+  const agentOf = (ev) => short(ev.agentName ?? 'Unnamed agent', 80);
+  /** Only a known runtime's tool has a name in ATP's own words. Anything else is quoted, so it never reads as them. */
+  const said = (ev, max = Infinity) => { const name = short(nameOf(ev), max); return (ev.source === 'claude-code' || ev.source === 'hermes') && name !== ev.action ? name : `“${name}”`; };
+  const missing = () => (data?.trail?.expected ?? 0) > (data?.trail?.total ?? 0);
   // What the server could see of Claude Code's own settings: 'all', 'some', 'none', or null when unreadable. A project's settings are out of its sight.
   const guardOff = () => data?.claudeChecked === 'none';
   const guardPart = () => data?.claudeChecked === 'some';
@@ -39,7 +49,6 @@
   const sv = (tag, attrs = {}, ...kids) => { const n = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); n.append(...kids); return n; };
   const icon = (kind, attrs = {}) => sv('svg', { class: 'ico', 'aria-hidden': 'true', ...attrs }, sv('use', { href: `#i-${kind}` }));
   const verdict = (node, kind) => { node.dataset.verdict = kind; node.replaceChildren(icon(kind), W.LABEL[kind]); };
-  const short = (text, max) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
   // ---- The command floor: the agents on the left, one gate, one action. ----
   const floors = { cardFloor: { run: 0, key: null }, panelFloor: { run: 0, key: null } };
@@ -53,7 +62,7 @@
     const w = box.clientWidth; const h = box.clientHeight;
     if (!w || !h || !ev) return;
     const agents = lineUp(ev);
-    const key = [ev.id, w, h, guardOff(), ...agents].join('\n');
+    const key = [ev.id, ev.decision, w, h, guardOff(), ...agents].join('\n');
     if (key === floor.key) return; // nothing changed: leave a running animation alone
     floor.key = key;
     const mine = ++floor.run;
@@ -65,7 +74,7 @@
     let path = null;
     agents.forEach((name, i) => {
       const off = name === CLAUDE && guardOff();
-      const words = short(off ? 'Claude Code: check not set' : name, room);
+      const words = off ? short('Claude Code: check not set', room) : name.endsWith(OWN) && room < name.length ? short(`Yours: ${name.slice(0, -OWN.length)}`, room) : short(name, room);
       const y = gy + (i - (agents.length - 1) / 2) * step; const asking = name === agentOf(ev); const from = 48 + words.length * 7.4;
       const d = `M${from} ${y} C${(from + gx) / 2} ${y} ${(from + gx) / 2} ${gy} ${gx - 40} ${gy}`;
       if (!off || asking) lines.append(sv('path', { class: 'route', d }));
@@ -81,7 +90,7 @@
       sv('path', { class: 'shield', d: 'M0 -46 C13 -39 24 -38 33 -39 L33 -11 C33 10 19 26 0 36 C-19 26 -33 10 -33 -11 L-33 -39 C-24 -38 -13 -39 0 -46 Z' }),
       sv('image', { href: $('mark').getAttribute('src'), x: -21, y: -32, width: 42, height: 39 }), badge);
     const thing = sv('g', { transform: `translate(${ax} ${gy})`, ...(kind === 'allow' ? {} : { class: 'dim' }) }, sv('rect', { class: 'desk', x: -20, y: -20, width: 40, height: 40, rx: 7 }), sv('path', { class: 'slat', d: 'M-10 -8H10M-10 0H10M-10 8H4' }));
-    svg.append(lines, gate, thing, top, sv('text', { x: w - 10, y: gy + 38, 'text-anchor': 'end' }, short(nameOf(ev), small ? 13 : 24)));
+    svg.append(lines, gate, thing, top, sv('text', { x: w - 10, y: gy + 38, 'text-anchor': 'end' }, said(ev, small ? 13 : 24)));
     const paths = [path, ...(kind === 'allow' ? [out] : [])].map((d) => sv('path', { class: 'route on', d }));
     const dot = sv('circle', { class: 'packet', r: 7 });
     const finish = () => { svg.dataset.verdict = kind; lines.append(...paths); if (kind === 'allow') dot.remove(); else { dot.setAttribute('cx', gx - 47); dot.setAttribute('cy', gy); svg.append(dot); } badge.style.visibility = ''; };
@@ -111,15 +120,16 @@
   const ASKS = ['ask_user', 'escalated_to_runtime']; // what Claude Code and Hermes record when they were told to ask the person
   const hostOf = (ev) => (Object.hasOwn(W.HOST, ev.source) ? W.HOST[ev.source] : 'the agent');
   const whereOf = (ev) => (W.kindOf(ev) !== 'hold' ? '' : ASKS.includes(ev.enforcement) ? (ev.outcome ? '' : `Answer it in ${hostOf(ev)}, not in this chat.`) : "It can't be approved from here. If you want it done, do it yourself.");
-  /** A name an agent wrote is quoted, and a long one is set small, so it never reads as ATP's own words. */
-  const title = (node, ev) => { const name = nameOf(ev); node.textContent = ev.source === 'agent' ? `“${name}”` : name; node.classList.toggle('long', name.length > 40); };
+  /** A long name is set small. */
+  const title = (node, ev) => { const name = nameOf(ev); node.textContent = said(ev); node.classList.toggle('long', name.length > 40); };
 
   function render(animate = false) {
     const last = newest(); const lost = state === 'lost';
-    $('app').classList.toggle('lost', lost);
-    for (const s of document.querySelectorAll('[data-live]')) { s.dataset.state = state; s.textContent = { wait: 'Connecting', live: 'Live', lost: 'Lost contact' }[state]; }
+    $('app').classList.toggle('lost', lost || state === 'broken');
+    for (const s of document.querySelectorAll('[data-live]')) { s.dataset.state = state; s.textContent = { wait: 'Connecting', live: 'Live', lost: 'Lost contact', broken: 'Out of date' }[state]; }
     $('noData').hidden = Boolean(data) || !lost;
-    $('cardBody').hidden = !last; $('cardActs').hidden = !last; $('cardFoot').hidden = !last; $('cardEmpty').hidden = Boolean(last) || !data;
+    $('cardBody').hidden = !last; $('cardActs').hidden = !last; $('cardFoot').hidden = !last; $('cardEmpty').hidden = Boolean(last) || !data || missing();
+    for (const p of document.querySelectorAll('[data-missing]')) { p.hidden = !missing(); if (missing()) p.textContent = `Records are missing. The last receipt ATP wrote counts ${data.trail.expected}, and there ${data.trail.total === 1 ? 'is' : 'are'} ${data.trail.total} now. In Terminal, run: atp audit verify`; }
     const open = full && Boolean(last); // with no decision, the full view has nothing true to show: the card says so instead
     $('card').hidden = open; $('panel').hidden = !open;
     for (const b of document.querySelectorAll('[data-ask]')) b.hidden = !canAsk;
@@ -158,7 +168,7 @@
     if (data.head) $('match').textContent = `Record ${data.head.count}, code ${data.head.hash.slice(0, 16)}…`;
     for (const b of $('chips').children) b.setAttribute('aria-pressed', String(b.dataset.filter === filter));
     const listed = events.filter((e) => filter === 'all' || W.kindOf(e) === filter); const keep = document.activeElement?.dataset?.id;
-    $('list').replaceChildren(...listed.map((e) => { const k = W.kindOf(e); return el('li', { 'data-verdict': k }, el('button', { 'data-id': e.id, 'aria-current': String(e === ev) }, icon(k), el('b', {}, short(nameOf(e), 60)), el('span', {}, clock(e.time)), el('span', { class: 'fine' }, `${W.LABEL[k]} · ${agentOf(e)}`))); }));
+    $('list').replaceChildren(...listed.map((e) => { const k = W.kindOf(e); return el('li', { 'data-verdict': k }, el('button', { 'data-id': e.id, 'aria-current': String(e === ev) }, icon(k), el('b', {}, said(e, 60)), el('span', {}, clock(e.time)), el('span', { class: 'fine' }, `${W.LABEL[k]} · ${agentOf(e)}`))); }));
     if (keep) [...$('list').querySelectorAll('button')].find((b) => b.dataset.id === keep)?.focus();
     $('listNote').textContent = data.more ? `Showing ${listed.length} of the newest ${events.length} decisions. The Agent Watch page has them all: atp watch` : listed.length ? 'Showing all of them.' : 'None yet.';
   }
@@ -200,17 +210,23 @@
     else if (message.method === 'ping') post({ id: message.id, result: {} });
     else if (message.id !== undefined) post({ id: message.id, error: { code: -32601, message: 'Method not found' } });
   });
+  function broken() {
+    for (const s of document.querySelectorAll('[data-live]')) { s.dataset.state = 'lost'; s.textContent = 'Out of date'; }
+    $('app').classList.add('lost');
+    say("This card couldn't show a decision, so it may be out of date. In Terminal, run: atp audit");
+    $('stuck').hidden = false;
+  }
   async function refresh() {
     let body = null;
     try { const result = await request('tools/call', { name: 'agent_watch_card', arguments: {} }); if (!result.isError) body = result.structuredContent; } catch { /* counted as a miss below */ }
     if (!body || body.error || !Array.isArray(body.events) || !body.today) { if (++misses > 1 && state !== 'lost') { state = 'lost'; render(); } return; }
     const before = newest()?.id;
-    misses = 0; state = 'live'; data = body; events = [...body.events].reverse();
+    misses = 0; $('stuck').hidden = true; state = 'live'; data = body; events = [...body.events].reverse();
     // Take the fresh copy of a picked decision (it may now say how the action ended); keep the old one if the list has moved past it.
     if (chosen) chosen = events.length ? events.find((ev) => ev.id === chosen.id) ?? chosen : null;
     const last = newest(); const isNew = Boolean(last) && last.id !== before;
     render(isNew);
-    if (isNew && before) say(`${agentOf(last)}: ${nameOf(last)}. ${W.LABEL[W.kindOf(last)]}.`);
+    if (isNew && before) say(`${W.LABEL[W.kindOf(last)]}. ${agentOf(last)} asked for ${said(last, 80)}`);
   }
 
   // ---- What the buttons do ----
@@ -234,7 +250,7 @@
   $('app').addEventListener('click', (event) => {
     const b = event.target.closest('button'); if (!b) return;
     if (b.dataset.filter) { filter = b.dataset.filter; render(); }
-    else if (b.dataset.id) { chosen = events.find((ev) => ev.id === b.dataset.id) ?? null; render(); say(`Showing ${nameOf(shown())}.`); }
+    else if (b.dataset.id) { chosen = events.find((ev) => ev.id === b.dataset.id) ?? null; render(); say(`Showing ${said(shown(), 80)}.`); }
     else if (b.hasAttribute('data-copy')) copy(b);
   });
   $('open').addEventListener('click', () => openPanel(true));
@@ -259,7 +275,8 @@
       }).observe($('app'));
     }
     while (!stopped) {
-      if (!document.hidden) await refresh();
+      // One decision that can't be drawn must not end the updates, or leave the card saying Live.
+      try { if (!document.hidden) await refresh(); } catch { state = 'broken'; broken(); }
       await new Promise((resolve) => setTimeout(resolve, misses > 1 ? 15000 : 4000));
     }
   }

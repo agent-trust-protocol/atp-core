@@ -79,3 +79,7 @@ button[aria-pressed=true]{background:var(--ink);color:var(--field);border-color:
 .fence{stroke:var(--plate);stroke-width:1.5;stroke-dasharray:3 6;opacity:.55}
 .ghost{fill:none;stroke:var(--plate);stroke-width:1.5;stroke-dasharray:4 3}.ghost-eye{fill:var(--plate)}
 @media(max-width:560px){.panel .w-head{flex-wrap:wrap}}
+
+/* A name an agent wrote: it wraps, stays in its own direction, and stacked marks can't cover the lines around it. */
+.act, #cWho, #dWho, .list b, .list .fine { overflow-wrap: anywhere; unicode-bidi: isolate; }
+.act { overflow: clip; overflow-clip-margin: 2px; }
