@@ -352,7 +352,7 @@ Then ask "Show me Agent Watch".
 - **It only reads.** It can't approve, run or change anything, and it opens no network connection.
 - **The chat's agent gets today's totals, not names.** An agent chooses its own action names, so a name could carry instructions. The card gets the names through a separate tool, given only to an app that says it draws cards. The standard tells the app to keep that tool from its agent; ATP can't check that it does.
 - **Ask about this** sends the chat the decision, its record ID and ATP's own words, never the action's name.
-- **The screen isn't proof.** The chat app draws it. Compare the record number and code with `atp audit head` in your terminal.
+- **The screen isn't proof.** The chat app draws it. A record number and code that match `atp audit head` show only that both read the same end receipt. Run `atp audit verify` to check the decisions.
 - **The chat's own agent isn't checked by ATP.**
 
 ### Demo

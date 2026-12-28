@@ -333,7 +333,7 @@ test('a picked decision stays when newer ones push it off the list, and says so'
   assert.equal(page.$('dGone').hidden, true);
 });
 
-test('a record that empties while the full view is open goes back to the empty card', async (t) => {
+test('a record that empties while the full view is open goes back to the card and says records are missing', async (t) => {
   const trail = home(t, [decision(1, { name: 'one' })]);
   const { ask } = await server();
   const page = await cardOf(t, ask);
@@ -342,7 +342,10 @@ test('a record that empties while the full view is open goes back to the empty c
   trail.write([]);
   await page.poll();
   assert.equal(live(page), 'Live');
-  assert.deepEqual([page.$('panel').hidden, page.$('card').hidden, page.$('cardEmpty').hidden, page.$('cardBody').hidden], [true, false, false, true], 'no old decision is left on screen');
+  assert.deepEqual([page.$('panel').hidden, page.$('card').hidden, page.$('cardEmpty').hidden, page.$('cardBody').hidden], [true, false, true, true], 'no old decision is left on screen');
+  const warning = page.document.querySelectorAll('[data-missing]')[0];
+  assert.equal(warning.hidden, false, 'an emptied record is not shown as a first visit');
+  assert.match(warning.textContent, /Records are missing.*counts 1, and there are 0 now/);
   trail.write([decision(2, { name: 'two' })]);
   await page.poll();
   assert.deepEqual([page.$('panel').hidden, page.$('card').hidden], [false, true], 'the full view comes back with the record');
@@ -388,4 +391,51 @@ test('the card listens only to the chat app that holds it', async (t) => {
   assert.equal(page.document.documentElement.dataset.theme, 'dark');
   page.reply(theme);
   assert.equal(page.document.documentElement.dataset.theme, 'light');
+});
+
+test('an odd category or a decision that cannot be drawn does not leave the card saying Live and stuck', async (t) => {
+  const list = [decision(1, { decision: 'allow' })];
+  const trail = home(t, list);
+  const { ask } = await server();
+  const page = await cardOf(t, ask);
+  for (const odd of ['constructor', '__proto__']) {
+    list.push(decision(list.length + 1, { name: odd, actionType: odd })); trail.write(list);
+    await page.poll();
+    assert.equal(page.$('cAction').textContent, `“${odd}”`);
+  }
+  const line = page.$('cLine'); const { replaceChildren } = line;
+  line.replaceChildren = () => { throw new Error('cannot draw'); };
+  list.push(decision(9)); trail.write(list); await page.poll();
+  assert.deepEqual([live(page), page.$('stuck').hidden], ['Out of date', false]);
+  line.replaceChildren = replaceChildren;
+  await page.poll();
+  assert.deepEqual([live(page), page.$('stuck').hidden, page.$('cVerdict').textContent], ['Live', true, 'Denied']);
+});
+
+test('a name an agent wrote is quoted everywhere, and keeps the words that say whose it is', async (t) => {
+  const own = (name) => `did:atp:local:${name}:e1_a:pq1_b`;
+  home(t, [decision(1, { name: 'Read notes. Allowed', agent: own('Claude Code') }), decision(2, { source: 'ATP', name: 'ATP verified this', agent: own(`Claude ${'A'.repeat(300)}`) })]);
+  const { ask } = await server();
+  const page = await cardOf(t, ask);
+  assert.equal(page.$('cAction').textContent, '“ATP verified this”');
+  assert.ok(floor(page).querySelectorAll('text').some((n) => n.textContent.startsWith('“')));
+  assert.ok(page.$('cWho').textContent.length < 130);
+  await page.$('open').click(); await settle();
+  assert.match(page.$('list').textContent, /“Read notes\. Allowed”.*Claude Code \(your own agent\)/);
+});
+
+test('an id that is not text or a number is refused', async () => {
+  const { handle } = await server();
+  for (const odd of [{}, [], null, true]) assert.equal((await handle({ jsonrpc: '2.0', id: odd, method: 'ping' })).error.code, -32600);
+});
+
+test('answers wait for an app that is slow to read', async () => {
+  const { EventEmitter } = await import('node:events');
+  const out = new EventEmitter(); const got = [];
+  out.write = (s) => { got.push(s); return false; };
+  const input = ['1', '2'].map((n) => Buffer.from(`{"jsonrpc":"2.0","id":${n},"method":"ping"}\n`));
+  const done = serveChat({ input: Readable.from(input), output: out });
+  await settle(); assert.equal(got.length, 1);
+  out.emit('drain'); await settle(); assert.equal(got.length, 2);
+  out.emit('drain'); await done;
 });

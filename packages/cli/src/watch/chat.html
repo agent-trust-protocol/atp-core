@@ -13,9 +13,11 @@
   <symbol id="i-deny" viewBox="0 0 20 20"><path class="shape" d="M6.3 1h7.4L19 6.3v7.4L13.7 19H6.3L1 13.7V6.3Z"/><path class="mark" d="M6.8 6.8l6.4 6.4M13.2 6.8l-6.4 6.4"/></symbol>
 </svg>
 <main id="app">
+  <p class="w-pad problem" id="stuck" role="status" hidden>This card couldn't show a decision, so it may be out of date. To list every decision, run <code>atp audit</code> in Terminal.</p>
   <article class="card" id="card" aria-labelledby="cardTitle">
     <header class="w-head"><img id="mark" src="MARK_SRC" alt="" width="24" height="22"><h2 id="cardTitle">Agent Watch</h2><span class="live" data-live data-state="wait">Connecting</span></header>
     <p class="w-pad" id="noData" role="status" hidden>This card can't read ATP's record. Run <code>atp doctor</code> in Terminal to see why.</p>
+    <p class="w-pad problem" data-missing role="status" hidden></p>
     <div id="cardBody" hidden>
       <div class="floor" id="cardFloor" aria-hidden="true"></div>
       <div class="w-pad">
@@ -35,11 +37,12 @@
       <div class="cmd"><code>atp guard install claude-code</code><button data-copy>Copy</button></div>
     </div>
     <div class="w-pad acts" id="cardActs" hidden><button class="main" id="open">Open full view</button><button id="cardAsk" data-ask hidden>Ask about this</button></div>
-    <p class="w-pad fine foot" id="cardFoot" hidden>This card can't approve or run anything. ATP gives your chat totals, never the names on it.</p>
+    <p class="w-pad fine foot" id="cardFoot" hidden>This card can't approve or run anything. ATP sends the names only to this card. Your chat app has to keep them from its agent.</p>
   </article>
 
   <section class="panel" id="panel" aria-labelledby="panelTitle" hidden>
     <header class="w-head"><img src="MARK_SRC" alt="" width="28" height="26"><h2 id="panelTitle" tabindex="-1">Agent Watch</h2><span class="live" data-live data-state="wait">Connecting</span><button id="close">Back to chat</button></header>
+    <p class="w-pad problem" data-missing role="status" hidden></p>
     <div class="floor tall" id="panelFloor" aria-hidden="true"></div>
     <div class="w-pad" id="detail">
       <p class="verdict" id="dVerdict"></p>
@@ -61,7 +64,7 @@
       <p>The chat app draws this screen, so it can't be proof. Open Terminal and compare:</p>
       <p class="code" id="match"></p>
       <div class="cmd"><code>atp audit head</code><button data-copy>Copy</button></div>
-      <p class="fine">If they match, this screen is reading the same record as ATP. Each new decision changes both. To see the decision drawn by ATP itself, run <code>atp watch</code>. To look for changed records, run <code>atp audit verify</code>.</p>
+      <p class="fine">A match shows only that both read the same end receipt. It doesn't check the decisions. To do that, run <code>atp audit verify</code>. To see them drawn by ATP itself, run <code>atp watch</code>.</p>
     </div>
     <div class="w-pad">
       <div class="list-head"><h3>Decisions</h3><div class="chips" role="group" aria-label="Show decisions" id="chips"><button data-filter="all" aria-pressed="true">All</button><button data-filter="allow" aria-pressed="false">Allowed</button><button data-filter="hold" aria-pressed="false">Needs approval</button><button data-filter="deny" aria-pressed="false">Denied</button></div></div>

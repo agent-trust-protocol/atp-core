@@ -116,7 +116,7 @@ export function chatServer({ version = '0', feed = liveFeed(), head = recordHead
       if (body.error) return { content, structuredContent: { error: true } };
       return {
         content,
-        structuredContent: { events: body.events.map(shown), today: totals(body), more: body.more === true, custody: body.custody, head: body.custody === 'service' ? null : head(), claudeChecked: checked() },
+        structuredContent: { events: body.events.map(shown), today: totals(body), more: body.more === true, custody: body.custody, trail: { total: body.trail?.total ?? null, expected: body.trail?.expected ?? null, unsigned: body.trail?.unsigned ?? null }, head: body.custody === 'service' ? null : head(), claudeChecked: checked() },
       };
     }
     return null;
@@ -154,6 +154,7 @@ export function chatServer({ version = '0', feed = liveFeed(), head = recordHead
     if (!message || typeof message !== 'object' || Array.isArray(message) || message.jsonrpc !== '2.0') return { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid request' } };
     if (typeof message.method !== 'string' || message.id === undefined) return undefined; // a notification or a reply
     const { id } = message;
+    if (typeof id !== 'string' && typeof id !== 'number') return { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid request' } };
     try {
       return { jsonrpc: '2.0', id, result: await answer(message.method, message.params) };
     } catch (error) {
@@ -166,12 +167,13 @@ export function chatServer({ version = '0', feed = liveFeed(), head = recordHead
 /** Serve one chat app over standard input and output until it closes them. */
 export async function serveChat({ input = process.stdin, output = process.stdout, ...options } = {}) {
   const handle = chatServer(options);
-  const send = (reply) => { if (reply) output.write(`${JSON.stringify(reply)}\n`); };
+  // Waits when the app is not reading, so unread answers don't pile up here.
+  const send = async (reply) => { if (reply && output.write(`${JSON.stringify(reply)}\n`) === false) await new Promise((resolve) => { output.once('drain', resolve); output.once('close', resolve); }); };
   const take = async (line) => {
     if (!line.trim()) return;
     let message;
-    try { message = JSON.parse(line); } catch { send({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }); return; }
-    send(await handle(message));
+    try { message = JSON.parse(line); } catch { await send({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }); return; }
+    await send(await handle(message));
   };
   const decoder = new StringDecoder('utf8');
   let rest = '';
