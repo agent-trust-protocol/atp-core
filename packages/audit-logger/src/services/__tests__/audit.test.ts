@@ -199,6 +199,39 @@ describe('AuditService', () => {
     });
   });
 
+  describe('verifyIntegrity on a long chain', () => {
+    // A store that pages like the real one: newest first, honouring limit and offset.
+    const makePagedStorage = () => {
+      const base = makeStorageMock();
+      base.queryEvents = jest.fn(async (query: any) => {
+        const all = Array.from(base._events.values()).sort(
+          (a, b) => (b.blockNumber || 0) - (a.blockNumber || 0),
+        );
+        const offset = query.offset ?? 0;
+        const page = query.limit ? all.slice(offset, offset + query.limit) : all.slice(offset);
+        return { events: page, total: all.length };
+      });
+      return base;
+    };
+
+    it('verifies every event, not only the newest page', async () => {
+      storage = makePagedStorage();
+      service = new AuditService(storage as any, ipfs as any);
+      const total = 10_050;
+      const first = await service.logEvent(makeRequest({ action: 'step:0' }));
+      for (let i = 1; i < total; i++) await service.logEvent(makeRequest({ action: `step:${i}` }));
+
+      // An intact chain longer than one page is intact, not "broken at the page boundary".
+      expect(await service.verifyIntegrity()).toMatchObject({ valid: true });
+
+      // And tampering with the oldest event, outside the newest page, is found.
+      storage._events.get(first.id)!.action = 'action:TAMPERED';
+      const result = await service.verifyIntegrity();
+      expect(result.valid).toBe(false);
+      expect((result as any).brokenAt).toBe(first.id);
+    }, 60_000);
+  });
+
   describe('hash chain integrity', () => {
     it('two consecutive events form a valid chain link', async () => {
       const e1 = await service.logEvent(makeRequest({ action: 'step:1' }));

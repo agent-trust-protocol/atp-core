@@ -290,10 +290,28 @@ export class AuditService {
     return timingSafeEqual(Buffer.from(stored, 'hex'), expected);
   }
 
+  /**
+   * Every stored event, read in pages.
+   *
+   * Verification used to read one page of the newest 10,000 events. Past that size the oldest
+   * event in the page does not link to genesis, so an intact chain was reported broken and the
+   * older events were never examined. Pages come newest-first, so an event appended mid-read
+   * shifts later pages and can repeat a row; rows are keyed by id so a repeat is harmless.
+   */
+  private async loadWholeChain(): Promise<AuditEvent[]> {
+    const PAGE = 5000;
+    const byId = new Map<string, AuditEvent>();
+    for (let offset = 0; ; offset += PAGE) {
+      const page = await this.storage.queryEvents({ limit: PAGE, offset });
+      for (const event of page.events) byId.set(event.id, event);
+      if (page.events.length < PAGE || offset + page.events.length >= page.total) break;
+    }
+    return Array.from(byId.values());
+  }
+
   private async verifyChainIntegrity(): Promise<{ valid: boolean; brokenAt?: string; totalEvents: number }> {
     try {
-      const events = await this.storage.queryEvents({ limit: 10000 });
-      const sortedEvents = events.events.sort((a, b) =>
+      const sortedEvents = (await this.loadWholeChain()).sort((a, b) =>
         (a.blockNumber || 0) - (b.blockNumber || 0)
       );
 
