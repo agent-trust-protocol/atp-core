@@ -1,5 +1,7 @@
 # Published Hermes hook validation — November 5, 2026
 
+> Note, 2026-12-28: this evidence is for `atp-hermes-hook@0.1.0`. npm `latest` is now 0.3.0, and a re-run against it is pending.
+
 Installed `atp-hermes-hook@0.1.0` into a clean npm consumer using `npm install --ignore-scripts`. Its configuration check passed. The installed binary allowed the scoped fixture read and blocked terminal, write, and an existing outside-scope `/etc/passwd` read with exit code 2.
 
 Ran the repository runtime verifier against that installed npm binary using the pinned Hermes checkout below. The session completed, the fixture read executed, and terminal/write output files were absent. The runtime out-of-scope path was nonexistent, so that runtime case proves path-resolution refusal. The separate installed-binary probe covered an existing outside-scope file.

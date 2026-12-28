@@ -1,8 +1,16 @@
 # Voluntary Core developer diagnostics
 
-This change is unpublished. It adds local counters to newly scaffolded agents and
-successful CLI dependency installs, plus completion recording in the action-boundary
-example. Existing installed CLIs and existing projects are unchanged.
+The starter part of this change is published. Checked against the npm registry on
+2026-12-28: `create-atp-agent@1.8.0` (the `latest` tag) ships
+`template/diagnostics.mjs`, byte-identical to the copy in this repository. Its CLI
+records `install` and `error`, and its generated `agent.mjs` records `first_run`,
+`run_success` and `error`. The 1.4.0 tarball has no diagnostics file and the 1.5.0
+tarball is the first that does; versions between 1.5.0 and 1.8.0 were not inspected.
+
+Two parts are repository-only and not in any npm package: `example_completion`
+recording in `examples/action-boundary`, and the report script
+`scripts/diagnostics-report.mjs`. Projects scaffolded by a starter older than 1.5.0
+are unchanged.
 
 ## Consent and disable
 
@@ -12,12 +20,12 @@ reading files. No events are transmitted and there is no hosted endpoint. Studio
 analytics and hosted trust decisions are outside this path.
 
 ```sh
-ATP_DIAGNOSTICS=1 npx create-atp-agent@<future-approved-version> my-agent --no-dashboard
+ATP_DIAGNOSTICS=1 npx create-atp-agent@1.8.0 my-agent --no-dashboard
 cd my-agent
 ATP_DIAGNOSTICS=1 npm start
 ```
 
-The version placeholder is intentional: no release of this change is claimed.
+The version is pinned to the release inspected above. It requires Node 20 or newer.
 
 ## Data and definitions
 
