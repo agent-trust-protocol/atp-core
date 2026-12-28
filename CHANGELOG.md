@@ -10,7 +10,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   `atp audit crumbs verify <file>` checks such a file on any machine, and `atp audit crumbs send --to
   <address>` sends new records to a system you run. Nothing is sent unless you run it, and the guard
   never sends. The format and its limits are in `packages/cli/SPEC-CRUMB-TRAIL.md`, with shared
-  pass and fail examples for other implementations.
+  pass and fail examples for other implementations. A trail is limited by size as well as by count,
+  so large records are sent over several trails.
 
 ### Security (@atpdeveloper/atp-cli 0.8.1)
 - **The `atp watch` page no longer stops updating while it still says "Live".** In 0.8.0, a request whose

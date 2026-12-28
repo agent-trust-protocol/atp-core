@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { receiverUrl, verifyCrumbs } from '../src/crumbs.mjs';
+import { MAX_TRAIL_BYTES, receiverUrl, verifyCrumbs } from '../src/crumbs.mjs';
 
 const bin = fileURLToPath(new URL('../bin/atp.mjs', import.meta.url));
 const vectors = JSON.parse(readFileSync(new URL('./vectors/crumb-trail.v1.json', import.meta.url), 'utf8'));
@@ -28,7 +28,7 @@ export function changed(trail, changes) {
 function sandbox() {
   const home = mkdtempSync(join(tmpdir(), 'atp-crumbs-'));
   const env = { ...process.env, ATP_HOME: home, NO_COLOR: '1' };
-  const run = (args, input) => spawnSync(process.execPath, [bin, ...args], { env, cwd: home, input, encoding: 'utf8' });
+  const run = (args, input) => spawnSync(process.execPath, [bin, ...args], { env, cwd: home, input, encoding: 'utf8', maxBuffer: 16_000_000 });
   let n = 0;
   const decide = (count = 1) => { for (let i = 0; i < count; i += 1) { n += 1; run(['guard', 'hook', 'claude-code'], JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: { n }, tool_use_id: `t${n}` })); } };
   // Async, so a server in this process can answer it.
@@ -172,5 +172,44 @@ test('CRUMB-08: a trail that was wiped and started again is shown to the receive
       assert.notEqual(result.status, 0);
       assert.match(result.out, /two different histories/);
     });
+  } finally { s.cleanup(); }
+});
+
+test('CRUMB-09: records too large for one trail are sent over several, and all arrive', async () => {
+  const s = sandbox();
+  try {
+    s.run(['identity', 'create']);
+    // Each character here takes six bytes once escaped: the largest a field can be.
+    const big = '\u0001'.repeat(600);
+    for (let i = 0; i < 100; i += 1) {
+      s.run(['guard', 'hook', 'claude-code'], JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: big, tool_input: {}, tool_use_id: big, session_id: big, agent_id: big }));
+    }
+    const whole = readFileSync(s.trail, 'utf8');
+    assert.equal(whole.trim().split('\n').length, 100);
+    assert.ok(Buffer.byteLength(whole) > MAX_TRAIL_BYTES, 'the records together are larger than one trail may be');
+    const one = s.run(['audit', 'crumbs']);
+    assert.ok(Buffer.byteLength(one.stdout) < 2_500_000);
+    assert.ok(JSON.parse(one.stdout).records.length < 100);
+    const { did } = JSON.parse(one.stdout);
+    let next = 1;
+    const got = [];
+    let posts = 0;
+    await receiver((req, res, body) => {
+      if (req.method === 'POST') {
+        // What ATP Studio does with a body over its limit.
+        if (Buffer.byteLength(body) > 2_500_000) { res.statusCode = 413; res.end('{}'); return; }
+        posts += 1;
+        const trail = JSON.parse(body);
+        got.push(...trail.records.map((r) => r.seq));
+        next = trail.to + 1;
+      }
+      res.end(JSON.stringify({ did, nextSeq: next }));
+    }, async (to) => {
+      const sent = await s.runAsync(['audit', 'crumbs', 'send', '--to', to], { ATP_STUDIO_TOKEN: 'secret' });
+      assert.equal(sent.status, 0, sent.out);
+      assert.match(sent.out, /sent 100 records/);
+    });
+    assert.deepEqual(got, Array.from({ length: 100 }, (_, i) => i + 1));
+    assert.ok(posts > 1);
   } finally { s.cleanup(); }
 });

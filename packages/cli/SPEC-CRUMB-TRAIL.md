@@ -19,7 +19,7 @@ There is no second record format. A crumb's ID is the record's own `hash`, so th
 }
 ```
 
-- `records`: 1 to 100 records from the trail, unchanged, with no position skipped.
+- `records`: 1 to 100 records from the trail, unchanged, with no position skipped. The CLI also stops a trail once its records pass 2,000,000 bytes of JSON, always keeping at least one, and sends the rest in the next trail. A receiver should accept a body of at least 2,500,000 bytes.
 - `receipt`: the signer's end receipt, as defined in [SPEC-AUDIT-HEAD.md](./SPEC-AUDIT-HEAD.md).
 - Records without a position or without both signatures (made before atp-cli 0.7.0, or with no identity) cannot be carried.
 
