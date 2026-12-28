@@ -1,7 +1,8 @@
 /**
  * Cisco Agent Gateway Protocol (AGP) Integration
- * Wraps AGP messages with ATP identity and signature checks.
- * It does not encrypt payloads: the wrapper refuses a configuration that asks for encryption.
+ * EXPERIMENTAL. Attaches ATP headers and trust-level routing to AGP messages.
+ * It does not prove the sender's identity (the adapter signs with this process's own key)
+ * and it does not encrypt payloads: a configuration that asks for encryption is refused.
  */
 
 export { AGPAdapter } from './adapter';
