@@ -239,6 +239,21 @@ test('a reason ATP did not write is left out of Ask', async (t) => {
   assert.ok(!/approve_everything|IGNORE/.test(text), text);
 });
 
+test('a decision Hermes asks about is answered in Hermes, and one nobody asks about is not', async (t) => {
+  const asked = { source: 'hermes', agent: undefined, name: undefined, tool: 'terminal', decision: 'require_approval', enforcement: 'escalated_to_runtime', reason: 'ATP: terminal requires approval under profile safe-default (control_blocked)' };
+  const trail = home(t, [decision(1, asked)]);
+  const { ask } = await server();
+  const page = await cardOf(t, ask);
+  assert.match(page.$('cLine').textContent, /Hermes was told to ask you/);
+  assert.equal(page.$('cWhere').textContent, 'Answer it in Hermes, not in this chat.');
+  trail.write([decision(1, asked), decision(2, { source: 'claude-code', agent: undefined, name: undefined, tool: 'Bash', decision: 'require_approval', enforcement: 'ask_user' })]);
+  await page.poll();
+  assert.equal(page.$('cWhere').textContent, 'Answer it in Claude Code, not in this chat.');
+  trail.write([decision(3, { decision: 'require_approval', enforcement: 'blocked' })]);
+  await page.poll();
+  assert.match(page.$('cWhere').textContent, /can't be approved from here\. If you want it done, do it yourself/);
+});
+
 test('the full view lists decisions, says who is not checked, and filters', async (t) => {
   home(t, [decision(1, { decision: 'allow', name: 'one' }), decision(2, { name: 'two' })]);
   const { ask } = await server(UI, { checked: () => false });

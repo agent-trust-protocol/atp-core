@@ -100,7 +100,9 @@
   // ---- The words ----
   const whoLine = (ev) => (ev.source === 'agent' ? `${agentOf(ev)} wrote this name at ${clock(ev.time)}` : `${agentOf(ev)} asked at ${clock(ev.time)}`);
   /** Where a decision that waits for a person belongs. Never here. */
-  const whereOf = (ev) => (W.kindOf(ev) !== 'hold' ? '' : ev.enforcement === 'ask_user' ? (ev.outcome ? '' : 'Answer it in Claude Code, not in this chat.') : "It can't be approved from here. If you want it done, do it yourself.");
+  const ASKS = ['ask_user', 'escalated_to_runtime']; // what Claude Code and Hermes record when they were told to ask the person
+  const hostOf = (ev) => (Object.hasOwn(W.HOST, ev.source) ? W.HOST[ev.source] : 'the agent');
+  const whereOf = (ev) => (W.kindOf(ev) !== 'hold' ? '' : ASKS.includes(ev.enforcement) ? (ev.outcome ? '' : `Answer it in ${hostOf(ev)}, not in this chat.`) : "It can't be approved from here. If you want it done, do it yourself.");
   /** A name an agent wrote is quoted, and a long one is set small, so it never reads as ATP's own words. */
   const title = (node, ev) => { const name = nameOf(ev); node.textContent = ev.source === 'agent' ? `“${name}”` : name; node.classList.toggle('long', name.length > 40); };
 
