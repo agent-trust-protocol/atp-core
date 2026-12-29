@@ -277,6 +277,11 @@ INSERT INTO atp_identity.agents (did, public_key, algorithm, is_quantum_safe, hy
 ('did:atp:staging:system', 'staging-system-public-key', 'hybrid', true, true, ARRAY['ed25519', 'crystals-dilithium'], 'ENTERPRISE', '{"name":"ATP Staging System","type":"system","environment":"staging","quantumSafe":true}')
 ON CONFLICT (did) DO NOTHING;
 
+-- These three rows describe intended access tiers. The permission service's
+-- rule engine does not read them: it needs a "condition" in policy_document,
+-- which they do not have, so it skips them at startup and says so. Until an
+-- operator adds an allow rule (POST /perm/policy/rules), every /perm/check is
+-- denied.
 INSERT INTO atp_permissions.policies (policy_id, name, description, policy_document, trust_level_required, created_by) VALUES
 ('atp:policy:public-read', 'Public Read Access', 'Allow read access to public resources', '{"effect":"allow","actions":["read"],"resources":["public:*"]}', 'BASIC', 'did:atp:staging:system'),
 ('atp:policy:verified-write', 'Verified Write Access', 'Allow write access for verified agents', '{"effect":"allow","actions":["read","write"],"resources":["protected:*"]}', 'VERIFIED', 'did:atp:staging:system'),
