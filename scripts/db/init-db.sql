@@ -161,7 +161,8 @@ CREATE TABLE IF NOT EXISTS atp_permissions.grants (
     granted_by VARCHAR(255) NOT NULL,
     granted_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
     expires_at TIMESTAMP WITH TIME ZONE,
-    status VARCHAR(20) DEFAULT 'active'
+    status VARCHAR(20) DEFAULT 'active',
+    revoked_at TIMESTAMP WITH TIME ZONE
 );
 
 -- Audit and Logging Tables

@@ -32,6 +32,7 @@ export class PermissionService {
 
     const token = await this.tokenService.createCapabilityToken({
       id: randomUUID(),
+      grantId,
       issuer: request.grantor,
       subject: request.grantee,
       audience: 'atp:services',
@@ -46,13 +47,14 @@ export class PermissionService {
       allowed: true,
       token,
       expiresAt: request.expiresAt,
+      grantId,
     };
   }
 
   async checkPermission(check: PermissionCheck): Promise<PermissionResult> {
     const grants = await this.storage.getGrantsForSubject(check.subject);
     const activeGrants = grants.filter(g => 
-      !g.revokedAt && 
+      g.revokedAt === undefined && 
       (!g.expiresAt || g.expiresAt > Date.now())
     );
 
@@ -85,8 +87,44 @@ export class PermissionService {
     };
   }
 
+  /**
+   * A capability token is only as good as the grant behind it. The signature
+   * and expiry are checked first, then the grant is looked up, so a revoked or
+   * expired grant ends its token at once instead of when the token expires.
+   * Tokens that name no grant (issued before grants were linked) are refused:
+   * nothing could revoke them.
+   */
   async validateToken(token: string): Promise<TokenValidationResult> {
-    return await this.tokenService.validateCapabilityToken(token);
+    const result = await this.tokenService.validateCapabilityToken(token);
+    if (!result.valid || !result.payload) {
+      return result;
+    }
+
+    const { grantId, subject } = result.payload;
+    if (!grantId) {
+      return { valid: false, error: 'Token is not linked to a grant' };
+    }
+
+    let grant: PermissionGrant | null;
+    try {
+      grant = await this.storage.getGrant(grantId);
+    } catch {
+      return { valid: false, error: 'Grant lookup failed' };
+    }
+    if (!grant) {
+      return { valid: false, error: 'Grant not found' };
+    }
+    if (grant.revokedAt !== undefined) {
+      return { valid: false, error: 'Grant revoked' };
+    }
+    if (grant.expiresAt !== undefined && grant.expiresAt <= Date.now()) {
+      return { valid: false, error: 'Grant expired' };
+    }
+    if (grant.grantee !== subject) {
+      return { valid: false, error: 'Token subject does not match grant' };
+    }
+
+    return result;
   }
 
   async revokePermission(grantId: string, revoker: string): Promise<void> {

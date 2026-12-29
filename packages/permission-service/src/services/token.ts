@@ -2,6 +2,9 @@ import jwt from 'jsonwebtoken';
 import { CapabilityToken, TokenValidationResult } from '../models/permission.js';
 import { randomUUID } from 'crypto';
 
+/** Audience of every capability token this service issues. */
+export const CAPABILITY_AUDIENCE = 'atp:services';
+
 export class TokenService {
   constructor(private secretKey: string) {}
 
@@ -26,7 +29,10 @@ export class TokenService {
 
   async validateCapabilityToken(token: string): Promise<TokenValidationResult> {
     try {
-      const decoded = jwt.verify(token, this.secretKey) as any;
+      const decoded = jwt.verify(token, this.secretKey, {
+        algorithms: ['HS256'],
+        audience: CAPABILITY_AUDIENCE,
+      }) as any;
       
       const capability: CapabilityToken = {
         id: decoded.id,
@@ -39,6 +45,7 @@ export class TokenService {
         issuedAt: decoded.iat * 1000,
         expiresAt: decoded.exp * 1000,
         notBefore: decoded.nbf ? decoded.nbf * 1000 : undefined,
+        grantId: typeof decoded.grantId === 'string' ? decoded.grantId : undefined,
       };
 
       return {

@@ -19,6 +19,9 @@ export const CapabilityTokenSchema = z.object({
   issuedAt: z.number(),
   expiresAt: z.number(),
   notBefore: z.number().optional(),
+  // The grant this token was issued for. Validation looks the grant up, so
+  // revoking or expiring the grant ends the token too.
+  grantId: z.string().optional(),
 });
 
 export const PermissionGrantSchema = z.object({
@@ -84,6 +87,7 @@ export interface PermissionResult {
   reason?: string;
   token?: string;
   expiresAt?: number;
+  grantId?: string;
 }
 
 export interface TokenValidationResult {
