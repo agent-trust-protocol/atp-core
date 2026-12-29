@@ -1,6 +1,28 @@
 import { RPCRequest, RPCResponse, ServiceProxy } from '../models/rpc.js';
 import { AUDIT_URL, CREDENTIALS_URL, IDENTITY_URL, PERMISSIONS_URL } from './endpoints.js';
 
+/**
+ * Field names whose values must never leave the gateway in an audit event.
+ * The legacy vc.issue call carries the issuer's private key in its params,
+ * and identity.rotateKeys can carry key material too.
+ */
+const SENSITIVE_FIELD = /(private|secret|password|passphrase|seed|mnemonic|token|authorization|cookie|credential_?key|signing_?key|api_?key)/i;
+const REDACTED = '[redacted]';
+
+/** Copy of an RPC params value with every sensitive field's value replaced. */
+export function redactSensitive(value: unknown, depth = 0): unknown {
+  if (depth > 20) return REDACTED;
+  if (Array.isArray(value)) return value.map(v => redactSensitive(v, depth + 1));
+  if (value !== null && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      out[k] = SENSITIVE_FIELD.test(k) ? REDACTED : redactSensitive(v, depth + 1);
+    }
+    return out;
+  }
+  return value;
+}
+
 export class RPCService {
   private services: Map<string, ServiceProxy> = new Map();
 
@@ -61,7 +83,7 @@ export class RPCService {
       details: {
         requestId: request.id,
         method: request.method,
-        params: request.params,
+        params: redactSensitive(request.params),
         timestamp: startTime,
       },
     });
