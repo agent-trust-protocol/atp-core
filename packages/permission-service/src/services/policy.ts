@@ -72,13 +72,19 @@ class SafeEvaluator {
 
   private parseOr(): CtxValue {
     let left = this.parseAnd();
-    while (this.peek('||')) { this.consume('||'); left = left || this.parseAnd(); }
+    // Parse the right operand before combining. Writing `left || this.parseAnd()`
+    // skipped the parse whenever `left` was truthy, which left the rest of the
+    // expression unread, so evaluate() returned null and the rule was ignored.
+    // A deny rule such as `a || b` therefore never fired when `a` was true.
+    while (this.peek('||')) { this.consume('||'); const right = this.parseAnd(); left = left || right; }
     return left;
   }
 
   private parseAnd(): CtxValue {
     let left = this.parseNot();
-    while (this.peek('&&')) { this.consume('&&'); left = left && this.parseNot(); }
+    // Same as parseOr: always read the right operand, so a false left side
+    // cannot leave the expression half-parsed.
+    while (this.peek('&&')) { this.consume('&&'); const right = this.parseNot(); left = left && right; }
     return left;
   }
 

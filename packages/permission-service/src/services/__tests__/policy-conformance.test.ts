@@ -272,6 +272,121 @@ const DECISION_VECTORS: DecisionVector[] = [
     context: makeContext(),
     expected: { allowed: false, reasonContains: 'equal deny' },
   },
+
+  // --- || and && read the whole expression ----------------------------------
+  // TEETH: a true left side of || (or a false left side of &&) used to skip the
+  // right operand, leaving the expression half-read, so the rule returned null
+  // and was ignored. For a deny rule that meant a lower-priority allow won.
+  {
+    name: 'deny rule with || fires when its left side is true',
+    rules: [
+      makeRule({ name: 'Or Deny', condition: 'subject === "did:atp:agent1" || resource === "nope"', effect: 'deny', priority: 100 }),
+      makeRule({ name: 'Low Allow', condition: 'true', effect: 'allow', priority: 10 }),
+    ],
+    context: makeContext(),
+    expected: { allowed: false, reasonContains: 'or deny' },
+  },
+  {
+    name: 'allow rule with || fires when its left side is true',
+    rules: [makeRule({ name: 'Or Allow', condition: 'subject === "did:atp:agent1" || resource === "nope"', effect: 'allow' })],
+    context: makeContext(),
+    expected: { allowed: true, reasonContains: 'or allow' },
+  },
+  {
+    name: 'deny rule with && does not fire when its left side is false',
+    rules: [
+      makeRule({ name: 'And Deny', condition: 'subject === "nope" && resource === "did:atp:resource1"', effect: 'deny', priority: 100 }),
+      makeRule({ name: 'Low Allow', condition: 'true', effect: 'allow', priority: 10 }),
+    ],
+    context: makeContext(),
+    expected: { allowed: true, reasonContains: 'low allow' },
+  },
+  {
+    name: 'deny rule with && fires when both sides are true',
+    rules: [
+      makeRule({ name: 'And Deny', condition: 'subject === "did:atp:agent1" && resource === "did:atp:resource1"', effect: 'deny', priority: 100 }),
+      makeRule({ name: 'Low Allow', condition: 'true', effect: 'allow', priority: 10 }),
+    ],
+    context: makeContext(),
+    expected: { allowed: false, reasonContains: 'and deny' },
+  },
+
+  // --- || and && combined --------------------------------------------------
+  // TEETH: a short-circuited operand inside a larger condition also left the
+  // rest unread. Each deny rule sits above a lower-priority allow, so a rule
+  // that is wrongly ignored shows up as an allow.
+  {
+    name: 'deny rule fires for negated && with a false left side',
+    rules: [
+      makeRule({ name: 'Combined Deny', condition: '!(subject === "nope" && subject === "did:atp:agent1")', effect: 'deny', priority: 100 }),
+      makeRule({ name: 'Low Allow', condition: 'true', effect: 'allow', priority: 10 }),
+    ],
+    context: makeContext(),
+    expected: { allowed: false, reasonContains: 'combined deny' },
+  },
+  {
+    name: 'deny rule does not fire for negated && with both sides true',
+    rules: [
+      makeRule({ name: 'Combined Deny', condition: '!(subject === "did:atp:agent1" && subject === "did:atp:agent1")', effect: 'deny', priority: 100 }),
+      makeRule({ name: 'Low Allow', condition: 'true', effect: 'allow', priority: 10 }),
+    ],
+    context: makeContext(),
+    expected: { allowed: true, reasonContains: 'low allow' },
+  },
+  {
+    name: 'deny rule fires for false && true || true',
+    rules: [
+      makeRule({ name: 'Combined Deny', condition: 'subject === "nope" && subject === "did:atp:agent1" || subject === "did:atp:agent1"', effect: 'deny', priority: 100 }),
+      makeRule({ name: 'Low Allow', condition: 'true', effect: 'allow', priority: 10 }),
+    ],
+    context: makeContext(),
+    expected: { allowed: false, reasonContains: 'combined deny' },
+  },
+  {
+    name: 'deny rule does not fire for false && true || false',
+    rules: [
+      makeRule({ name: 'Combined Deny', condition: 'subject === "nope" && subject === "did:atp:agent1" || subject === "nope"', effect: 'deny', priority: 100 }),
+      makeRule({ name: 'Low Allow', condition: 'true', effect: 'allow', priority: 10 }),
+    ],
+    context: makeContext(),
+    expected: { allowed: true, reasonContains: 'low allow' },
+  },
+  {
+    name: 'deny rule fires for true || false && false',
+    rules: [
+      makeRule({ name: 'Combined Deny', condition: 'subject === "did:atp:agent1" || subject === "nope" && subject === "nope"', effect: 'deny', priority: 100 }),
+      makeRule({ name: 'Low Allow', condition: 'true', effect: 'allow', priority: 10 }),
+    ],
+    context: makeContext(),
+    expected: { allowed: false, reasonContains: 'combined deny' },
+  },
+  {
+    name: 'deny rule fires for true || false || false',
+    rules: [
+      makeRule({ name: 'Combined Deny', condition: 'subject === "did:atp:agent1" || subject === "nope" || subject === "nope"', effect: 'deny', priority: 100 }),
+      makeRule({ name: 'Low Allow', condition: 'true', effect: 'allow', priority: 10 }),
+    ],
+    context: makeContext(),
+    expected: { allowed: false, reasonContains: 'combined deny' },
+  },
+  {
+    name: 'deny rule fires for false || false || true',
+    rules: [
+      makeRule({ name: 'Combined Deny', condition: 'subject === "nope" || subject === "nope" || subject === "did:atp:agent1"', effect: 'deny', priority: 100 }),
+      makeRule({ name: 'Low Allow', condition: 'true', effect: 'allow', priority: 10 }),
+    ],
+    context: makeContext(),
+    expected: { allowed: false, reasonContains: 'combined deny' },
+  },
+  {
+    name: 'deny rule does not fire for (true || false) && false',
+    rules: [
+      makeRule({ name: 'Combined Deny', condition: '(subject === "did:atp:agent1" || subject === "nope") && subject === "nope"', effect: 'deny', priority: 100 }),
+      makeRule({ name: 'Low Allow', condition: 'true', effect: 'allow', priority: 10 }),
+    ],
+    context: makeContext(),
+    expected: { allowed: true, reasonContains: 'low allow' },
+  },
 ];
 
 describe('PolicyEngine — W3C decision conformance vectors (table-driven)', () => {
