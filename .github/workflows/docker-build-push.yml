@@ -2,6 +2,9 @@ name: Build and Push Docker Images
 
 # Manual only. These images are the legacy microservices, not part of the npm
 # packages; they were being rebuilt and pushed to GHCR on every push to main.
+#
+# Each image builds from the repository root with its docker/<service>.Dockerfile,
+# the same files docker compose uses. A build or push that fails fails the run.
 on:
   workflow_dispatch:
 
@@ -31,46 +34,41 @@ jobs:
 
       - name: Build and push identity-service image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        continue-on-error: true
         with:
-          context: ./packages/identity-service
-          file: ./packages/identity-service/Dockerfile.prod
+          context: .
+          file: ./docker/identity-service.Dockerfile
           push: true
           tags: ghcr.io/${{ env.IMAGE_OWNER }}/atp-identity:latest
 
       - name: Build and push permission-service image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        continue-on-error: true
         with:
-          context: ./packages/permission-service
-          file: ./packages/permission-service/Dockerfile.prod
+          context: .
+          file: ./docker/permission-service.Dockerfile
           push: true
           tags: ghcr.io/${{ env.IMAGE_OWNER }}/atp-permission:latest
 
       - name: Build and push audit-logger image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        continue-on-error: true
         with:
-          context: ./packages/audit-logger
-          file: ./packages/audit-logger/Dockerfile.prod
+          context: .
+          file: ./docker/audit-logger.Dockerfile
           push: true
           tags: ghcr.io/${{ env.IMAGE_OWNER }}/atp-audit:latest
 
       - name: Build and push vc-service image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        continue-on-error: true
         with:
-          context: ./packages/vc-service
-          file: ./packages/vc-service/Dockerfile.prod
+          context: .
+          file: ./docker/vc-service.Dockerfile
           push: true
           tags: ghcr.io/${{ env.IMAGE_OWNER }}/atp-vc:latest
 
       - name: Build and push rpc-gateway image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        continue-on-error: true
         with:
-          context: ./packages/rpc-gateway
-          file: ./packages/rpc-gateway/Dockerfile.prod
+          context: .
+          file: ./docker/rpc-gateway.Dockerfile
           push: true
           tags: ghcr.io/${{ env.IMAGE_OWNER }}/atp-gateway:latest
 
