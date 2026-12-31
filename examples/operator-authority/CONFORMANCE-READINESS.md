@@ -1,6 +1,57 @@
 # ATP Core conformance readiness
 
-Internal engineering record for PR #172 (issue #169). **NO-GO for external submission.** First recorded October 24, 2026; updated November 7, 2026. The update below is current. The sections after it are the October 24 checkpoint, kept unchanged as the record that the evidence hashes describe, except where marked superseded.
+Internal engineering record for PR #172 (issue #169). **NO-GO for external submission.** First recorded October 24, 2026; updated November 7 and December 31, 2026. The December 31 update below is current. The November 7 update and the October 24 checkpoint follow it, kept as the record of what was true on those dates, except where marked superseded.
+
+## Update — December 31, 2026
+
+The fixtures and tests in `examples/operator-authority/` have not changed since November 8; the only change in this directory since then replaced private links in its documents (#254, November 26). This update re-runs the checks on current `main` and corrects statements in the November 7 update that are no longer true.
+
+### Re-verification (`main` at `73f89a9`, Node v24.22.1, macOS, clean checkout, after `npm ci --include=dev --ignore-scripts` at the root and in `packages/sdk`)
+
+| Check | Result |
+|---|---|
+| Fixture suites, both pinned lab corpora required (`ATP_REQUIRE_LAB_CORPUS=1`) | 57 pass, 0 fail, 0 skipped |
+| Corpus pins | revision 2 at `7141c616`, vectors `a0a07ea5…`; revision 3 at `7774daee`, vectors `3b7b3fb9…`; both match, unchanged since November 7 |
+| Revision-3 historical comparison | action 44/44, `refusal_reason` 44/44, `grant_ref` 42/44; the disagreement set is still exactly LRA-09-r1 and LRA-09-r2. Not a conformance pass |
+| Revision-3 live-read comparison (`live_standing_read`, exclusive, P1) | 44/44 on action, reason, `grant_ref` and local read contract |
+| `npm run conformance` | 626/626 across five items (was 510; does not exercise these fixtures) |
+| GitHub CI on `73f89a9` | 26/26 checks pass. The operator-authority workflow runs only on pull requests that touch its paths; its last run (December 27) passed |
+| `npm audit --audit-level=critical` | exit 0 (0 critical) |
+
+All results are author-run. The lab's repository has moved on since the pins (its `main` was at `db8af3c2` on December 30); nothing here was run against anything later than the two pinned commits.
+
+### The open lab question
+
+The November 7 update said there was no answer on aps-conformance-suite#192. The lab replied on November 8. For a later revision it proposes refusing a call before `notBefore` without a status read, with a distinct reason, `evidence_not_yet_valid`. It also said that this is a proposal and not a revision-3 rule, that revision 3 has no `notBefore` field or case, and that the 44/44 result does not settle the question. The issue is still open. ATP has not implemented the proposal; its behaviour for a not-yet-valid grant remains its own choice.
+
+### Dependency findings now
+
+The three high findings listed on November 7 (`axios`, `follow-redirects`, `browserslist`) were cleared by a `main` dependency update (#210). Advisories published since then give a new set. `npm audit` on `73f89a9`: 0 critical, 3 high, 18 moderate, 0 low.
+
+| Severity | Package | Path | Available fix |
+|---|---|---|---|
+| High | `ws` 8.0.0–8.23.3 | direct | non-major update available |
+| High | `js-yaml` 4.0.0–4.3.2, and `@istanbuljs/load-nyc-config` through it | nested, test tooling | non-major update available |
+| Moderate | `jest` and its nested packages, `glob`, `minimatch`, `test-exclude` | test tooling | via a major `jest` change |
+
+Whether the `ws` finding is reachable from a runtime path has not been assessed here. These are a `main` maintenance item, not a gate for the fixtures.
+
+### Security advisories since November 7
+
+Twelve advisories were published on this repository in December 2026, covering the SDK, the CLI, the Hermes hook, and the permission, gateway and other services. All are fixed on `main` or in a published release, and `atp-sdk` versions before 6.2.0 are deprecated on npm. The list is at https://github.com/agent-trust-protocol/atp-core/security/advisories. None changes the fixtures in this directory, and the fixtures pass with the fixed SDK utilities. They do bear on gate 4: a claims review has to account for them.
+
+### Remaining gates before any external submission
+
+This list replaces the November 7 list.
+
+1. Explicitly accept, or close, the stated boundaries of the Studio runtime tests. The gaps recorded on November 7 have since been worked in Studio, and the issue that tracked them (atp-studio#94) is closed. On 2026-12-31 the mandate test files on Studio `main` passed 234 of 235 locally with Docker; the one skipped test only writes export files for a separate verification step. The run includes the integration suites against a disposable PostgreSQL container. Some behaviours remain deliberate, documented boundaries and not closed gaps: delegated monetary actions are refused, and a revocation that lands after an action has started does not stop that action unless its effect is in the fenced PostgreSQL transaction. No founder decision to accept these is recorded yet. Studio is not public, so these are author-reported results; they are separate evidence and are not substituted for ATP Core proof.
+2. Define canonical, authenticated, versioned mandate proofs using the shared utilities. Partly addressed, not closed: since November, Core has an experimental offline verifier for exported mandate authority and audit evidence (`packages/mandate-export-verifier`, #270, #271, #318), with its own format notes and vectors. Those are implementation formats, not W3C Community Group drafts, and the fixtures in this directory still use noncanonical JSON and do not use them.
+3. Independent reproduction by someone who authored neither the inputs nor the implementation. Not started. No outside rerun is recorded.
+4. Final provenance, secrets and claims review, then founder approval. Not started. It now has to cover the December advisories above.
+
+**Still NO-GO for external submission.** `docs/MANDATE-IMPLEMENTATION-EVIDENCE.md` is a dated page (November 26) pinned to an earlier commit and quotes the November 7 results; it is not changed by this update.
+
+---
 
 ## Update — November 7, 2026
 
@@ -52,6 +103,8 @@ The nodemailer, postcss and Tailwind findings in the October 24 table below no l
 Six threads are resolved and outdated: both Semgrep mutable-tag findings, and the four Greptile findings on `fixture-policy.mjs` and `signed-mandate.mjs`. A seventh, a code-quality note that `revision-3/lab-revision3-live.mjs` line 105 passed a superfluous second argument to its own `observationUsed(result)`, is fixed in the same commit as this note. The argument was ignored, so behaviour is unchanged; fixtures re-ran at 57/57 and the live-read comparison at 44/44.
 
 ### Remaining gates before any external submission
+
+*Superseded by the December 31 list above; kept as recorded on November 7.*
 
 1. Close or explicitly accept the open gaps in the Studio runtime tests. The tests exist and run (atp-studio#94, #95): on 2026-11-07 they passed 66/66 locally with Docker, including 13 integration tests against a disposable PostgreSQL container, and the same 13 passed in Studio CI. They cover revocation timing, concurrent replay and audit-failure handling with effects measured on a protected resource. Some matrix items are covered at the decision level only, and some known gaps remain; both are tracked in atp-studio#94. Studio results are separate evidence and are not substituted for ATP Core proof.
 2. Define canonical, authenticated, versioned mandate proofs using the shared utilities.
