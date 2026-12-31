@@ -30,6 +30,8 @@ Only the first callback runs. [Read the full walkthrough and text transcript](ex
 
 **Want the longer version?** The [first action example](examples/first-action/README.md) gives an agent its own identity, asks ATP before three actions and checks the signed record. It takes about two minutes. New to ATP and willing to tell us where it breaks? Follow the [tester guide](docs/adoption/tester-guide.md).
 
+**Building a voice agent?** The [voice refund example](examples/voice-refund/README.md) shows a refund tool that runs only when ATP allows it, even when the caller says they are the manager.
+
 ## Protect one tool in Hermes
 
 Already using Hermes Agent? [Start with the Hermes walkthrough](examples/hermes-hook/README.md): allow a read of one fixed file and block terminal, write and patch calls. The hook checks the action before Hermes dispatches the matched tool. To use your own profile, directories and approval mode, install the configurable [`atp-hermes-hook`](packages/hermes-hook/README.md) package.

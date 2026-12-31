@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Refund desk decisions</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <h1>Refund desk decisions</h1>
+    <p>Agent Trust Protocol decides what this voice agent may do. Sample orders, no real payments.</p>
+  </header>
+  <main>
+    <section aria-labelledby="decisions-title">
+      <h2 id="decisions-title">Decisions</h2>
+      <p id="empty">No decisions yet. Ask the agent for a refund.</p>
+      <ol id="decisions" aria-live="polite"></ol>
+    </section>
+    <aside>
+      <h2>Orders</h2>
+      <div id="orders"></div>
+      <p id="limit" class="quiet"></p>
+      <h2>Signed record</h2>
+      <p id="verified"></p>
+      <button id="edit" type="button" disabled>Edit a copy and check it</button>
+      <p id="edit-result" role="status"></p>
+    </aside>
+  </main>
+  <footer id="agent" class="quiet"></footer>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

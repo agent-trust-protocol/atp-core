@@ -1,6 +1,6 @@
 # Voice refund demo: design
 
-Status: proposed, awaiting approval. Nothing is built.
+Status: approved December 31, 2026. Typed version first, then the live call.
 
 ## Intent
 

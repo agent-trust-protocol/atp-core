@@ -1,0 +1,17 @@
+{
+  "name": "atp-voice-refund-example",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20.0.0" },
+  "scripts": {
+    "demo": "node demo.mjs",
+    "start": "node start.mjs",
+    "reset": "node reset.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "atp-profiles": "^3.0.1",
+    "atp-sdk": "^6.2.0"
+  }
+}
