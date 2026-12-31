@@ -40,6 +40,22 @@ function extractBearer(req: Request): string | null {
   return token.trim();
 }
 
+/**
+ * Audience of the capability tokens permission-service gives to agents. They
+ * are signed with permission-service's JWT_SECRET and carry a `scopes` claim
+ * too, so wherever that secret is also a service secret (docker-compose gives
+ * audit-logger the same JWT_SECRET), an agent's capability token for
+ * `audit:read` would otherwise pass as an audit-logger service token.
+ */
+export const CAPABILITY_TOKEN_AUDIENCE = 'atp:services';
+
+/** True for a capability token issued to an agent, never a service token. */
+export function isCapabilityToken(claims: Record<string, unknown>): boolean {
+  const aud = claims.aud;
+  const audiences = Array.isArray(aud) ? aud : [aud];
+  return audiences.includes(CAPABILITY_TOKEN_AUDIENCE) || typeof claims.grantId === 'string';
+}
+
 function hasAllScopes(claimed: string[], required: string[]): boolean {
   const set = new Set(claimed);
   return required.every(s => set.has(s));
@@ -72,6 +88,9 @@ export function verifyServiceToken(token: string, opts: VerifyServiceTokenOption
     return { ok: false, error: 'invalid_token' };
   }
   if (typeof claims !== 'object' || claims === null || typeof claims.exp !== 'number' || typeof claims.sub !== 'string' || claims.sub === '') {
+    return { ok: false, error: 'invalid_token' };
+  }
+  if (isCapabilityToken(claims)) {
     return { ok: false, error: 'invalid_token' };
   }
   const scopes = Array.isArray(claims.scopes) ? claims.scopes : [];
@@ -158,6 +177,13 @@ export function requireServiceAuth(opts: RequireServiceAuthOptions) {
         audience: opts.audience,
       }) as ServiceAuthClaims;
     } catch {
+      res.status(401).json({ error: 'invalid_token' });
+      return;
+    }
+
+    // An agent's capability token is never a service token, even when it was
+    // signed with the same secret and names the scope this route wants.
+    if (typeof claims !== 'object' || claims === null || isCapabilityToken(claims as unknown as Record<string, unknown>)) {
       res.status(401).json({ error: 'invalid_token' });
       return;
     }
