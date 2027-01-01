@@ -178,10 +178,57 @@ export class PermissionService {
     return false;
   }
 
-  async loadPolicyRules(): Promise<void> {
+  /**
+   * Load the stored policy rules into the engine. A row with no condition can
+   * never match (the rows scripts/db/init-db.sql seeds are in that shape), so
+   * it is skipped and named in the summary instead of being loaded silently.
+   */
+  async loadPolicyRules(): Promise<PolicyLoadSummary> {
     const rules = await this.storage.listPolicyRules();
+    const summary: PolicyLoadSummary = { loaded: 0, allowRules: 0, skipped: [] };
     for (const rule of rules) {
+      if (typeof rule.condition !== 'string' || rule.condition.trim() === '') {
+        summary.skipped.push(rule.id);
+        continue;
+      }
       this.policyEngine.addRule(rule);
+      summary.loaded++;
+      if (rule.active && rule.effect === 'allow') {
+        summary.allowRules++;
+      }
     }
+    return summary;
   }
+}
+
+export interface PolicyLoadSummary {
+  /** Rules handed to the policy engine. */
+  loaded: number;
+  /** Of those, the active rules whose effect is allow. */
+  allowRules: number;
+  /** Ids of stored rows skipped because they have no condition. */
+  skipped: string[];
+}
+
+/**
+ * What to tell the operator after loading rules, or null if there is nothing
+ * to say. The service denies by default: with no active allow rule every
+ * /perm/check is denied, which is easy to mistake for a broken install.
+ */
+export function noAllowRuleWarning(summary: PolicyLoadSummary): string | null {
+  const lines: string[] = [];
+  if (summary.allowRules === 0) {
+    lines.push(
+      'No active allow rule is loaded, so every /perm/check request will be denied (default deny). ' +
+      'A grant alone is not enough: add an allow rule with POST /perm/policy/rules, for example ' +
+      '{"id":"allow-granted","name":"Allow granted actions","condition":"true","effect":"allow","priority":1,"active":true}.'
+    );
+  }
+  if (summary.skipped.length > 0) {
+    lines.push(
+      `Skipped ${summary.skipped.length} stored policy row(s) that have no condition and can never match: ` +
+      `${summary.skipped.join(', ')}.`
+    );
+  }
+  return lines.length > 0 ? lines.join(' ') : null;
 }

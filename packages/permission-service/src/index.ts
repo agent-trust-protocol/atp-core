@@ -1,7 +1,7 @@
 import express from 'express';
 import cors from 'cors';
 import { StorageService } from './services/storage.js';
-import { PermissionService } from './services/permission.js';
+import { PermissionService, noAllowRuleWarning } from './services/permission.js';
 import { PermissionController } from './controllers/permission.js';
 import { DatabaseConfig, VisualPolicyStorageService, PolicyEvaluator, RedisCache, createCache, PerformanceOptimizer, createPerformanceOptimizer, requireServiceAuth, parseAllowedOrigins } from '@atp/shared';
 import { PolicyController } from './controllers/policy.js';
@@ -100,8 +100,12 @@ async function startServer() {
     console.log('Database connection established');
     
     // Initialize with default policy rules
-    await permissionService.loadPolicyRules();
-    console.log('Policy rules loaded');
+    const policySummary = await permissionService.loadPolicyRules();
+    console.log(`Policy rules loaded: ${policySummary.loaded} (${policySummary.allowRules} active allow)`);
+    const policyWarning = noAllowRuleWarning(policySummary);
+    if (policyWarning) {
+      console.warn(`[permission-service] ${policyWarning}`);
+    }
     
     app.listen(config.PORT, () => {
       console.log(`Permission Service running on port ${config.PORT}`);
