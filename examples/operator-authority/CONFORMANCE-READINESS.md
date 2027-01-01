@@ -26,19 +26,19 @@ The November 7 update said there was no answer on aps-conformance-suite#192. The
 
 ### Dependency findings now
 
-The three high findings listed on November 7 (`axios`, `follow-redirects`, `browserslist`) were cleared by a `main` dependency update (#210). Advisories published since then give a new set. `npm audit` on `73f89a9`: 0 critical, 3 high, 18 moderate, 0 low.
+The three high findings listed on November 7 (`axios`, `follow-redirects`, `browserslist`) were cleared by a `main` dependency update (#210). Advisories published on December 30 and 31 then gave a new set: on `73f89a9`, `npm audit` reported 0 critical, 3 high, 18 moderate, 0 low. The highs were `ws` 8.0.0–8.23.3 (direct) and `js-yaml` 4.0.0–4.3.2 with `@istanbuljs/load-nyc-config` through it (nested, test tooling).
+
+Those were cleared on January 1, 2027 by #358 (`cad4a1e`), which updates `ws` to 8.23.4, a nested 7.x copy to 7.5.16, and `js-yaml` to 4.3.3. `npm audit` on `cad4a1e`: 0 critical, 0 high, 18 moderate, 0 low. Only the audit was re-run on `cad4a1e`; the re-verification table above is as run on `73f89a9`.
 
 | Severity | Package | Path | Available fix |
 |---|---|---|---|
-| High | `ws` 8.0.0–8.23.3 | direct | non-major update available |
-| High | `js-yaml` 4.0.0–4.3.2, and `@istanbuljs/load-nyc-config` through it | nested, test tooling | non-major update available |
 | Moderate | `jest` and its nested packages, `glob`, `minimatch`, `test-exclude` | test tooling | via a major `jest` change |
 
-Whether the `ws` finding is reachable from a runtime path has not been assessed here. These are a `main` maintenance item, not a gate for the fixtures.
+These are a `main` maintenance item, not a gate for the fixtures.
 
 ### Security advisories since November 7
 
-Twelve advisories were published on this repository in December 2026, covering the SDK, the CLI, the Hermes hook, and the permission, gateway and other services. All are fixed on `main` or in a published release, and `atp-sdk` versions before 6.2.0 are deprecated on npm. The list is at https://github.com/agent-trust-protocol/atp-core/security/advisories. None changes the fixtures in this directory, and the fixtures pass with the fixed SDK utilities. They do bear on gate 4: a claims review has to account for them.
+Thirteen advisories were published on this repository in December 2026, covering the SDK, the CLI, the Hermes hook, and the permission, gateway and other services. All are fixed on `main` or in a published release, and `atp-sdk` versions before 6.2.0 are deprecated on npm. The list is at https://github.com/agent-trust-protocol/atp-core/security/advisories. None changes the fixtures in this directory, and the fixtures pass with the fixed SDK utilities. They do bear on gate 4: a claims review has to account for them.
 
 ### Remaining gates before any external submission
 
